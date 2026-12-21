@@ -1,6 +1,6 @@
-//! 开场与启动加载动画的帧表（由 assets/splash 里的 JPEG 生成）。
+//! Frame table for the intro and launch loading animation (generated from JPEGs in assets/splash).
 //!
-//! 12 fps，每帧 880px 宽，启动画面与游戏启动加载画面共用此序列。
+//! 12 fps, 880px wide per frame; shared by the startup splash and game launch loading screen.
 
 pub const FRAMES: [&[u8]; 66] = [
     include_bytes!("../assets/splash/001.jpg"),

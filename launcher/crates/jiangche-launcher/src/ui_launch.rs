@@ -25,9 +25,9 @@ struct View<'a> {
     status: String,
     now: f64,
     can_cancel: bool,
-    /// 正在预热、还没进游戏：给一个「跳过预热」，不想等的人可以直接进去。
+    /// Warming up before launching: show a Skip Warmup button for users who prefer to enter right away.
     can_skip_warm: bool,
-    /// 这次预热还剩多少条（账本上算出来的），说清楚要等的是什么。
+    /// Remaining pipelines in the current warm run (from the ledger), explaining what we are waiting on.
     warm_left: Option<u64>,
 }
 
@@ -41,8 +41,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     let layers = app.splash.layers(ctx);
     let now = app.now_secs();
-    // 无论开场动画还是正式启动/预编译进度界面，均 100% 铺满整个窗口（彻底杜绝顶部导航栏被半截露出）；
-    // 正式启动/预编译时在全屏遮罩顶部自带透明拖动区与深底浅色「− □ ×」窗口控制按钮。
+    // Both the intro animation and launch/precompile progress cover 100% of the window;
+    // during launch/precompile, add a transparent drag strip and light window controls at top-right.
     let screen = ctx.content_rect();
     let busy_closing = app.is_busy();
     let mut close_warn: Option<&'static str> = None;
@@ -57,8 +57,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let (rect, response) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
             let clip_time = app.splash.elapsed_secs();
             if !busy && !preview {
-                // 片尾 0.6 秒淡出：主界面已经在下面画好了，让画面「化」过去，
-                // 而不是视频一停就「啪」地切成另一张脸。
+                // Fade out over the final 0.6 s so the main UI dissolves in smoothly.
                 let progress = app.splash.startup_progress();
                 let left = (1.0 - progress) * splash::STARTUP_DURATION.as_secs_f32();
                 ui.set_opacity((left / 0.6).clamp(0.0, 1.0));
@@ -71,7 +70,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 return;
             }
-            // 顶部隐形拖动带 + 右上角深底浅色窗口控制按钮（最小化 / 最大化 / 关闭）
+            // Invisible top drag strip + light-on-dark window controls (minimize / maximize / close).
             let ctrl_rect = Rect::from_min_size(
                 pos2(rect.right() - 16.0 - 94.0, rect.top() + 12.0),
                 vec2(94.0, 28.0),
@@ -89,7 +88,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 let status = match app.tracker.progress() {
                     Some(progress) => launch_progress::count_line(progress),
                     None => {
-                        splash::status_text(None, app.log.back().map(String::as_str), "正在处理…")
+                        splash::status_text(None, app.log.back().map(String::as_str), "Working...")
                     }
                 };
                 let stage = app.tracker.stage();
@@ -139,11 +138,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         app.splash.hide_for_job();
         app.preview_launch = false;
     }
-    // 跟随显示器原生刷新率/VRR 驱动动画（60–480Hz 自适应），不再锁死 30fps。
+    // Drive animation at the display's native refresh rate / VRR instead of capping at 30 fps.
     ctx.request_repaint();
 }
 
-/// 铺满 `rect` 的底子：优先播启动动画，没有动画（或第一帧还没解出来）时退回静态图。
+/// Full-bleed backdrop: plays the intro clip if available, otherwise falls back to the static image.
 fn paint_picture(
     ui: &Ui,
     rect: Rect,
@@ -155,7 +154,7 @@ fn paint_picture(
     painter.add(egui::Shape::mesh(theme::gradient_mesh(rect)));
     clip.paint(ui, rect, now);
     if !clip.ready() {
-        // 第一帧还没解出来：先放静态图，避免开场闪黑。
+        // Show static image before frame 0 finishes decoding to avoid a black flash.
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let lean = cover::parallax(pointer, rect, 0.15);
         for layer in layers {
@@ -214,19 +213,18 @@ fn startup(ui: &Ui, rect: Rect, progress: f32) {
     painter.text(
         pos2(col.left(), col.bottom() - 64.0),
         Align2::LEFT_BOTTOM,
-        "江彻 GTA VI",
+        "JiangChe GTA VI",
         FontId::proportional(64.0),
         theme::TEXT,
     );
     painter.text(
         pos2(col.left(), col.bottom() - 36.0),
         Align2::LEFT_BOTTOM,
-        "正在启动 江彻 GTA VI…",
+        "Launching JiangChe GTA VI...",
         FontId::proportional(tokens::SUBTITLE),
         theme::TEXT_MUTED,
     );
-    // 底部一根 2 像素的进度条：让人知道这段动画有多长、还有多久进主界面，
-    // 而不是「怎么等了这么久」。点一下可以跳过，所以右边也给一句话。
+    // Thin 2 px progress bar at the bottom so users see how long the intro lasts, with a click-to-skip cue.
     let track = Rect::from_min_size(
         pos2(rect.left() + 40.0, rect.bottom() - 28.0),
         vec2((rect.width() - 80.0).max(60.0), 2.0),
@@ -237,7 +235,7 @@ fn startup(ui: &Ui, rect: Rect, progress: f32) {
     painter.text(
         pos2(rect.right() - 40.0, rect.bottom() - 40.0),
         Align2::RIGHT_BOTTOM,
-        "点击跳过",
+        "Click to skip",
         FontId::proportional(tokens::CAPTION),
         theme::TEXT_FAINT,
     );
@@ -250,10 +248,10 @@ fn block(ui: &mut Ui, rect: Rect, view: &View) -> (bool, bool, bool) {
     let ui = &mut child;
     stepper(ui, view.stages, view.tracker.stage());
     ui.add_space(tokens::M);
-    let title = view.tracker.stage().map_or("正在准备", Stage::label);
+    let title = view.tracker.stage().map_or("Preparing", Stage::label);
     let anim_t = ui.input(|i| i.time) as f32;
     ui.horizontal(|ui| {
-        // 液态玻璃旋转光环 + 脉冲核心加载动画（预热与进游戏共用）
+        // Liquid glass rotating halo + pulsing core animation (shared by warmup and launch).
         let (orb_rect, _) = ui.allocate_exact_size(vec2(38.0, 38.0), egui::Sense::hover());
         paint_liquid_orb(ui.painter(), orb_rect.center(), 15.0, anim_t);
         ui.add_space(tokens::S);
@@ -296,26 +294,26 @@ fn block(ui: &mut Ui, rect: Rect, view: &View) -> (bool, bool, bool) {
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if view.can_cancel {
-                clicks.0 = widgets::secondary_button(ui, true, "取消").clicked();
+                clicks.0 = widgets::secondary_button(ui, true, "Cancel").clicked();
             }
-            clicks.2 = widgets::secondary_button(ui, true, "显示详情").clicked();
+            clicks.2 = widgets::secondary_button(ui, true, "Show Details").clicked();
             if view.can_skip_warm {
-                clicks.1 = widgets::secondary_button(ui, true, "跳过预热，直接进游戏").clicked();
+                clicks.1 = widgets::secondary_button(ui, true, "Skip Warmup & Play").clicked();
             }
         });
     });
-    // 预热这一段说明白：分批做——这一轮做不完，下次启动接着做；撞上做不出来的会自己停。
+    // Explain warmup clearly: runs in batches; unfinished items resume next launch, and unbuildable ones stop automatically.
     if view.can_skip_warm {
         ui.add_space(tokens::XS);
         let left = view
             .warm_left
-            .map(|left| format!("这次要补 {left} 条"))
-            .unwrap_or_else(|| "第一次启动要补一批".to_string());
+            .map(|left| format!("{left} pipelines remaining"))
+            .unwrap_or_else(|| "Initial warmup batch".to_string());
         ui.add(
             egui::Label::new(
                 egui::RichText::new(format!(
-                    "{left}：玩过的场面里用到的着色器管线，提前编好，进游戏就不会一顿一顿的。\
-                     做不完的下一轮启动接着做；不想等就点右边跳过，剩下的进游戏后按需编译。"
+                    "{left}: precompiling shader pipelines from scenes you have visited to prevent stutters in-game. \
+                     Any remainder continues on the next launch; click Skip to play now and compile on demand."
                 ))
                 .size(tokens::CAPTION)
                 .color(theme::TEXT_MUTED),
@@ -326,16 +324,16 @@ fn block(ui: &mut Ui, rect: Rect, view: &View) -> (bool, bool, bool) {
     clicks
 }
 
-/// 液态玻璃旋转光环 + 呼吸核心（预热与启动加载页专属动画，全刷新率平滑驱动）。
+/// Liquid glass rotating ring + breathing core (warmup and launch screen animation at full refresh rate).
 fn paint_liquid_orb(painter: &egui::Painter, center: egui::Pos2, radius: f32, t: f32) {
     let pulse = 0.5 + 0.5 * (t * 2.6).sin();
-    // 外层玻璃底座环
+    // Outer glass base ring
     painter.circle_stroke(
         center,
         radius,
         Stroke::new(2.0, Color32::from_white_alpha(38)),
     );
-    // 呼吸发光核心
+    // Breathing glowing core
     let core_r = 4.5 + 1.8 * pulse;
     painter.circle_filled(
         center,
@@ -343,7 +341,7 @@ fn paint_liquid_orb(painter: &egui::Painter, center: egui::Pos2, radius: f32, t:
         theme::brand().gamma_multiply(0.24 + 0.14 * pulse),
     );
     painter.circle_filled(center, core_r, Color32::from_white_alpha(230));
-    // 旋转弧线（18 段平滑尾迹）
+    // Rotating arc (18 smooth trail segments)
     let start = t * 3.1;
     let span = std::f32::consts::PI * 1.25;
     let segs = 18usize;
@@ -423,12 +421,12 @@ fn preview_model(now: f64) -> Tracker {
             done,
             total: TOTAL,
             percent: done * 100 / TOTAL,
-            what: "资源包".to_string(),
+            what: "assets".to_string(),
         }
     };
     let mut tracker = Tracker::start(started - 20.0);
-    tracker.step("初始化引擎", started - 20.0);
-    tracker.step("预热着色器缓存", started);
+    tracker.step("Initializing engine", started - 20.0);
+    tracker.step("Warming shader cache", started);
     tracker.observe(&make(started), started);
     tracker.observe(&make(now), now);
     tracker

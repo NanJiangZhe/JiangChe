@@ -9,7 +9,7 @@
 //!
 //! When the game exits, merges hardware samples with the session's `game-*.log`
 //! (FPS avg / 1% low / min / curve, runtime shader compiles, crash markers) into a
-//! structured Chinese diagnostic report rendered on the dedicated 「性能诊断」 tab.
+//! structured English diagnostic report rendered on the dedicated Performance Diagnostics tab.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,33 +76,33 @@ impl SessionReport {
     pub fn duration_text(&self) -> String {
         let s = self.duration_secs;
         if s >= 3600 {
-            format!("{} 小时 {} 分 {} 秒", s / 3600, (s % 3600) / 60, s % 60)
+            format!("{} hr {} min {} sec", s / 3600, (s % 3600) / 60, s % 60)
         } else if s >= 60 {
-            format!("{} 分 {} 秒", s / 60, s % 60)
+            format!("{} min {} sec", s / 60, s % 60)
         } else {
-            format!("{s} 秒")
+            format!("{s} sec")
         }
     }
 
     pub fn copy_text(&self) -> String {
         let mut lines = Vec::new();
-        let tag = if self.live { "实时采样" } else { "游玩诊断" };
+        let tag = if self.live { "Live" } else { "Session" };
         lines.push(format!(
-            "=== 江彻 GTA VI 性能与卡顿诊断报告（{tag} · 时长 {}）===",
+            "=== JiangChe GTA VI Performance & Stutter Report ({tag} - duration {}) ===",
             self.duration_text()
         ));
         if let (Some(avg), Some(p1), Some(min)) = (self.fps_avg, self.fps_p1, self.fps_min) {
             lines.push(format!(
-                "帧率采样：平均 {avg:.1} fps · 1% Low {p1:.1} fps · 最低 {min:.1} fps"
+                "FPS samples: avg {avg:.1} fps - 1% Low {p1:.1} fps - min {min:.1} fps"
             ));
         }
         if self.sample_count > 0 {
             lines.push(format!(
-                "CPU 占用：整机平均 {:.0}% / 峰值 {:.0}%（游戏峰值 {:.0}%，满载 {} 秒）",
+                "CPU usage: system avg {:.0}% / peak {:.0}% (game peak {:.0}%, saturated {} s)",
                 self.cpu_avg_pct, self.cpu_peak_pct, self.game_cpu_peak_pct, self.cpu_high_secs
             ));
             lines.push(format!(
-                "内存占用：整机峰值 {:.1}/{:.1} GB ({}%) · 虚拟内存提交峰值 {}% · 游戏进程峰值 {} MB（高负载 {} 秒）",
+                "RAM usage: system peak {:.1}/{:.1} GB ({}%) - commit peak {}% - game peak {} MB (high load {} s)",
                 self.ram_peak_gb,
                 self.ram_total_gb,
                 self.ram_peak_pct,
@@ -113,23 +113,23 @@ impl SessionReport {
             if self.vram_budget_mb > 0 {
                 let pct = (self.vram_peak_mb * 100 / self.vram_budget_mb.max(1)).min(999);
                 lines.push(format!(
-                    "显存占用：平均 {} MB / 峰值 {} MB（DXGI 预算 {} MB，占 {}%，高负载 {} 秒）",
+                    "VRAM usage: avg {} MB / peak {} MB (DXGI budget {} MB, {}%, high load {} s)",
                     self.vram_avg_mb, self.vram_peak_mb, self.vram_budget_mb, pct, self.vram_high_secs
                 ));
             }
         }
         if self.shader_compiles > 0 {
-            lines.push(format!("运行期着色器现编：{} 次", self.shader_compiles));
+            lines.push(format!("Runtime shader compiles: {}", self.shader_compiles));
         }
         if !self.log_faults.is_empty() {
-            lines.push(format!("日志异常：{}", self.log_faults.join("；")));
+            lines.push(format!("Log faults: {}", self.log_faults.join("; ")));
         }
-        lines.push("诊断结论：".to_string());
+        lines.push("Findings:".to_string());
         for c in &self.causes {
             let sev = match c.severity {
-                Severity::Error => "[严重]",
-                Severity::Warn => "[注意]",
-                Severity::Ok => "[正常]",
+                Severity::Error => "[ERROR]",
+                Severity::Warn => "[WARN]",
+                Severity::Ok => "[OK]",
             };
             lines.push(format!("  {sev} {} — {}", c.title, c.detail));
         }
@@ -355,8 +355,8 @@ fn diagnose(
     if !log_faults.is_empty() {
         out.push(StutterCause {
             severity: Severity::Error,
-            title: "日志记录到引擎异常或掉设备".to_string(),
-            detail: log_faults.join("；"),
+            title: "Engine error or device loss recorded in log".to_string(),
+            detail: log_faults.join("; "),
         });
     }
 
@@ -366,19 +366,19 @@ fn diagnose(
             out.push(StutterCause {
                 severity: Severity::Error,
                 title: format!(
-                    "显存触顶换页（峰值 {} / {} MB，占 {}%）",
+                    "VRAM paging / ceiling hit (peak {} / {} MB, {}%)",
                     raw.vram_peak_mb, raw.vram_budget_mb, vram_pct
                 ),
-                detail: "显存长期逼近或超过 DXGI 预算，容易引起高速移动掉帧或在 1.5–2 小时后闪退。建议：8 GB 卡保持流式预算 2500 MB、贴图选「高/中」、插帧用 2x。".to_string(),
+                detail: "VRAM stayed near or above the DXGI budget, which causes stutters during fast traversal or crashes after 1.5-2 hours. Keep streaming budget at 2500 MB on 8 GB GPUs, use High/Medium textures, and 2x frame gen.".to_string(),
             });
         } else if vram_pct >= 88 {
             out.push(StutterCause {
                 severity: Severity::Warn,
                 title: format!(
-                    "显存余量偏紧（峰值 {} / {} MB，占 {}%）",
+                    "VRAM headroom is tight (peak {} / {} MB, {}%)",
                     raw.vram_peak_mb, raw.vram_budget_mb, vram_pct
                 ),
-                detail: "长时间游玩建议关闭浏览器/动态壁纸，必要时在启动设置里调低贴图档位或流式预算。".to_string(),
+                detail: "Close browsers/live wallpapers for long sessions, or lower texture tier / streaming budget in launch settings if needed.".to_string(),
             });
         }
     }
@@ -387,16 +387,16 @@ fn diagnose(
         out.push(StutterCause {
             severity: Severity::Error,
             title: format!(
-                "系统内存或虚拟内存吃紧（内存峰值 {}%，提交峰值 {}%）",
+                "System RAM or virtual memory tight (RAM peak {}%, commit peak {}%)",
                 raw.ram_peak_pct, raw.commit_peak_pct
             ),
-            detail: "物理内存与页面文件余量不足会触发频繁硬盘换页卡顿或 0x8007000E 闪退。建议游玩前关闭浏览器并设置 24–32 GB 虚拟内存。".to_string(),
+            detail: "Low physical RAM and pagefile headroom trigger disk paging stutters or 0x8007000E crashes. Close browsers before playing and set a 24-32 GB pagefile.".to_string(),
         });
     } else if raw.ram_peak_pct >= 85 {
         out.push(StutterCause {
             severity: Severity::Warn,
-            title: format!("系统内存占用较高（峰值 {}%）", raw.ram_peak_pct),
-            detail: "建议清理后台高内存程序以保留更充裕的缓存空间。".to_string(),
+            title: format!("High system RAM usage (peak {}%)", raw.ram_peak_pct),
+            detail: "Consider closing memory-heavy background apps to leave more cache headroom.".to_string(),
         });
     }
 
@@ -404,35 +404,35 @@ fn diagnose(
         out.push(StutterCause {
             severity: Severity::Warn,
             title: format!(
-                "CPU 负载偏高（平均 {:.0}% / 峰值 {:.0}%）",
+                "High CPU load (avg {:.0}% / peak {:.0}%)",
                 cpu_avg, raw.cpu_peak
             ),
-            detail: "CPU 满载会导致帧时间尖刺与小卡顿。建议适当锁定帧率上限（如 60/120），并关闭后台录屏/监控软件。".to_string(),
+            detail: "CPU saturation causes frametime spikes and micro-stutters. Consider capping FPS (e.g. 60/120) and closing background recorders/overlays.".to_string(),
         });
     }
 
     if shader_compiles >= 15 {
         out.push(StutterCause {
             severity: Severity::Warn,
-            title: format!("运行期触发了 {shader_compiles} 次着色器现编"),
-            detail: "首次进入新区域或更换设置时会短暂掉帧；这些管线已写入本地缓存，下次游玩会自动变顺畅。".to_string(),
+            title: format!("Triggered {shader_compiles} runtime shader compiles"),
+            detail: "Entering new areas or changing settings can briefly dip FPS; compiled pipelines are cached locally so future runs stay smooth.".to_string(),
         });
     }
 
     if out.is_empty() {
         let note = if live {
-            "游戏正在运行，目前 CPU、内存与显存均在健康范围内；退出游戏后会自动合并帧率与日志生成完整报告。"
+            "Game is running; CPU, RAM, and VRAM are currently healthy. Full FPS and log report will merge automatically on exit."
         } else if duration_secs < 15 {
-            "本次游玩时间较短，硬件占用正常。"
+            "Short session; hardware usage looked normal."
         } else {
-            "本次游玩期间 CPU、内存与显存均在安全阈值内，未检测到明显硬件瓶颈。"
+            "CPU, RAM, and VRAM stayed within safe thresholds throughout the session with no obvious bottlenecks."
         };
         out.push(StutterCause {
             severity: Severity::Ok,
             title: if live {
-                "实时监控中 · 运行平稳".to_string()
+                "Live Monitoring - Running Smoothly".to_string()
             } else {
-                "运行状态平稳".to_string()
+                "Running Smoothly".to_string()
             },
             detail: note.to_string(),
         });
@@ -457,7 +457,7 @@ fn parse_game_log(path: &Path) -> (Option<f32>, Option<f32>, Option<f32>, Vec<f3
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
         if lower.contains("dxgi_error_device_removed") || lower.contains("0x887a0005") {
-            push_fault("检测到显卡设备移除 (0x887A0005 / DXGI_ERROR_DEVICE_REMOVED)");
+            push_fault("GPU device removed detected (0x887A0005 / DXGI_ERROR_DEVICE_REMOVED)");
         } else if lower.contains("0xc0000006")
             || lower.contains("status_in_page_error")
             || lower.contains("error_handle_eof")
@@ -466,13 +466,13 @@ fn parse_game_log(path: &Path) -> (Option<f32>, Option<f32>, Option<f32>, Vec<f3
             || ((lower.contains(".rpf") || lower.contains("packs.rpf") || lower.contains("directstorage") || lower.contains("inflate") || lower.contains("deflate"))
                 && (lower.contains("corrupt") || lower.contains("truncat") || lower.contains("crc") || lower.contains("invalid header") || lower.contains("failed to read")))
         {
-            push_fault("检测到游戏本体文件读取异常或损坏（请校验并重新拷贝 GTA VI 游戏文件）");
+            push_fault("Game file read error or corruption detected (verify and re-copy GTA VI game files)");
         } else if lower.contains("0x8007000e") || lower.contains("e_outofmemory") {
-            push_fault("检测到内存/显存耗尽 (0x8007000E / E_OUTOFMEMORY)");
+            push_fault("Out of memory / VRAM detected (0x8007000E / E_OUTOFMEMORY)");
         } else if lower.contains("0x80000003") {
-            push_fault("检测到标题断言中断 (0x80000003)");
+            push_fault("Title assertion breakpoint detected (0x80000003)");
         } else if lower.contains("stall") && (lower.contains("seconds") || lower.contains("hang")) {
-            push_fault("检测到主线程或 GPU 长时间卡死 (stall)");
+            push_fault("Main thread or GPU stall detected");
         }
 
         if lower.contains("compiled") && (lower.contains("pipeline") || lower.contains("shader")) {
@@ -531,9 +531,9 @@ fn extract_fps(line: &str) -> Option<f32> {
 
 fn sample_loop(pid: u32, started: Instant, stop: &AtomicBool, shared: &Arc<Mutex<RawStats>>) {
     let mut prev_sys = read_system_times();
-    // 直连 JiangCheVI.exe 模式下 pid 即真实游戏进程；仅启动时解析一次，绝不在循环中反复调用
-    // CreateToolhelp32Snapshot 扫全系统进程，也不在游玩期间反复创建/销毁 DXGI Factory 与 PDH GPU 查询，
-    // 彻底消除显存触顶时的 WDDM 内核锁竞争与周期性卡顿（显存报告改由退出后「一键日志深度体检」零开销解析）。
+    // In direct JiangCheVI.exe mode, pid is the real game process; resolve once at startup without
+    // repeatedly calling CreateToolhelp32Snapshot or creating/destroying DXGI factories and PDH GPU queries
+    // during gameplay, avoiding WDDM kernel lock contention and periodic stutters at the VRAM ceiling.
     let active_pid = resolve_game_pid(pid);
     let mut prev_proc = read_process_cpu_time(active_pid);
     let cores = std::thread::available_parallelism()
@@ -729,8 +729,8 @@ fn read_process_memory_mb(_pid: u32) -> Option<u64> {
     None
 }
 
-/// 若 `root_pid` 是 shim（`victory.exe`），返回其正在运行的引擎子进程（`larp.exe` / `larp-amd.exe`）PID；
-/// 尚未拉起或无子进程时退回 `root_pid`。
+/// If `root_pid` is a shim (`victory.exe`), returns its running engine child PID (`larp.exe` / `larp-amd.exe`);
+/// falls back to `root_pid` if not yet spawned or no child exists.
 #[cfg(windows)]
 fn resolve_game_pid(root_pid: u32) -> u32 {
     use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
@@ -812,9 +812,9 @@ fn resolve_game_pid(root_pid: u32) -> u32 {
     root_pid
 }
 
-/// 通过 Windows PDH `\GPU Adapter Memory(*)\Dedicated Usage` 读取独显真实的整机专用显存占用（MB），
-/// 按 `AdapterLuid` 精确匹配独显（与任务管理器完全一致）；避免 `IDXGIAdapter3::QueryVideoMemoryInfo`
-/// 只返回当前启动器自身几十 MB 显存占用的问题。
+/// Reads real system-wide dedicated VRAM usage (MB) of the discrete GPU via Windows PDH `\GPU Adapter Memory(*)\Dedicated Usage`,
+/// matched by `AdapterLuid` (consistent with Task Manager), avoiding `IDXGIAdapter3::QueryVideoMemoryInfo`
+/// which only reports the launcher's own few dozen MB.
 #[cfg(windows)]
 fn query_pdh_dedicated_vram_mb(luid_high: i32, luid_low: u32) -> Option<u64> {
     use std::ffi::c_void;

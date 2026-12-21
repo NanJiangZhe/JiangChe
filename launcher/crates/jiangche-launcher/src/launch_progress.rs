@@ -9,7 +9,7 @@ use crate::progress::Progress;
 pub enum Stage {
     Build,
     Shaders,
-    /// 进游戏前清一次内存（「正在清理内存」）。
+    /// Optional RAM cleanup before starting the game.
     Prepare,
     Start,
 }
@@ -19,10 +19,10 @@ impl Stage {
 
     pub fn label(self) -> &'static str {
         match self {
-            Stage::Build => "正在编译 VIctory",
-            Stage::Shaders => "正在预加载着色器",
-            Stage::Prepare => "正在清理内存",
-            Stage::Start => "正在启动游戏",
+            Stage::Build => "Building VIctory",
+            Stage::Shaders => "Preloading shaders",
+            Stage::Prepare => "Cleaning memory",
+            Stage::Start => "Launching game",
         }
     }
 
@@ -144,29 +144,29 @@ pub fn clock(seconds: f64) -> String {
     } else if m > 0 {
         format!("{m}:{s:02}")
     } else {
-        format!("{s} 秒")
+        format!("{s}s")
     }
 }
 
 /// The line under the bar: elapsed time, and the time left once it is known.
 pub fn timing_line(elapsed: f64, eta: Option<f64>) -> String {
     match eta {
-        Some(left) => format!("已用 {}，约剩 {}", clock(elapsed), clock(left)),
-        None => format!("已用 {}", clock(elapsed)),
+        Some(left) => format!("Elapsed {}, ~{} left", clock(elapsed), clock(left)),
+        None => format!("Elapsed {}", clock(elapsed)),
     }
 }
 
-/// The count shown above the bar: e.g. `翻译着色器 85%`, `编译管线 400 / 1,600（25%）`, `写入管线库 750 / 1,500（50%）`.
+/// The count shown above the bar: e.g. `Translating shaders 85%`, `Compiling pipelines 400 / 1,600 (25%)`.
 pub fn count_line(progress: &Progress) -> String {
     if progress.what == "shaders" {
-        return format!("翻译着色器 {}%", progress.percent);
+        return format!("Translating shaders {}%", progress.percent);
     }
     format!(
-        "{} {} / {}（{}%）",
+        "{} {} / {} ({}%)",
         match progress.what.as_str() {
-            "containers" => "容器",
-            "pipelines to make" => "编译管线",
-            "pipeline library" => "写入管线库",
+            "containers" => "Containers",
+            "pipelines to make" => "Compiling pipelines",
+            "pipeline library" => "Writing pipeline library",
             other => other,
         },
         grouped(progress.done),
@@ -223,9 +223,9 @@ mod tests {
         assert_eq!(
             stages_of(&labels),
             vec![Stage::Build, Stage::Shaders, Stage::Start],
-            "两个着色器步骤合成一段，没有清内存就不出现「准备」"
+            "two shader steps collapse into one; without RAM cleanup, Prepare is omitted"
         );
-        // 清内存在启动游戏之前单独一段：启动画面上会写「正在清理内存」。
+        // RAM cleanup gets its own stage right before launching the game.
         let with_clean: Vec<String> = [
             "Warming the shader cache",
             "Cleaning the RAM",
@@ -301,20 +301,20 @@ mod tests {
 
     #[test]
     fn clocks_read_naturally() {
-        assert_eq!(clock(0.4), "0 秒");
-        assert_eq!(clock(42.0), "42 秒");
+        assert_eq!(clock(0.4), "0s");
+        assert_eq!(clock(42.0), "42s");
         assert_eq!(clock(187.0), "3:07");
         assert_eq!(clock(3729.0), "1:02:09");
-        assert_eq!(clock(-5.0), "0 秒");
+        assert_eq!(clock(-5.0), "0s");
     }
 
     #[test]
     fn timing_and_count_lines() {
-        assert_eq!(timing_line(65.0, None), "已用 1:05");
-        assert_eq!(timing_line(65.0, Some(30.0)), "已用 1:05，约剩 30 秒");
+        assert_eq!(timing_line(65.0, None), "Elapsed 1:05");
+        assert_eq!(timing_line(65.0, Some(30.0)), "Elapsed 1:05, ~30s left");
         assert_eq!(
             count_line(&p("a", 1280, 25689)),
-            "容器 1,280 / 25,689（4%）"
+            "Containers 1,280 / 25,689 (4%)"
         );
         assert_eq!(grouped(0), "0");
         assert_eq!(grouped(999), "999");

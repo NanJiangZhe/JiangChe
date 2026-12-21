@@ -95,10 +95,11 @@ impl Victory {
         command
     }
 
-    /// `victory preload <game_dir> [--all]`: 与游戏内 F1 菜单「预编译着色器」完全一致的三段式命令：
-    /// 1) 预翻译游戏目录内全部着色器到 `<cache>\shaders\`；
-    /// 2) 编译管线（`all = true` 时编译全部已知管线，否则编译已用过的常用管线）；
-    /// 3) 打包写入 `<cache>\pipelines\host-pipelines.bin` 管线库，实现进游戏秒加载。
+    /// `victory preload <game_dir> [--all]`: the same three-stage command as the in-game F1 menu's
+    /// "Precompile Shaders":
+    /// 1) pre-translate all shaders in the game directory into `<cache>\shaders\`;
+    /// 2) compile pipelines (`all = true` compiles all known pipelines; otherwise only commonly used ones);
+    /// 3) pack and write `<cache>\pipelines\host-pipelines.bin` so the game loads them instantly.
     pub fn preload_command(&self, game_dir: &Path, all: bool, env: &Env) -> Command {
         let mut command = Command::new(&self.exe);
         command.arg("preload").arg(game_dir);
@@ -192,8 +193,8 @@ impl Victory {
         ];
         let mut command = Command::new(&self.exe);
         if let Some((multiplier, dlss_mode)) = frame_gen {
-            // 与启动器选择的输出/内渲染路径对齐，避免 `play` 默认固定 `--res 1440`
-            // 导致 1080p / 4K 档与 `--set` 里的渲染路径开关打架。
+            // Align with the output/internal render path chosen in the launcher so `play` does not
+            // hard-code `--res 1440` and clash with the 1080p / 4K tiers or `--set` render-path flags.
             let play_res = if env
                 .iter()
                 .rev()
@@ -233,7 +234,7 @@ impl Victory {
                 .arg(multiplier.to_string())
                 .arg("--fg-type")
                 .arg("dlss")
-                // 帧率上限：30 = 标题自己的节奏，1000 = 不限。只在 `play` 上有这个开关。
+                // FPS cap: 30 = the title's own cadence, 1000 = uncapped. Only `play` exposes this flag.
                 .arg("--fps")
                 .arg(fps.to_string());
             if series_s {

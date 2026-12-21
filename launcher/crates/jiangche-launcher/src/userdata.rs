@@ -1,34 +1,33 @@
-//! 玩家自己的文件夹：存档、键位、F1 设置。
+//! Persistent user folder: saves, keybindings, and F1 settings.
 //!
-//! 这些东西本来都在包里的 `engine-home`，于是**换一个新包就等于换一份存档**——
-//! 解压到新文件夹、删掉旧文件夹，几十小时的进度就没了。这里给它一个固定的家：
-//! `%LOCALAPPDATA%\JiangChe GTA VI`，和安装在哪个文件夹无关。
+//! These normally live in the package's `engine-home`, so extracting a new package and deleting
+//! the old folder wipes hours of progress. This module mirrors them to a stable location:
+//! `%LOCALAPPDATA%\JiangChe GTA VI`, independent of install folder.
 //!
-//! 两边的关系是「镜像」而不是搬家：引擎仍然读写 `engine-home`（它认 `VICTORY_HOME`），
-//! 启动器在启动前把用户目录里的东西**补进**空的 `engine-home`（换包后恢复），
-//! 游戏退出后再把 `engine-home` 里的存回用户目录（下次换包还能拿回来）。
+//! The two folders are mirrored rather than moved: the engine still reads/writes `engine-home`
+//! (`VICTORY_HOME`), while the launcher restores newer user files into `engine-home` before launch
+//! and snapshots changes back after the game exits.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// 镜像的东西：存档目录、键位、F1 里的设置。缓存和日志不在此列（它们本来就该重建）。
+/// Mirrored items: save data, keybinds, and F1 settings. Caches and logs are excluded (rebuilt naturally).
 const MIRRORED: [&str; 3] = ["data", "bindings.ini", "victory-settings.txt"];
 
-/// 用户数据根：`%LOCALAPPDATA%\JiangChe GTA VI`（和游戏装在哪个盘无关）。
+/// User data root: `%LOCALAPPDATA%\JiangChe GTA VI` (independent of game drive).
 pub fn root() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
     Some(PathBuf::from(base).join("JiangChe GTA VI"))
 }
 
-/// 引擎的「家」：软件目录下的 `engine-home`（`VICTORY_HOME` 指的就是它）。
+/// Engine home: `engine-home` under the app root (`VICTORY_HOME`).
 pub fn engine_home(app_root: &Path) -> PathBuf {
     app_root.join("engine-home")
 }
 
-/// 开工前：用户目录里的东西比 `engine-home` 新，就搬回去（换包、重装、或者上次崩在游戏里）。
+/// Before launch: restore items from the user folder when newer than `engine-home` (upgrade, reinstall, or prior crash).
 ///
-/// 比的是「最新修改时间」而不是「有没有」——`bindings.ini` 这种每个包里都有一份
-/// 出厂默认值，只看存在就永远不会用玩家自己改过的那份。
+/// Compares newest mtime rather than mere existence so factory-default `bindings.ini` never masks user edits.
 pub fn restore(home: &Path) -> Vec<String> {
     let Some(root) = root() else { return Vec::new() };
     let mut done = Vec::new();
@@ -46,8 +45,8 @@ pub fn restore(home: &Path) -> Vec<String> {
         if !newer {
             continue;
         }
-        // 采用非破坏式增量合并（copy_tree 仅覆盖更旧的文件），绝不 remove_dir_all 整删目标 data 目录，
-        // 防止误清玩家刚改好的 settings.ini、bindings.ini 或其他槽位存档。
+        // Non-destructive incremental merge (copy_tree overwrites older files only); never remove_dir_all
+        // on the target data folder, avoiding accidental loss of settings.ini, bindings.ini, or other slots.
         if let Some(parent) = target.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -58,9 +57,9 @@ pub fn restore(home: &Path) -> Vec<String> {
     done
 }
 
-/// 收工后：把 `engine-home` 里的存一份到用户目录（覆盖旧的，只复制变过的文件）。
+/// After exit: snapshot `engine-home` into the user folder (copying only changed files).
 pub fn snapshot(home: &Path) -> Result<usize, String> {
-    let root = root().ok_or("没有 %LOCALAPPDATA%")?;
+    let root = root().ok_or("%LOCALAPPDATA% is not set")?;
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     let mut copied = 0;
     for name in MIRRORED {
@@ -75,9 +74,9 @@ pub fn snapshot(home: &Path) -> Result<usize, String> {
     Ok(copied)
 }
 
-/// 将指定的目录（如 `E:\JiangChe GTA VI\data`）增量备份到 `%LOCALAPPDATA%\JiangChe GTA VI\<sub_name>`。
+/// Incrementally backs up a directory (e.g. `E:\JiangChe GTA VI\data`) to `%LOCALAPPDATA%\JiangChe GTA VI\<sub_name>`.
 pub fn backup_dir_to_root(source: &Path, sub_name: &str) -> Result<usize, String> {
-    let root = root().ok_or("没有 %LOCALAPPDATA%")?;
+    let root = root().ok_or("%LOCALAPPDATA% is not set")?;
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     if !source.exists() {
         return Ok(0);
@@ -88,8 +87,8 @@ pub fn backup_dir_to_root(source: &Path, sub_name: &str) -> Result<usize, String
         .map_err(|e| format!("{}: {e}", source.display()))
 }
 
-/// 首次运行：用户目录还没有存档时，先把 `engine-home` 里现有的存一份过去
-/// （玩家从旧版升上来，进度应该立刻有备份，不用等他再玩一局）。
+/// First run: if the user folder has no saves yet, snapshot existing `engine-home` contents immediately
+/// so upgrades from older builds are backed up right away.
 pub fn first_snapshot(home: &Path) {
     let Some(root) = root() else { return };
     if root.join("data").exists() {
@@ -98,21 +97,21 @@ pub fn first_snapshot(home: &Path) {
     let _ = snapshot(home);
 }
 
-/// 用户目录里有没有东西（首次运行时装一个空壳，让玩家知道去哪找）。
+/// Ensures the user folder exists so players can discover it easily.
 pub fn ensure_root() -> Option<PathBuf> {
     let root = root()?;
     let _ = std::fs::create_dir_all(&root);
     Some(root)
 }
 
-/// 这一项（文件或目录）里最新的修改时间：用它判断哪边更新。
+/// Newest modification time within a file or directory, used to decide which side is fresher.
 fn newest(path: &Path) -> Option<SystemTime> {
     let meta = std::fs::metadata(path).ok()?;
     if meta.is_file() {
         return meta.modified().ok();
     }
-    // 目录**不用它自己的时间**：`fs::copy` 会保留文件的修改时间，但新建目录的时间是「刚才」，
-    // 拿目录时间比会让备份永远显得更新，于是每次开窗都白复制一遍。
+    // Never use the directory's own mtime: `fs::copy` preserves file mtimes, while a newly created
+    // directory gets "now", making backups look perpetually newer.
     let mut latest: Option<SystemTime> = None;
     let mut any = false;
     if let Ok(entries) = std::fs::read_dir(path) {
@@ -128,7 +127,7 @@ fn newest(path: &Path) -> Option<SystemTime> {
     if any { latest } else { meta.modified().ok() }
 }
 
-/// 递归复制，跳过没变的文件（大小 + 修改时间都相同）。返回复制了几个文件。
+/// Recursively copies files, skipping unchanged ones (same size and mtime). Returns files copied.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
     let meta = std::fs::metadata(from)?;
     if meta.is_file() {
@@ -157,7 +156,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
     Ok(copied)
 }
 
-/// 同一个文件（大小相同、修改时间差在 2 秒内）。FAT 的时间精度是 2 秒，不能用相等判断。
+/// Same file check (same size, mtime within 2 seconds for FAT timestamp granularity).
 fn same_file(a: &Path, b: &Path) -> bool {
     let (Ok(one), Ok(two)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
         return false;
@@ -188,13 +187,13 @@ mod tests {
     #[test]
     fn the_newest_file_decides_which_side_wins() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert!(newest(&dir.path().join("nope")).is_none(), "不存在就是 None");
+        assert!(newest(&dir.path().join("nope")).is_none(), "missing path returns None");
         write(&dir.path().join("data/a.sav"), "x");
         let first = newest(&dir.path()).expect("mtime");
         std::thread::sleep(Duration::from_millis(30));
         write(&dir.path().join("data/b.sav"), "y");
         let second = newest(&dir.path()).expect("mtime");
-        assert!(second > first, "目录取的是里面最新的那个文件");
+        assert!(second > first, "directory reports newest contained file mtime");
     }
 
     #[test]
@@ -205,7 +204,7 @@ mod tests {
         write(&from.join("a.sav"), "one");
         write(&from.join("nested/b.sav"), "two");
         assert_eq!(copy_tree(&from, &to).expect("copy"), 2);
-        assert_eq!(copy_tree(&from, &to).expect("copy again"), 0, "没变的要跳过");
+        assert_eq!(copy_tree(&from, &to).expect("copy again"), 0, "unchanged files must be skipped");
         write(&from.join("a.sav"), "one-changed");
         assert_eq!(copy_tree(&from, &to).expect("copy"), 1);
         assert_eq!(
@@ -220,8 +219,8 @@ mod tests {
         let home = dir.path().join("engine-home");
         write(&home.join("data/slot1.sav"), "progress");
         write(&home.join("bindings.ini"), "A=space");
-        // `root()` 读的是 %LOCALAPPDATA%，测试里不能真写用户目录：这里只验证
-        // 「只搬 MIRRORED 里的东西」，用私有函数而不是 snapshot。
+        // `root()` reads %LOCALAPPDATA%, so tests avoid touching the real user folder and test
+        // only MIRRORED filtering via the private helper.
         let target = dir.path().join("user");
         for name in MIRRORED {
             let source = home.join(name);

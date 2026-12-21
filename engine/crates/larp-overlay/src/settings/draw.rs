@@ -66,7 +66,7 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let style = TextStyle::new(Face::SemiBold, 15.0);
     let y = CLOSE.center().y;
     let x = CLOSE.x + 10.0;
-    let close_text = if is_zh(view) { "关闭" } else { "Close" };
+    let close_text = "Close";
     let width = text(c, x, y, close_text, style, if hover { t.fg } else { t.muted });
     widgets::key_cap(c, t, Point::new(x + width + 8.0, y), "Esc");
 }
@@ -219,7 +219,7 @@ fn vram(c: &mut Canvas, t: &Theme, memory: &Vram, zh: bool) {
         c,
         BAR.x,
         y,
-        if zh { "当前显存占用" } else { "VRAM in use" },
+        "VRAM in use",
         bold,
         t.fg,
     );
@@ -286,7 +286,7 @@ fn footer(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let style = TextStyle::new(Face::SemiBold, 14.0);
     let y = FOOT.center().y;
     let ver_label = if is_zh(view) {
-        format!("江彻 GTA VI · {}", view.version)
+        format!("JiangChe {}", view.version)
     } else {
         format!("VODKA {}", view.version)
     };

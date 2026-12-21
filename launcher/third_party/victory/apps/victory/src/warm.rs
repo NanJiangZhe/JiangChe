@@ -50,11 +50,13 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
     let bad: HashSet<&str> = bad.lines().filter_map(|l| l.split(' ').next()).collect();
     let early = std::fs::read_to_string(dir.join("early-pipelines.txt")).unwrap_or_default();
     let early: HashSet<&str> = early.lines().collect();
-    // 清单太短就别拿它当范围：一次崩溃、只跑到菜单，都会留下几条的清单；
-    // 照着它预热，游戏里剩下几万条只能边玩边编（序章能掉到 0.1–2 fps）。
-    // 上游 v2026.11.29.05 用的是 1,000——但他们的清单是「加载时做的那批」（正常八万多条），
-    // 我们的 `early-pipelines.txt` 是「玩过的局里画过的」（正常几千条，新玩家可能几百）。
-    // 按我们的语义取 200：只兜住「崩溃/只到菜单」这种明显残缺的清单，不把新玩家拖进整批预热。
+    // Do not scope warming to a list that is too short: a crash or menu-only run can leave just a
+    // few entries, forcing tens of thousands of pipelines to compile during gameplay (dropping the
+    // prologue to 0.1-2 fps). Upstream v2026.11.29.05 uses 1,000, because its list tracks those
+    // created at load time (normally 80,000+), whereas our `early-pipelines.txt` records pipelines
+    // actually drawn in past sessions (normally a few thousand, or a few hundred for new players).
+    // Use 200 for our semantics: catch obviously truncated crash/menu-only lists without dragging
+    // new players into a full-batch prewarm.
     let used = used && early.len() >= 200;
     if !used && limit.is_none() {
         tracing::info!(early = early.len(), "used list too short: warming every known pipeline");
@@ -67,8 +69,9 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
         })
         .collect();
     all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
-    // 「这批一共要做几条」要在截断之前记下来：`--limit 0` 是启动器的探测用法
-    // （不编译、只问数），截断后再数就永远是 0，玩家会看到「805 条没做」这种假数字。
+    // Record the total count for this batch before truncating: `--limit 0` is how the launcher
+    // probes counts without compiling; counting after truncate would always report 0 and show
+    // bogus messages like "805 remaining" to players.
     let to_make = all.len();
     all.truncate(limit.unwrap_or(usize::MAX));
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());

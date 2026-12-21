@@ -19,7 +19,7 @@ left out; `git shortlog -sn --no-merges` gives it for any revision):
 - feanorsun (10)
 - Maraco91 (8)
 - Vyacheslav Venglovsky (8)
-- 给伊莉雅补魔 (8)
+- Replenish Illya's Mana (8)
 - Manuel Pérez (7)
 - TG0000 (7)
 - marquezini (7)

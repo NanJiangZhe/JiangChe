@@ -32,8 +32,8 @@ pub use victory_gpu::pipeline::known as known_pipelines;
 /// Renderer port #2's switch and marks, for the launcher.
 #[cfg(windows)]
 pub use victory_gpu::port_descriptors;
-/// (移植自 VIctory-NVIDIA，GPL-3.0-or-later) 帧生成/DLSS 的开关与环境变量解析，
-/// 给 `victory` 启动流程用（`Asked::from_env()`、`init()`、`notice_at_start()`）。
+/// (Ported from VIctory-NVIDIA, GPL-3.0-or-later) Frame generation / DLSS toggles and environment
+/// variable parsing for the `victory` startup path (`Asked::from_env()`, `init()`, `notice_at_start()`).
 #[cfg(windows)]
 pub use victory_gpu::streamline;
 

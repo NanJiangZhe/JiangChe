@@ -1,24 +1,26 @@
-//! 最近被采样 / 在屏幕上的纹理：给回收路径一个「别先扔正在看的」依据。
+//! Recently sampled / on-screen textures: gives the eviction path a "don't drop what's visible" hint.
 //!
-//! 上游 VIctory-NVIDIA 用宿主描述符槽号做这件事（`sampled.rs` 的 `MARKS`/`PARTS`/`TAKEN`），
-//! 我们这套引擎没有那层槽位模型，所以这里按**纹理地址**记，语义相同：
-//! 每一帧把被采样到的纹理地址登记进去，回收时用 [`sampled_lately`] 判断「最近还在看」。
+//! Upstream VIctory-NVIDIA tracks this by host descriptor slot index (`MARKS`/`PARTS`/`TAKEN` in
+//! `sampled.rs`). This engine lacks that slot layer, so we track by **texture address** with the
+//! same semantics: record each sampled texture address per frame, and query [`sampled_lately`]
+//! during eviction to identify textures still in recent use.
 //!
-//! 开关：`VICTORY_SAMPLED_MARKS=1`（默认关；没开时所有查询返回 `None`，回收路径不受影响）。
+//! Switch: `VICTORY_SAMPLED_MARKS=1` (off by default; when off, queries return `None` and eviction
+//! behavior is unchanged).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-/// 环形窗口：每秒一个点，保留 120 秒（与上游一致）。
+/// Ring buffer window: one slot per second, keeping 120 seconds (matching upstream).
 const POINTS: usize = 120;
 
 struct Marks {
-    /// 每个点记录「该秒内被采样到的纹理地址」。
+    /// Texture addresses sampled during this second.
     points: Vec<HashSet<usize>>,
-    /// 当前写入的点（0..POINTS）。
+    /// Current write slot (0..POINTS).
     at: usize,
-    /// 每点对应的帧号，用来算「最近 N 帧」。
+    /// Frame stamp for each slot, used to evaluate "within the last N frames".
     stamps: Vec<u64>,
 }
 
@@ -33,23 +35,23 @@ static MARKS: LazyLock<Option<Mutex<Marks>>> = LazyLock::new(|| {
     })
 });
 
-/// 帧号：回收路径用它算「最近多少帧」。
+/// Frame counter used by eviction to compute "within the last N frames".
 static FRAME: AtomicU64 = AtomicU64::new(0);
 
-/// 开关是否打开（`VICTORY_SAMPLED_MARKS=1`）。记录路径先用它挡一次，
-/// 免得每张被采样的纹理都走到锁上。
+/// Whether the switch is enabled (`VICTORY_SAMPLED_MARKS=1`). Checked on the recording path first
+/// so disabled runs avoid taking the lock for every sampled texture.
 pub(crate) fn on() -> bool {
     MARKS.is_some()
 }
 
-/// 一帧开始时调用：推进帧号，必要时滚到下一个点。
+/// Called at the start of a frame: advance the frame counter and rotate to the next slot when due.
 pub(crate) fn begin_frame() {
     let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
     let Some(marks) = MARKS.as_ref() else {
         return;
     };
     let mut marks = marks.lock().unwrap_or_else(|e| e.into_inner());
-    // 每 60 帧换一个点：窗口 120 点 ≈ 两分钟（60 fps 下）。
+    // Rotate every 60 frames: 120 slots cover roughly 2 minutes at 60 fps.
     if frame % 60 == 0 {
         let at = (marks.at + 1) % POINTS;
         marks.at = at;
@@ -58,7 +60,7 @@ pub(crate) fn begin_frame() {
     }
 }
 
-/// 这一帧采样到了 `at` 这块纹理。
+/// Record that texture `at` was sampled in this frame.
 pub(crate) fn mark(at: usize) {
     let Some(marks) = MARKS.as_ref() else {
         return;
@@ -72,7 +74,7 @@ pub(crate) fn mark(at: usize) {
     marks.points[point].insert(at);
 }
 
-/// `at` 是否最近 `frames` 帧内被采样过；`None` = 开关没开 / 还没攒够数据。
+/// Whether `at` was sampled within the last `frames` frames; `None` if disabled or not yet warmed.
 pub(crate) fn sampled_lately(at: usize, frames: u64) -> Option<bool> {
     let marks = MARKS.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
     let now = FRAME.load(Ordering::Relaxed);
@@ -92,7 +94,7 @@ pub(crate) fn sampled_lately(at: usize, frames: u64) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// 没开开关时，任何查询都是 `None`：回收路径不会被这段代码改变。
+    /// When disabled, every query returns `None` so eviction behavior is untouched.
     #[test]
     fn off_by_default() {
         if MARKS.is_none() {

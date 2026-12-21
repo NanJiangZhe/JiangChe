@@ -515,7 +515,7 @@ mod tests {
             canvas.text(Point::new(4.0, 24.0), text, BODY, WHITE);
             canvas.finish(0.0).pixels
         };
-        let zh = render("江彻画质设置");
+        let zh = render("\u{6c5f}\u{5f7b}\u{753b}\u{8d28}\u{8bbe}\u{7f6e}");
         let q = render("??????");
         assert_ne!(zh, q, "Chinese overlay labels must not fall back to '?'");
         assert!(zh.iter().any(|p| p[0] > 127), "Chinese overlay labels must paint visible pixels");

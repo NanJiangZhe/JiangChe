@@ -1,7 +1,7 @@
-//! 「性能诊断」独立页面（参考 Ray-lea/Argus 资源遥测与归因布局）：
-//! - 游戏运行中实时刷新 CPU / 内存 / 显存波形曲线与峰值统计；
-//! - 游戏退出后自动归档本次报告（保留最近 10 次），合并日志帧率与异常码给出卡顿/闪退归因；
-//! - 未启动游戏时展示当前本机实时内存与显存余量，以及历史游玩报告回顾。
+//! Performance diagnostics page (Argus-inspired resource telemetry & attribution layout):
+//! - Live CPU / RAM / VRAM trend charts and peak stats while the game is running;
+//! - Archives the last 10 sessions after exit, merging FPS logs and exit codes for root-cause analysis;
+//! - Shows live idle memory/VRAM headroom and past session reports when the game is not running.
 
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
 
@@ -17,22 +17,22 @@ const COLOR_RAM: Color32 = Color32::from_rgb(0x66, 0xd9, 0xcc);
 const COLOR_FPS: Color32 = Color32::from_rgb(0x88, 0xe0, 0x8e);
 
 pub fn page(app: &mut App, ui: &mut Ui) {
-    // 顶部标题栏 + 操作按钮
+    // Top header bar + action buttons
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
-                RichText::new("性能与卡顿诊断")
+                RichText::new("Performance & Stutter Diagnostics")
                     .size(22.0)
                     .strong()
                     .color(theme::text()),
             );
             ui.label(tokens::caption(
-                "游戏运行期间后台每 1.5 秒低频采样 CPU / 内存 / 显存（零帧率损耗），退出后结合日志自动归因卡顿与闪退。",
+                "Low-overhead sampling of CPU / RAM / VRAM every 1.5s during gameplay; automatically attributes stutter and crashes on exit.",
             ));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::secondary_button(ui, true, "去启动设置调优").clicked() {
+            if widgets::secondary_button(ui, true, "Tune Launch Settings").clicked() {
                 app.tab = Tab::Play;
             }
             let exporting = app.diag_export_rx.is_some();
@@ -40,18 +40,18 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 ui,
                 !exporting,
                 if exporting {
-                    "正在打包…"
+                    "Packaging..."
                 } else {
-                    "导出脱敏诊断包 (ZIP)"
+                    "Export Diagnostics (ZIP)"
                 },
             )
-            .on_hover_text("打包启动器日志、最新游戏日志、配置与硬件摘要，自动隐藏本机用户名，可直接发群排查")
+            .on_hover_text("Bundles launcher logs, latest game log, config, and hardware summary with username redacted")
             .clicked()
             {
                 app.export_diag_zip();
             }
-            if widgets::glow_button(ui, true, "一键日志体检", vec2(124.0, 32.0), false)
-                .on_hover_text("扫描最新 game-*.log，自动分析底帧、prep_ms、显存紧缩、卡顿归因并给出可一键执行的修复处方")
+            if widgets::glow_button(ui, true, "Log Checkup", vec2(124.0, 32.0), false)
+                .on_hover_text("Scans the latest game-*.log for base FPS, prep_ms, VRAM pressure, and stutter causes with one-click fixes")
                 .clicked()
             {
                 app.run_log_checkup();
@@ -60,41 +60,41 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     });
     ui.add_space(tokens::M);
 
-    // 首次进入诊断页自动扫描最近的游戏日志（即便刚重启启动器也能立刻看到体检报告）
+    // Auto-scan the latest game log on first visit
     if !app.log_diag_auto_scanned {
         app.run_log_checkup();
     }
     render_log_checkup_section(app, ui);
     ui.add_space(tokens::M);
 
-    // 若游戏正在运行，定时刷新实时曲线
+    // Periodically repaint live charts while the game is running
     let live_report = app.session_monitor.as_ref().map(|m| m.live_snapshot());
     if live_report.is_some() {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(1200));
     }
 
-    // 决定当前展示哪份报告：优先实时采样，其次选中的历史报告
+    // Choose which report to display: prefer live session, else selected history entry
     let history_len = app.session_history.len();
     if history_len > 0 {
         app.diag_selected = app.diag_selected.min(history_len - 1);
     }
 
     if live_report.is_some() || history_len > 0 {
-        // 会话切换条
+        // Session switcher bar
         if history_len > 0 {
             ui.horizontal_wrapped(|ui| {
                 if live_report.is_some() {
-                    if widgets::pill(ui, app.diag_view_live, "● 本次实时监控") {
+                    if widgets::pill(ui, app.diag_view_live, "● Live Session") {
                         app.diag_view_live = true;
                     }
                 }
                 for (idx, item) in app.session_history.iter().enumerate() {
                     let active = !app.diag_view_live && app.diag_selected == idx;
                     let label = if idx == 0 {
-                        format!("上次游玩（{}）", item.duration_text())
+                        format!("Last Session ({})", item.duration_text())
                     } else {
-                        format!("第 -{} 次（{}）", idx + 1, item.duration_text())
+                        format!("Session -{} ({})", idx + 1, item.duration_text())
                     };
                     if widgets::pill(ui, active, &label) {
                         app.diag_view_live = false;
@@ -120,7 +120,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    // 空态：尚未进行过游玩，展示当前系统实时显存/内存水位
+    // Empty state: show current live system RAM / VRAM headroom
     let now = ui.input(|i| i.time);
     if now - app.diag_idle_checked_at >= 1.5 || app.diag_idle.is_none() {
         app.diag_idle_checked_at = now;
@@ -131,55 +131,55 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
     theme::card(ui, |ui| {
         ui.label(
-            RichText::new("等待游戏启动以开始采样")
+            RichText::new("Waiting for Game Launch")
                 .size(16.0)
                 .strong()
                 .color(theme::text()),
         );
         ui.add_space(tokens::XS);
         ui.label(tokens::caption(
-            "点击首页「启动游戏」后，本页会自动记录整局游戏的 CPU、物理内存、虚拟内存提交与独显显存占用曲线；退出游戏后会自动合并日志帧率与异常码，告诉你具体哪里卡顿、为什么掉帧。",
+            "Start the game to record CPU, RAM, commit charge, and dedicated VRAM curves. When you exit, logs and exit codes are merged into a stutter/crash report.",
         ));
         if let Some(idle) = &app.diag_idle {
             ui.add_space(tokens::M);
             ui.columns(2, |cols| {
                 metric_box(
                     &mut cols[0],
-                    "当前系统内存",
+                    "System RAM",
                     &format!("{:.1} / {:.1} GB", idle.ram_used_gb, idle.ram_total_gb),
-                    &format!("物理占用 {}% · 虚拟内存提交 {}%", idle.ram_pct, idle.commit_pct),
+                    &format!("Physical {}% · Commit {}%", idle.ram_pct, idle.commit_pct),
                     if idle.ram_pct >= 85 { theme::warn() } else { COLOR_RAM },
                 );
                 let vram_val = if idle.vram_budget_mb > 0 {
                     format!("{} / {} MB", idle.vram_used_mb, idle.vram_budget_mb)
                 } else {
-                    "未读取到独显预算".to_string()
+                    "GPU budget unavailable".to_string()
                 };
                 let vram_sub = if idle.vram_budget_mb > 0 {
                     let pct = (idle.vram_used_mb * 100 / idle.vram_budget_mb.max(1)).min(999);
-                    format!("当前桌面显存占 DXGI 预算 {pct}%（建议启动前低于 25%）")
+                    format!("Desktop VRAM uses {pct}% of DXGI budget (recommended <25% before launch)")
                 } else {
-                    "启动游戏后将通过 DXGI 实时采样".to_string()
+                    "Sampled live via DXGI once the game starts".to_string()
                 };
-                metric_box(&mut cols[1], "当前独显显存", &vram_val, &vram_sub, COLOR_VRAM);
+                metric_box(&mut cols[1], "Dedicated VRAM", &vram_val, &vram_sub, COLOR_VRAM);
             });
         }
     });
 }
 
 fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
-    // 1. 顶部 4 张核心 KPI 卡片
+    // 1. Top 4 core KPI cards
     ui.columns(4, |cols| {
         let fps_main = match report.fps_avg {
             Some(avg) => format!("{avg:.1} fps"),
-            None if report.live => "运行中".to_string(),
-            None => "未记录".to_string(),
+            None if report.live => "Running".to_string(),
+            None => "Not recorded".to_string(),
         };
         let fps_sub = match (report.fps_p1, report.fps_min) {
-            (Some(p1), Some(min)) => format!("1% Low {p1:.1} · 最低 {min:.1}"),
-            _ => format!("游玩时长 {}", report.duration_text()),
+            (Some(p1), Some(min)) => format!("1% Low {p1:.1} · Min {min:.1}"),
+            _ => format!("Duration {}", report.duration_text()),
         };
-        metric_box(&mut cols[0], "帧率 / 时长", &fps_main, &fps_sub, COLOR_FPS);
+        metric_box(&mut cols[0], "FPS / Duration", &fps_main, &fps_sub, COLOR_FPS);
 
         let vram_pct = if report.vram_budget_mb > 0 {
             (report.vram_peak_mb * 100 / report.vram_budget_mb.max(1)).min(999)
@@ -195,10 +195,10 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
         };
         metric_box(
             &mut cols[1],
-            "显存峰值 / 预算",
+            "VRAM Peak / Budget",
             &format!("{} MB ({vram_pct}%)", report.vram_peak_mb),
             &format!(
-                "均 {} MB · 预算 {} MB · 高载 {}s",
+                "Avg {} MB · Budget {} MB · High {}s",
                 report.vram_avg_mb, report.vram_budget_mb, report.vram_high_secs
             ),
             vram_color,
@@ -213,10 +213,10 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
         };
         metric_box(
             &mut cols[2],
-            "内存 / 虚拟内存峰值",
+            "RAM / Commit Peak",
             &format!("{:.1} / {:.1} GB", report.ram_peak_gb, report.ram_total_gb),
             &format!(
-                "物理 {}% · 提交 {}% · 游戏 {} MB",
+                "RAM {}% · Commit {}% · Game {} MB",
                 report.ram_peak_pct, report.commit_peak_pct, report.game_ram_peak_mb
             ),
             ram_color,
@@ -229,10 +229,10 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
         };
         metric_box(
             &mut cols[3],
-            "CPU 平均 / 峰值",
+            "CPU Avg / Peak",
             &format!("{:.0}% / {:.0}%", report.cpu_avg_pct, report.cpu_peak_pct),
             &format!(
-                "游戏进程峰 {:.0}% · 满载 {}s",
+                "Game Peak {:.0}% · High {}s",
                 report.game_cpu_peak_pct, report.cpu_high_secs
             ),
             cpu_color,
@@ -241,28 +241,28 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
 
     ui.add_space(tokens::M);
 
-    // 2. 卡顿与异常归因结论卡片
+    // 2. Stutter & issue attribution summary card
     theme::card(ui, |ui| {
         ui.horizontal(|ui| {
             let title = if report.live {
-                format!("实时诊断结论（已运行 {}）", report.duration_text())
+                format!("Live Diagnosis (Running {})", report.duration_text())
             } else {
-                format!("卡顿与异常归因（时长 {}）", report.duration_text())
+                format!("Stutter & Issue Attribution ({})", report.duration_text())
             };
             ui.label(RichText::new(title).size(15.5).strong().color(theme::text()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("复制诊断报告").clicked() {
+                if ui.small_button("Copy Report").clicked() {
                     ui.ctx().copy_text(report.copy_text());
-                    app.notice = Some("已复制性能与卡顿诊断报告到剪贴板。".to_string());
+                    app.notice = Some("Copied diagnostics report to clipboard.".to_string());
                 }
             });
         });
         ui.add_space(tokens::S);
         for c in &report.causes {
             let (badge, color) = match c.severity {
-                Severity::Error => ("● 严重", theme::bad()),
-                Severity::Warn => ("● 注意", theme::warn()),
-                Severity::Ok => ("● 正常", COLOR_OK),
+                Severity::Error => ("● Critical", theme::bad()),
+                Severity::Warn => ("● Warning", theme::warn()),
+                Severity::Ok => ("● OK", COLOR_OK),
             };
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(badge).strong().color(color));
@@ -275,7 +275,7 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
         }
         if report.shader_compiles > 0 {
             ui.label(tokens::caption(format!(
-                "日志统计：本次运行期着色器现编 {} 次。",
+                "Log summary: {} runtime shader compilation(s) during this session.",
                 report.shader_compiles
             )));
         }
@@ -283,10 +283,10 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
 
     ui.add_space(tokens::M);
 
-    // 3. Argus 风格资源占用波形图（2x2 网格）
+    // 3. Argus-style resource charts (2x2 grid)
     if report.samples.len() >= 2 {
         ui.columns(2, |cols| {
-            // 显存曲线（含 DXGI 预算红线）
+            // VRAM chart with DXGI budget line
             let vram_vals: Vec<f32> = report.samples.iter().map(|s| s.vram_mb as f32).collect();
             let vram_max = (report.vram_budget_mb as f32 * 1.1)
                 .max(report.vram_peak_mb as f32 * 1.15)
@@ -294,8 +294,8 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
             let budget_line = (report.vram_budget_mb > 0).then_some(report.vram_budget_mb as f32);
             chart_card(
                 &mut cols[0],
-                "独显显存占用趋势 (VRAM)",
-                &format!("峰 {} MB / 预算 {} MB", report.vram_peak_mb, report.vram_budget_mb),
+                "Dedicated VRAM Trend",
+                &format!("Peak {} MB / Budget {} MB", report.vram_peak_mb, report.vram_budget_mb),
                 &vram_vals,
                 None,
                 0.0,
@@ -305,13 +305,13 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
                 COLOR_VRAM,
             );
 
-            // CPU 曲线（整机 + 游戏进程双线）
+            // CPU chart (System + Game process)
             let cpu_vals: Vec<f32> = report.samples.iter().map(|s| s.cpu_pct).collect();
             let game_cpu_vals: Vec<f32> = report.samples.iter().map(|s| s.game_cpu_pct).collect();
             chart_card(
                 &mut cols[1],
-                "CPU 占用趋势（蓝=整机 · 紫=游戏）",
-                &format!("均 {:.0}% / 峰 {:.0}%", report.cpu_avg_pct, report.cpu_peak_pct),
+                "CPU Trend (Blue = System · Purple = Game)",
+                &format!("Avg {:.0}% / Peak {:.0}%", report.cpu_avg_pct, report.cpu_peak_pct),
                 &cpu_vals,
                 Some(&game_cpu_vals),
                 0.0,
@@ -325,13 +325,13 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
         ui.add_space(tokens::S);
 
         ui.columns(2, |cols| {
-            // 内存 & 提交曲线
+            // RAM & Commit chart
             let ram_vals: Vec<f32> = report.samples.iter().map(|s| s.ram_pct).collect();
             let commit_vals: Vec<f32> = report.samples.iter().map(|s| s.commit_pct).collect();
             chart_card(
                 &mut cols[0],
-                "内存与虚拟内存提交趋势（青=物理 · 黄=提交）",
-                &format!("物理峰 {}% / 提交峰 {}%", report.ram_peak_pct, report.commit_peak_pct),
+                "RAM & Commit Trend (Cyan = RAM · Yellow = Commit)",
+                &format!("RAM Peak {}% / Commit Peak {}%", report.ram_peak_pct, report.commit_peak_pct),
                 &ram_vals,
                 Some(&commit_vals),
                 0.0,
@@ -341,7 +341,7 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
                 theme::warn(),
             );
 
-            // 帧率曲线（若日志含采样）
+            // FPS chart (if present in logs)
             if report.fps_series.len() >= 2 {
                 let fmax = report
                     .fps_series
@@ -351,9 +351,9 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
                     * 1.15;
                 chart_card(
                     &mut cols[1],
-                    "帧率采样趋势 (FPS)",
+                    "FPS Trend",
                     &format!(
-                        "均 {:.1} / 1% Low {:.1}",
+                        "Avg {:.1} / 1% Low {:.1}",
                         report.fps_avg.unwrap_or(0.0),
                         report.fps_p1.unwrap_or(0.0)
                     ),
@@ -367,12 +367,12 @@ fn render_report(app: &mut App, ui: &mut Ui, report: &SessionReport) {
                 );
             } else {
                 theme::card(&mut cols[1], |ui| {
-                    ui.label(RichText::new("帧率采样趋势 (FPS)").strong().color(theme::text()));
+                    ui.label(RichText::new("FPS Trend").strong().color(theme::text()));
                     ui.add_space(tokens::S);
                     ui.label(tokens::caption(if report.live {
-                        "游戏退出后会自动从本次游戏日志中提取帧率与 1% Low 曲线。"
+                        "FPS and 1% Low curves are extracted from the game log after exit."
                     } else {
-                        "本次游戏日志未输出周期帧率行（不影响 CPU / 内存 / 显存卡顿归因）；如需帧率曲线可在游戏内按 F3 开启统计。"
+                        "This session's log had no periodic FPS lines (CPU/RAM/VRAM attribution is unaffected). Press F3 in-game to enable stats."
                     }));
                 });
             }
@@ -416,7 +416,7 @@ fn chart_card(
         let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
         let painter = ui.painter_at(rect);
 
-        // 背景与网格线
+        // Background and grid lines
         painter.rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(12, 13, 16, 210));
         let grid_stroke = Stroke::new(1.0, theme::divider());
         for frac in [0.25_f32, 0.5, 0.75] {
@@ -430,7 +430,7 @@ fn chart_card(
             rect.bottom() - 4.0 - t * (rect.height() - 8.0)
         };
 
-        // 警戒阈值虚线/红线（例如 DXGI 预算或 90% 警戒线）
+        // Warning threshold line (e.g. DXGI budget or 90% warning)
         if let Some(th) = threshold {
             let y = map_y(th);
             painter.line_segment(
@@ -451,7 +451,7 @@ fn chart_card(
                 .collect()
         };
 
-        // 副曲线（例如游戏进程 CPU 或虚拟内存提交）
+        // Secondary curve (e.g. game CPU or commit charge)
         if let Some(sec) = secondary {
             let pts = to_points(sec);
             if pts.len() >= 2 {
@@ -459,7 +459,7 @@ fn chart_card(
             }
         }
 
-        // 主曲线 + 半透明渐变填充区域
+        // Primary curve + translucent area fill
         let pts = to_points(primary);
         if pts.len() >= 2 {
             let fill = Color32::from_rgba_unmultiplied(
@@ -489,19 +489,19 @@ fn chart_card(
     });
 }
 
-/// 引擎级「一键日志深度体检 + 自动修复处方 + 两局对比」面板。
+/// Engine log deep checkup, one-click fixes, and two-session comparison panel.
 fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
     if let Some(err) = app.log_diag_error.clone() {
         theme::card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("引擎日志深度体检")
+                    RichText::new("Engine Log Deep Checkup")
                         .size(16.0)
                         .strong()
                         .color(theme::text()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::secondary_button(ui, true, "重新扫描").clicked() {
+                    if widgets::secondary_button(ui, true, "Rescan").clicked() {
                         app.run_log_checkup();
                     }
                 });
@@ -521,15 +521,15 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("引擎日志深度体检报告")
+                    RichText::new("Engine Log Checkup Report")
                         .size(16.0)
                         .strong()
                         .color(theme::text()),
                 );
-                let rain_tag = if s.rain_fix_active { "雨天修复已激活" } else { "雨天修复未开启" };
-                let hud_tag = if s.hudless_active { " · Pre-HUD 抗拖影已激活" } else { "" };
+                let rain_tag = if s.rain_fix_active { "Rain fix active" } else { "Rain fix off" };
+                let hud_tag = if s.hudless_active { " · Pre-HUD anti-ghost active" } else { "" };
                 ui.label(tokens::caption(format!(
-                    "日志：{} · 游玩约 {}（{} 组样本）· 帧生成：{}{} · {}",
+                    "Log: {} · ~{} ({} samples) · FG: {}{} · {}",
                     s.file_name,
                     s.duration_text(),
                     s.gameplay_samples,
@@ -539,7 +539,7 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                 )));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::secondary_button(ui, true, "重新体检").clicked() {
+                if widgets::secondary_button(ui, true, "Re-run Checkup").clicked() {
                     app.run_log_checkup();
                 }
             });
@@ -547,7 +547,7 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::M);
 
-        // 4 宫格核心引擎实测指标
+        // 4 core measured engine metrics
         ui.columns(4, |cols| {
             let fps_color = if s.fps_med >= 35.0 {
                 COLOR_FPS
@@ -558,17 +558,17 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
             };
             metric_box(
                 &mut cols[0],
-                "原生底帧（中位）",
+                "Native Base FPS (Median)",
                 &format!("{:.1} FPS", s.fps_med),
-                &format!("10% 低 {:.1} · 最低 {:.1} · 最高 {:.1}", s.fps_p10, s.fps_min, s.fps_max),
+                &format!("P10 {:.1} · Min {:.1} · Max {:.1}", s.fps_p10, s.fps_min, s.fps_max),
                 fps_color,
             );
             metric_box(
                 &mut cols[1],
-                "CPU 翻译准备 (prep)",
+                "CPU Translation (prep)",
                 &format!("{:.2} ms", s.prep_med_ms),
                 &format!(
-                    "每千绘制 {:.2} ms · 场景 {}/峰 {} draws",
+                    "{:.2} ms / 1k draws · {}/peak {} draws",
                     s.prep_per_1k_draws_med, s.draws_med, s.draws_max
                 ),
                 COLOR_GAME,
@@ -580,9 +580,9 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
             };
             metric_box(
                 &mut cols[2],
-                "显存峰值与紧缩",
+                "VRAM Peak & Compaction",
                 &format!("{} / {} MB", s.vram_peak_mb, s.vram_budget_mb),
-                &format!("紧缩 {} 次 · no_room={} · 掉卡={}", s.vram_compacted, s.vram_no_room, if s.device_removed { "是" } else { "0" }),
+                &format!("Compact {}x · no_room={} · TDR={}", s.vram_compacted, s.vram_no_room, if s.device_removed { "yes" } else { "0" }),
                 vram_color,
             );
             let hitch_color = if s.hitch_total >= 200 {
@@ -592,20 +592,20 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
             };
             metric_box(
                 &mut cols[3],
-                "卡顿归因 (>65ms)",
-                &format!("{} 次", s.hitch_total),
+                "Hitches (>65ms)",
+                &format!("{}", s.hitch_total),
                 &format!(
-                    "CPU 交帧 {}% · prep {}% · GPU {}% · 内存低 {} MB",
+                    "CPU wait {}% · prep {}% · GPU {}% · min free RAM {} MB",
                     s.hitch_cpu_wait_pct, s.hitch_prep_pct, s.hitch_gpu_wait_pct, s.pc_ram_free_min_mb
                 ),
                 hitch_color,
             );
         });
 
-        // 智能处方 + 一键自动修复
+        // Recommendations & one-click fixes
         ui.add_space(tokens::M);
         ui.label(
-            RichText::new("诊断结论与一键修复")
+            RichText::new("Findings & One-Click Fixes")
                 .size(14.0)
                 .strong()
                 .color(theme::text()),
@@ -620,9 +620,9 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                 Severity::Error => Color32::from_rgb(0xe8, 0x5c, 0x5c),
             };
             let badge = match rx.severity {
-                Severity::Ok => "健康",
-                Severity::Warn => "建议",
-                Severity::Error => "异常",
+                Severity::Ok => "OK",
+                Severity::Warn => "Tip",
+                Severity::Error => "Issue",
             };
             egui::Frame::new()
                 .fill(Color32::TRANSPARENT)
@@ -653,12 +653,12 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
             app.apply_diag_quick_fix(fix);
         }
 
-        // 最近两局历史日志并排对比
+        // Side-by-side comparison of the last two sessions
         if let Some(prev) = &bundle.previous {
             ui.add_space(tokens::S);
             ui.label(
                 RichText::new(format!(
-                    "最近两局实测对比（上一局 {} → 本局 {}）",
+                    "Last Two Sessions ({} -> {})",
                     prev.file_name, s.file_name
                 ))
                 .size(14.0)
@@ -671,13 +671,13 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                 .num_columns(4)
                 .spacing([20.0, 6.0])
                 .show(ui, |ui| {
-                    for head in ["对比项", "上一局", "本局", "变化"] {
+                    for head in ["Metric", "Previous", "Latest", "Delta"] {
                         ui.label(RichText::new(head).strong().color(theme::text_muted()));
                     }
                     ui.end_row();
 
                     let fps_delta = s.fps_med - prev.fps_med;
-                    ui.label(tokens::body("原生底帧中位"));
+                    ui.label(tokens::body("Native Base FPS (Median)"));
                     ui.label(tokens::body(format!("{:.1} FPS", prev.fps_med)));
                     ui.label(tokens::body(format!("{:.1} FPS", s.fps_med)));
                     ui.label(
@@ -693,7 +693,7 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                     } else {
                         0.0
                     };
-                    ui.label(tokens::body("CPU 效率 (ms/千绘制)"));
+                    ui.label(tokens::body("CPU Efficiency (ms / 1k draws)"));
                     ui.label(tokens::body(format!("{:.3} ms", prev.prep_per_1k_draws_med)));
                     ui.label(tokens::body(format!("{:.3} ms", s.prep_per_1k_draws_med)));
                     ui.label(
@@ -702,7 +702,7 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                     );
                     ui.end_row();
 
-                    ui.label(tokens::body("场景负载 (draws 中位)"));
+                    ui.label(tokens::body("Scene Load (Median draws)"));
                     ui.label(tokens::body(format!("{}", prev.draws_med)));
                     ui.label(tokens::body(format!("{}", s.draws_med)));
                     ui.label(tokens::caption(format!(
@@ -712,7 +712,7 @@ fn render_log_checkup_section(app: &mut App, ui: &mut Ui) {
                     ui.end_row();
 
                     let comp_delta = s.vram_compacted as i64 - prev.vram_compacted as i64;
-                    ui.label(tokens::body("显存紧缩次数"));
+                    ui.label(tokens::body("VRAM Compactions"));
                     ui.label(tokens::body(format!("{}", prev.vram_compacted)));
                     ui.label(tokens::body(format!("{}", s.vram_compacted)));
                     ui.label(

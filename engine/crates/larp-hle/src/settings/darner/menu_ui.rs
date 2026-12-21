@@ -127,341 +127,341 @@ pub(crate) fn from_settings(view: &larp_overlay::SettingsView) -> MenuView {
     }
 }
 
-/// Chinese display label & concise description for VODKA v0.8.1 `settings.ini` keys.
+/// English display label & concise description for VODKA v0.8.1 `settings.ini` keys.
 pub(crate) fn zh_setting(key: &str, fallback_label: &str) -> (String, &'static str) {
     let (zh, desc) = match key {
         "resolution" => (
-            "输出分辨率",
-            "游戏窗口与画面输出分辨率，修改后下次启动生效。",
+            "Output Resolution",
+            "Game window and display output resolution. Takes effect on next launch.",
         ),
         "display_mode" => (
-            "显示模式",
-            "切换真无边框全屏或窗口模式（也可按 Alt+Enter 切换）。",
+            "Display Mode",
+            "Switch between borderless fullscreen and windowed mode (or press Alt+Enter).",
         ),
         "hdr" => (
-            "HDR 高动态范围",
-            "开启 HDR10 宽色域输出（需 Windows 显示设置已开启 HDR）。",
+            "HDR High Dynamic Range",
+            "Enable HDR10 wide-gamut output (requires HDR enabled in Windows display settings).",
         ),
         "hdr_peak_brightness" => (
-            "HDR 峰值亮度",
-            "校准 HDR 显示器的最高亮度上限（400–4000 尼特）。",
+            "HDR Peak Brightness",
+            "Calibrate maximum luminance of your HDR display (400-4000 nits).",
         ),
         "hdr_black_level" => (
-            "HDR 黑位校准",
-            "调节 HDR 暗部黑位深度，改善暗景发灰或死黑。",
+            "HDR Black Level",
+            "Adjust HDR shadow floor to fix washed-out or crushed dark scenes.",
         ),
-        "hdr_brightness" => ("HDR 画面亮度", "调节 HDR 整体中间调画面亮度。"),
+        "hdr_brightness" => ("HDR Brightness", "Adjust overall HDR mid-tone picture brightness."),
         "hdr_paper_white" => (
-            "HDR 界面亮度 (HUD)",
-            "调节 HDR 模式下字幕与 UI 界面的纸白亮度（80–500 尼特）。",
+            "HDR UI Brightness (HUD)",
+            "Adjust paper-white brightness of subtitles and UI in HDR mode (80-500 nits).",
         ),
-        "frame_rate" => ("帧率上限", "设为 1000 或不限可解除 Xbox 原版 30 帧锁帧。"),
-        "desired_fps" => ("目标帧率参考", "引擎内部参考的目标帧率档位。"),
+        "frame_rate" => ("Frame Rate Cap", "Set to 1000 or Unlimited to remove the original Xbox 30 FPS cap."),
+        "desired_fps" => ("Target Frame Rate", "Internal target frame rate reference used by the engine."),
         "upscaler" => (
-            "超分辨率引擎",
-            "选择 NVIDIA DLSS、AMD FSR、Intel XeSS 或游戏原生 TAAU。",
+            "Upscaler",
+            "Choose NVIDIA DLSS, AMD FSR, Intel XeSS, or the game's native TAAU.",
         ),
         "upscaler_mode" => (
-            "超分画质档位",
-            "在画质与帧率间平衡（原生 / 质量 / 均衡 / 性能 / 超级性能）。",
+            "Upscaler Quality",
+            "Balance image quality and frame rate (Native / Quality / Balanced / Performance / Ultra Performance).",
         ),
         "upscaler_sharpening" => (
-            "超分锐化强度",
-            "调节超分辨率输出后的画面锐化力度（0 为关闭）。",
+            "Upscaler Sharpening",
+            "Adjust post-upscale sharpening strength (0 disables it).",
         ),
-        "upscaler_sharpener" => ("锐化算法", "选择超分后使用的锐化器（RCAS 或 CAS）。"),
+        "upscaler_sharpener" => ("Sharpening Algorithm", "Choose the post-upscale sharpener (RCAS or CAS)."),
         "ray_reconstruction" => (
-            "DLSS 光线重建 (RR)",
-            "使用 AI 降噪替代传统光追降噪，提升反射与阴影清晰度。",
+            "DLSS Ray Reconstruction (RR)",
+            "Replace traditional ray-tracing denoisers with AI denoising for sharper reflections and shadows.",
         ),
         "neural_rendering" => (
-            "DLSS 5 神经渲染",
-            "VODKA v0.8.1 引擎原生神经渲染（仅 RTX，需先在启动器系统页安装运行库）。",
+            "DLSS 5 Neural Rendering",
+            "VODKA v0.8.1 native neural rendering (RTX only; install runtime in the launcher's System page first).",
         ),
         "neural_rendering_scale" => (
-            "神经渲染比例",
-            "100% 原生画质 / 75% 均衡 / 50% 省显存提帧。",
+            "Neural Rendering Scale",
+            "100% Native / 75% Balanced / 50% Lower VRAM & higher FPS.",
         ),
         "frame_generation" => (
-            "帧生成倍率 (插帧)",
-            "在游戏帧之间生成 1 到 3 帧（2x 到 4x，FSR 固定 2x）。需开启超分。",
+            "Frame Generation Multiplier",
+            "Generate 1 to 3 intermediate frames (2x to 4x; FSR is fixed at 2x). Requires upscaling.",
         ),
         "frame_generator" => (
-            "帧生成后端",
-            "自动选择或手动指定 DLSS / FSR / XeSS 帧生成实现。",
+            "Frame Generation Backend",
+            "Automatically pick or manually specify DLSS / FSR / XeSS frame generation.",
         ),
         "reflex" => (
-            "NVIDIA Reflex 低延迟",
-            "降低渲染队列延迟，开启帧生成时建议设为 On 或 Boost。",
+            "NVIDIA Reflex Low Latency",
+            "Reduce render queue latency. On or Boost is recommended with frame generation.",
         ),
         "frame_warp" => (
-            "Reflex 2 帧扭曲",
-            "实验性低延迟视角重投影，减少快速转身输入延迟。",
+            "Reflex 2 Frame Warp",
+            "Experimental low-latency camera reprojection to reduce input delay on fast turns.",
         ),
         "frame_warp_reach" => (
-            "帧扭曲最大幅度",
-            "限制 Reflex 2 视角重投影的最大旋转角度（1.0°–4.0°）。",
+            "Frame Warp Max Reach",
+            "Limit maximum rotation angle for Reflex 2 reprojection (1.0-4.0 deg).",
         ),
         "texture_detail" => (
-            "贴图分辨率档位",
-            "6–8 GB 显存建议降 1–2 档，显著消除飙车爆显存与贴图延迟。",
+            "Texture Resolution",
+            "On 6-8 GB VRAM GPUs, drop 1-2 levels to prevent VRAM spillover and texture pop-in.",
         ),
-        "texture_quality" => ("贴图基础质量", "控制引擎基础贴图池的质量等级。"),
+        "texture_quality" => ("Base Texture Quality", "Control the quality tier of the engine's base texture pool."),
         "manual_mip_bias" => (
-            "贴图清晰度偏移 (Mip Bias)",
-            "负值更锐利，正值更柔和并减少远景闪烁。",
+            "Texture Mip Bias",
+            "Negative values are sharper; positive values are softer and reduce distant shimmering.",
         ),
-        "ped_max_texture_quality" => ("行人贴图上限", "限制 NPC 角色贴图最高等级以节省显存。"),
-        "vehicle_max_texture_quality" => ("载具贴图上限", "限制车辆外观与内饰贴图最高等级。"),
-        "weapon_max_texture_quality" => ("武器贴图上限", "限制武器模型贴图最高等级。"),
+        "ped_max_texture_quality" => ("Ped Max Texture Quality", "Cap NPC character texture quality to save VRAM."),
+        "vehicle_max_texture_quality" => ("Vehicle Max Texture Quality", "Cap vehicle exterior and interior texture quality."),
+        "weapon_max_texture_quality" => ("Weapon Max Texture Quality", "Cap weapon model texture quality."),
         "decoration_resolution_shift" => (
-            "装饰贴图降级",
-            "按 2 的幂次降低小型装饰贴图分辨率以省显存。",
+            "Decoration Texture Shift",
+            "Downscale small decoration textures by powers of two to save VRAM.",
         ),
-        "hair_gpu_memory_budget" => ("毛发显存预算", "限制角色毛发渲染在显存中的预算占用。"),
+        "hair_gpu_memory_budget" => ("Hair GPU Memory Budget", "Cap VRAM budget allocated for character hair rendering."),
         "max_tex_upgrades_per_frame" => (
-            "每帧贴图升级上限",
-            "限制单帧流式加载高清贴图的数量，降低飙车掉帧毛刺。",
+            "Max Texture Upgrades / Frame",
+            "Limit high-res texture streaming upgrades per frame to reduce driving stutter.",
         ),
         "async_compute_enabled" => (
-            "异步计算队列",
-            "允许引擎并行调度异步计算任务以提升显卡利用率。",
+            "Async Compute Queues",
+            "Allow parallel scheduling of async compute workloads to improve GPU utilization.",
         ),
-        "transfer_queues_enabled" => ("传输队列", "启用独立 DMA 传输队列搬运贴图与几何数据。"),
-        "depth_of_field" => ("景深效果", "控制过场与瞄准时的背景虚化效果。"),
-        "first_person" => ("第一人称视角 (F7)", "开启或关闭第一人称视角模式。"),
-        "first_person_fov" => ("第一人称视野 (FOV)", "调节第一人称下的水平可视角度。"),
-        "vignette" => ("画面暗角", "控制屏幕边缘压暗的电影感暗角。"),
-        "aim_vignette" => ("瞄准暗角", "控制举枪瞄准时的边缘暗角效果。"),
-        "dark_edges" => ("边缘压暗", "控制场景四周的额外暗边后处理。"),
-        "heat_haze" => ("热浪扭曲", "控制炎热路面与尾气的空气热浪折射。"),
-        "draw_scale" => ("内部渲染比例", "直接缩放 3D 场景内部渲染分辨率。"),
+        "transfer_queues_enabled" => ("Transfer Queues", "Enable dedicated DMA transfer queues for textures and geometry."),
+        "depth_of_field" => ("Depth of Field", "Control background blur during cutscenes and aiming."),
+        "first_person" => ("First-Person View (F7)", "Enable or disable first-person camera mode."),
+        "first_person_fov" => ("First-Person FOV", "Adjust horizontal field of view in first-person mode."),
+        "vignette" => ("Vignette", "Control cinematic darkening around screen edges."),
+        "aim_vignette" => ("Aim Vignette", "Control edge darkening when aiming down sights."),
+        "dark_edges" => ("Dark Edges", "Control extra edge-darkening post-processing around the scene."),
+        "heat_haze" => ("Heat Haze", "Control air-refraction distortion over hot roads and exhaust."),
+        "draw_scale" => ("Internal Render Scale", "Directly scale the 3D scene's internal rendering resolution."),
         "crowd_density" => (
-            "行人密度",
-            "降低行人密度可明显减轻 CPU 压力并提升市区帧率。",
+            "Pedestrian Density",
+            "Lowering pedestrian density reduces CPU load and improves city frame rates.",
         ),
-        "traffic_density" => ("车流密度", "降低车流密度可减少市区绘制调用与卡顿。"),
-        "scaling_mode" => ("原生缩放模式", "未开启外部超分时控制游戏内置动态分辨率。"),
-        "taa" => ("内置 TAA 抗锯齿", "开启外部超分时通常由超分接管抗锯齿。"),
-        "sharpen_intensity" => ("进阶锐化强度", "引擎内置高级锐化滤波强度。"),
-        "motion_blur" => ("动态模糊", "开关高速移动与转身时的动态模糊。"),
-        "motion_blur_limit" => ("动态模糊上限", "限制单帧最大模糊半径。"),
-        "motion_blur_scale" => ("动态模糊强度", "调节动态模糊的强弱比例。"),
-        "gamma" => ("伽马亮度", "调节画面整体明暗与暗部细节。"),
+        "traffic_density" => ("Traffic Density", "Lowering traffic density reduces city draw calls and stutter."),
+        "scaling_mode" => ("Native Scaling Mode", "Control built-in dynamic resolution when external upscaling is off."),
+        "taa" => ("Built-in TAA", "Usually handled by the upscaler when an external upscaler is active."),
+        "sharpen_intensity" => ("Advanced Sharpen Intensity", "Strength of the engine's built-in advanced sharpening filter."),
+        "motion_blur" => ("Motion Blur", "Toggle motion blur during fast movement and camera turns."),
+        "motion_blur_limit" => ("Motion Blur Limit", "Cap maximum blur radius per frame."),
+        "motion_blur_scale" => ("Motion Blur Scale", "Adjust overall motion blur intensity."),
+        "gamma" => ("Gamma", "Adjust overall picture brightness and shadow detail."),
         "sync_interval" => (
-            "垂直同步间隔",
-            "0 = 关闭垂直同步（最低延迟），1 = 锁显示器刷新率。",
+            "VSync Interval",
+            "0 = VSync off (lowest latency), 1 = lock to display refresh rate.",
         ),
         "panel_scale" => (
-            "性能面板缩放",
-            "调节 F9 性能面板的显示比例（尺寸过大时会自动缩放到适配屏幕）。",
+            "Performance Panel Scale",
+            "Adjust F9 performance panel size (automatically clamped to fit the screen).",
         ),
         "panel_position" => (
-            "性能面板位置",
-            "选择 F9 性能监控面板显示在屏幕哪个角落。",
+            "Performance Panel Position",
+            "Choose which screen corner hosts the F9 performance panel.",
         ),
         "menu_scale" => (
-            "设置菜单缩放",
-            "调整 F1 设置菜单与文字整体大小（菜单始终居中）。",
+            "Settings Menu Scale",
+            "Adjust overall size of the F1 settings menu and text (always centered).",
         ),
         "overlay_opacity" => (
-            "叠加层透明度",
-            "调低可透出更多 F9 / F1 / 提示背后的游戏画面，文字保持清晰不透明。",
+            "Overlay Opacity",
+            "Lower values reveal more of the game behind F9 / F1 / notices while keeping text crisp.",
         ),
         "perf_alerts" => (
-            "性能瓶颈提醒 (F11)",
-            "自动检测显存/帧率瓶颈并在顶部提示（默认关闭，免打扰）。",
+            "Performance Alerts (F11)",
+            "Detect VRAM/frame-rate bottlenecks and show a top notice (off by default).",
         ),
         "rain_fix" => (
-            "雨滴粒子修复",
-            "在非剧情雨天增强空中雨丝可见度（默认按原版，可按需开启）。",
+            "Raindrop Particle Fix",
+            "Boost rain streak visibility in non-scripted rain (matches original by default).",
         ),
         "left_stick_sensitivity" => (
-            "左摇杆灵敏度",
-            "调节手柄左摇杆（移动/转向）的整体灵敏度倍率。",
+            "Left Stick Sensitivity",
+            "Adjust overall sensitivity multiplier for the left stick (movement/steering).",
         ),
         "left_stick_curve" => (
-            "左摇杆响应曲线",
-            "调节手柄左摇杆从中心到边缘的非线性响应曲线。",
+            "Left Stick Response Curve",
+            "Adjust the non-linear response curve of the left stick from center to edge.",
         ),
         "right_stick_sensitivity" => (
-            "右摇杆灵敏度",
-            "调节手柄右摇杆（视角/瞄准）的整体灵敏度倍率。",
+            "Right Stick Sensitivity",
+            "Adjust overall sensitivity multiplier for the right stick (camera/aim).",
         ),
         "right_stick_curve" => (
-            "右摇杆响应曲线",
-            "调节手柄右摇杆从中心到边缘的非线性响应曲线。",
+            "Right Stick Response Curve",
+            "Adjust the non-linear response curve of the right stick from center to edge.",
         ),
-        "map_msaa" => ("地图抗锯齿", "开启暂停地图的边缘多重采样抗锯齿。"),
-        "timecycle_quality" => ("天时与大气氛围", "控制昼夜循环、天空色温与雾效氛围精度。"),
-        "graphics_quality_preset" => ("综合画质预设", "引擎内部画质预设编号。"),
-        "directional_shadow_quality" => ("太阳光阴影质量", "降低可显著减轻 GPU 阴影渲染负担。"),
-        "local_shadow_quality" => ("局部光源阴影", "降低路灯与室内灯阴影渲染开销。"),
+        "map_msaa" => ("Map MSAA", "Enable multisample anti-aliasing on pause-map edges."),
+        "timecycle_quality" => ("Timecycle & Atmosphere", "Control day/night cycle, sky color temperature, and fog quality."),
+        "graphics_quality_preset" => ("Graphics Quality Preset", "Engine internal graphics preset index."),
+        "directional_shadow_quality" => ("Sun Shadow Quality", "Lowering significantly reduces GPU shadow rendering cost."),
+        "local_shadow_quality" => ("Local Light Shadows", "Reduce shadow rendering cost for streetlamps and indoor lights."),
         "directional_screen_space_shadow_quality" => {
-            ("太阳屏幕空间阴影", "调节远处细小接触阴影的屏幕空间精度。")
+            ("Sun Screen-Space Shadows", "Adjust screen-space precision for fine distant contact shadows.")
         }
-        "global_illumination_quality" => ("全局光照 (GI) 质量", "控制光线反弹与环境照明精度。"),
-        "lighting_quality" => ("光照综合质量", "控制场景主光源与混合照明质量。"),
-        "reflection_quality" => ("反射质量", "控制水面与车身反射分辨率（需重启生效）。"),
-        "mirror_quality" => ("镜面反射质量", "控制车镜与室内镜面反射精度。"),
-        "volumetrics_quality" => ("体积云与体积雾", "降低体积光与云雾采样可显著提升帧率。"),
-        "volumetrics_lighting_quality" => ("体积光照质量", "控制穿过云雾的体积光束采样精度。"),
+        "global_illumination_quality" => ("Global Illumination (GI)", "Control bounced light and ambient lighting precision."),
+        "lighting_quality" => ("Lighting Quality", "Control primary light and mixed scene lighting quality."),
+        "reflection_quality" => ("Reflection Quality", "Control water and vehicle reflection resolution (restart required)."),
+        "mirror_quality" => ("Mirror Quality", "Control vehicle and interior mirror reflection precision."),
+        "volumetrics_quality" => ("Volumetric Clouds & Fog", "Lowering volumetric sampling significantly boosts frame rate."),
+        "volumetrics_lighting_quality" => ("Volumetric Lighting", "Control sampling quality of light shafts through clouds and fog."),
         "volumetrics_raymarch_resolution_unclamped" => {
-            ("体积云全分辨率步进", "关闭可大幅减少体积云 GPU 耗时。")
+            ("Full-Res Cloud Raymarch", "Turning off substantially cuts volumetric cloud GPU time.")
         }
-        "water_quality" => ("水面综合质量", "控制海面与水体折射及波浪细节。"),
-        "water_lighting_quality" => ("水面光照质量", "控制水体折射与高光照明精度。"),
-        "water_reflection_res_x" => ("水面反射宽度", "水面平面反射纹理的水平分辨率。"),
-        "water_reflection_res_y" => ("水面反射高度", "水面平面反射纹理的垂直分辨率。"),
-        "water_reflection_ssr" => ("水面屏幕空间反射", "开关水面的屏幕空间实时倒影。"),
-        "water_simulation_quality" => ("水体物理模拟", "控制水波交互与流体模拟精度。"),
-        "water_surface_wave_sim_quality" => ("海浪模拟质量", "控制大面积水面波浪起伏细节。"),
-        "water_tessellation_quality" => ("水面曲面细分", "控制水体网格细分密度。"),
-        "particle_quality" => ("粒子特效质量", "控制烟雾、爆炸与火花粒子密度。"),
+        "water_quality" => ("Water Quality", "Control ocean and water refraction and wave detail."),
+        "water_lighting_quality" => ("Water Lighting Quality", "Control water refraction and specular lighting precision."),
+        "water_reflection_res_x" => ("Water Reflection Width", "Horizontal resolution of planar water reflection textures."),
+        "water_reflection_res_y" => ("Water Reflection Height", "Vertical resolution of planar water reflection textures."),
+        "water_reflection_ssr" => ("Water SSR", "Toggle real-time screen-space reflections on water."),
+        "water_simulation_quality" => ("Water Simulation", "Control wave interaction and fluid simulation precision."),
+        "water_surface_wave_sim_quality" => ("Ocean Wave Simulation", "Control large-scale ocean wave surface detail."),
+        "water_tessellation_quality" => ("Water Tessellation", "Control water mesh tessellation density."),
+        "particle_quality" => ("Particle Quality", "Control density of smoke, explosions, and spark particles."),
         "subsurface_scatter_quality" => {
-            ("次表面散射 (皮肤)", "控制人物皮肤与半透明材质的透光质感。")
+            ("Subsurface Scattering (Skin)", "Control light transmission through skin and translucent materials.")
         }
-        "tessellation" => ("曲面细分", "降低地形与建筑几何曲面细分开销。"),
+        "tessellation" => ("Tessellation", "Reduce terrain and building geometry tessellation overhead."),
         "lod_scale" => (
-            "物体细节距离 (LOD)",
-            "数值越低，远处模型简化越早，越省 CPU 与 GPU。",
+            "Object LOD Scale",
+            "Lower values simplify distant models sooner to save CPU and GPU time.",
         ),
-        "grass_lod" => ("草地细节距离", "控制草地与植被的渲染距离与密度。"),
-        "tree_quality" => ("树木质量", "控制棕榈树与植被枝叶精细度。"),
-        "tree_tessellation_enabled" => ("树木曲面细分", "开关树干与枝叶的几何细分。"),
-        "imposter_quality" => ("远景替身质量", "控制极远处建筑与树木的平面替身清晰度。"),
-        "decal_quality" => ("贴花质量", "控制弹孔、胎痕与路面涂鸦的清晰度与数量。"),
-        "deepsurface_quality" => ("深层地形形变", "控制沙滩、泥地与积雪的车辙压痕精度。"),
-        "damage_models_enabled" => ("载具与物体损伤", "开关车辆碰撞凹陷与物体破坏形变。"),
-        "alpha_transmission" => ("薄材质透光质量", "控制树叶与布料的背光透射精度。"),
-        "fur_display_quality" => ("毛皮渲染质量", "控制动物与服装毛皮渲染精细度。"),
-        "hair_simulation_quality" => ("头发物理模拟", "控制角色发丝动态摆动模拟精度。"),
+        "grass_lod" => ("Grass LOD Distance", "Control rendering distance and density of grass and foliage."),
+        "tree_quality" => ("Tree Quality", "Control palm tree and vegetation foliage detail."),
+        "tree_tessellation_enabled" => ("Tree Tessellation", "Toggle geometric tessellation on trunks and branches."),
+        "imposter_quality" => ("Imposter Quality", "Control clarity of distant billboarded buildings and trees."),
+        "decal_quality" => ("Decal Quality", "Control clarity and count of bullet holes, tire marks, and graffiti."),
+        "deepsurface_quality" => ("Deep Surface Deformation", "Control track deformation detail in sand, mud, and snow."),
+        "damage_models_enabled" => ("Damage Models", "Toggle vehicle crash dents and object destruction deformation."),
+        "alpha_transmission" => ("Alpha Transmission", "Control backlight transmission precision on leaves and fabric."),
+        "fur_display_quality" => ("Fur Quality", "Control rendering detail of animal and clothing fur."),
+        "hair_simulation_quality" => ("Hair Simulation", "Control dynamic strand simulation precision on characters."),
         "ssro_sample_count" => (
-            "屏幕空间反射/遮蔽采样",
-            "降低采样次数可明显减少像素着色器开销。",
+            "SSR/SSAO Sample Count",
+            "Lowering sample count noticeably reduces pixel shader cost.",
         ),
-        "vehicle_lod_bias" => ("载具细节偏移", "控制远处车辆模型切换到简模的距离偏移。"),
-        "vehicle_hd_count" => ("高清载具同屏上限", "限制同时以最高精度渲染的车辆数量。"),
-        "ped_lod_bias" => ("行人细节偏移", "控制远处行人模型切换到简模的距离偏移。"),
+        "vehicle_lod_bias" => ("Vehicle LOD Bias", "Adjust distance bias for switching distant vehicles to simpler models."),
+        "vehicle_hd_count" => ("HD Vehicle Limit", "Cap how many vehicles render at highest detail simultaneously."),
+        "ped_lod_bias" => ("Pedestrian LOD Bias", "Adjust distance bias for switching distant pedestrians to simpler models."),
         "vrs_enabled" => (
-            "可变速率着色 (VRS)",
-            "开启硬件 VRS 可在几乎无损画质下提升 GPU 帧率。",
+            "Variable Rate Shading (VRS)",
+            "Enable hardware VRS to boost GPU frame rates with minimal visual impact.",
         ),
-        "rt_directional_shadows" => ("光追太阳阴影", "控制硬件光追太阳阴影开关与精度。"),
-        "rt_local_shadows" => ("光追局部阴影", "控制硬件光追局部光源阴影。"),
-        "rt_lod_light_shadows" => ("光追远景光源阴影", "对远处光源启用光线追踪阴影。"),
-        "rt_distant_shadows" => ("光追远景阴影", "开关远处光源的光线追踪阴影。"),
-        "rt_dynamic_shadows" => ("光追动态物体阴影", "开关移动车辆与人物的光线追踪阴影。"),
+        "rt_directional_shadows" => ("RT Sun Shadows", "Control hardware ray-traced sun shadow toggle and precision."),
+        "rt_local_shadows" => ("RT Local Shadows", "Control hardware ray-traced local light shadows."),
+        "rt_lod_light_shadows" => ("RT LOD Light Shadows", "Enable ray-traced shadows for distant LOD lights."),
+        "rt_distant_shadows" => ("RT Distant Shadows", "Toggle ray-traced shadows for distant light sources."),
+        "rt_dynamic_shadows" => ("RT Dynamic Shadows", "Toggle ray-traced shadows for moving vehicles and characters."),
         "bvh_quality" => (
-            "光追 BVH 结构精度",
-            "降低 BVH 构建开销以减轻 CPU 与显卡负担。",
+            "RT BVH Quality",
+            "Lower BVH build cost to ease CPU and GPU workload.",
         ),
-        "shadow_soft_shadows" => ("柔和阴影质量", "控制阴影边缘柔化与半影采样精度。"),
+        "shadow_soft_shadows" => ("Soft Shadow Quality", "Control shadow edge softening and penumbra sampling precision."),
         "shadow_alpha_shadow_quality" => {
-            ("半透明物体阴影", "控制树叶、栅栏等镂空物体的投射阴影精度。")
+            ("Alpha Shadow Quality", "Control cast-shadow precision for foliage, fences, and cutouts.")
         }
-        "shadow_alpha_tinted_shadows" => ("彩色透光阴影", "开关彩色玻璃等半透明材质的染色投影。"),
-        "shadow_grass_shadows" => ("草地阴影质量", "控制草丛与灌木的局部阴影。"),
-        "shadow_long_shadows" => ("长距离阴影", "开关日出日落时的超长拉影效果。"),
-        "shadow_particle_shadows" => ("粒子投射阴影", "开关烟雾与尘土粒子的投射阴影。"),
-        "world_height_shadow_quality" => ("地形高度图阴影", "控制大范围山体与建筑的宏观测绘阴影。"),
+        "shadow_alpha_tinted_shadows" => ("Tinted Alpha Shadows", "Toggle colored shadows through stained glass and translucent surfaces."),
+        "shadow_grass_shadows" => ("Grass Shadows", "Control local shadows cast by grass and bushes."),
+        "shadow_long_shadows" => ("Long Shadows", "Toggle elongated sunrise and sunset shadows."),
+        "shadow_particle_shadows" => ("Particle Shadows", "Toggle cast shadows from smoke and dust particles."),
+        "world_height_shadow_quality" => ("World Height Shadows", "Control large-scale terrain and building heightmap shadows."),
         "lens_flares_screen_res_div_exponent" => (
-            "镜头光晕分辨率",
-            "镜头光晕按屏幕分辨率的缩小档位（全分辨率到 1/16）。",
+            "Lens Flare Resolution",
+            "Resolution divisor for lens flares relative to screen size (full to 1/16).",
         ),
-        "tex_lod_scale_global" => ("全局贴图距离", "整体控制场景贴图保持高清细节的距离。"),
-        "tex_lod_scale_mat_high" => ("高精细材质距离", "高精细材质保持高清贴图的距离。"),
-        "tex_lod_scale_mat_med" => ("中精细材质距离", "中等精细材质保持高清贴图的距离。"),
-        "tex_lod_scale_mat_low" => ("低精细材质距离", "基础材质保持高清贴图的距离。"),
-        "tex_lod_scale_buildings" => ("建筑贴图距离", "建筑物表面贴图保持高清的距离。"),
-        "tex_lod_scale_objects" => ("物件贴图距离", "街道物件与道具贴图保持高清的距离。"),
-        "tex_lod_scale_hd" => ("高清模型贴图距离", "高精度模型保持高清贴图的距离。"),
-        "tex_lod_scale_orphan_hd" => ("独立高清模型贴图距离", "无父级模型的高精度模型保持高清贴图的距离。"),
-        "tex_lod_scale_lod" => ("远景模型贴图距离", "远景 LOD 模型贴图保持清晰的距离。"),
-        "tex_lod_scale_slod1" => ("超远景贴图距离 1 级", "第一级超远景模型保持贴图细节的距离。"),
-        "tex_lod_scale_slod2" => ("超远景贴图距离 2 级", "第二级超远景模型保持贴图细节的距离。"),
-        "tex_lod_scale_slod3" => ("超远景贴图距离 3 级", "第三级超远景模型保持贴图细节的距离。"),
-        "tex_lod_scale_slod4" => ("超远景贴图距离 4 级", "第四级超远景模型保持贴图细节的距离。"),
+        "tex_lod_scale_global" => ("Global Texture LOD", "Overall distance at which scene textures remain sharp."),
+        "tex_lod_scale_mat_high" => ("High Material Texture LOD", "Distance at which high-detail materials stay sharp."),
+        "tex_lod_scale_mat_med" => ("Medium Material Texture LOD", "Distance at which medium-detail materials stay sharp."),
+        "tex_lod_scale_mat_low" => ("Low Material Texture LOD", "Distance at which base materials stay sharp."),
+        "tex_lod_scale_buildings" => ("Building Texture LOD", "Distance at which building surface textures stay sharp."),
+        "tex_lod_scale_objects" => ("Object Texture LOD", "Distance at which street objects and props stay sharp."),
+        "tex_lod_scale_hd" => ("HD Model Texture LOD", "Distance at which high-detail models stay sharp."),
+        "tex_lod_scale_orphan_hd" => ("Orphan HD Texture LOD", "Distance at which unparented high-detail models stay sharp."),
+        "tex_lod_scale_lod" => ("LOD Model Texture LOD", "Distance at which distant LOD model textures stay sharp."),
+        "tex_lod_scale_slod1" => ("SLOD1 Texture LOD", "Distance at which tier-1 super-LOD models keep texture detail."),
+        "tex_lod_scale_slod2" => ("SLOD2 Texture LOD", "Distance at which tier-2 super-LOD models keep texture detail."),
+        "tex_lod_scale_slod3" => ("SLOD3 Texture LOD", "Distance at which tier-3 super-LOD models keep texture detail."),
+        "tex_lod_scale_slod4" => ("SLOD4 Texture LOD", "Distance at which tier-4 super-LOD models keep texture detail."),
         "texture_streaming_quality" => (
-            "贴图流式加载质量",
-            "控制移动与驾驶过程中场景贴图流式载入的质量等级。",
+            "Texture Streaming Quality",
+            "Control scene texture streaming quality while moving and driving.",
         ),
         "small_cull_threshold" => (
-            "小物件剔除阈值",
-            "屏幕占比低于该阈值的小物件将被隐藏，数值越低保留越多细节。",
+            "Small Object Cull Threshold",
+            "Hide objects smaller than this screen share; lower values keep more detail.",
         ),
         "ped_prop_max_texture_quality" => (
-            "人物配饰贴图上限",
-            "限制 NPC 帽子、眼镜等配饰的最高贴图等级。",
+            "Ped Prop Max Texture Quality",
+            "Cap maximum texture tier for NPC hats, glasses, and other props.",
         ),
         "pom_quality" => (
-            "视差遮蔽贴图 (POM)",
-            "控制砖墙、地面等材质凹凸立体深度的精细程度。",
+            "Parallax Occlusion Mapping",
+            "Control depth relief detail on brick walls, ground, and similar materials.",
         ),
         _ => {
             return (
                 fallback_label.to_string(),
-                "VODKA v0.8.1 引擎底层参数（与启动器 settings.ini 双向同步）。",
+                "VODKA v0.8.1 low-level engine parameter (synced with launcher settings.ini).",
             );
         }
     };
     (zh.to_string(), desc)
 }
 
-/// Localizes common option choice values for crisp Chinese display.
+/// Normalizes common option choice values for crisp display.
 pub(crate) fn zh_value(raw: &str) -> String {
     let t = raw.trim();
     match t.to_ascii_lowercase().as_str() {
-        "off" | "false" => "关".into(),
-        "on" | "true" => "开".into(),
-        "default" => "默认".into(),
-        "game" => "游戏默认".into(),
-        "original" => "原版".into(),
-        "borderless" => "无边框全屏".into(),
-        "windowed" => "窗口模式".into(),
-        "native" => "原生 (Native)".into(),
-        "ultra quality" | "ultra_quality" => "超高质量".into(),
-        "quality" => "质量".into(),
-        "balanced" => "均衡".into(),
-        "performance" => "性能".into(),
-        "ultra_performance" | "ultra performance" => "超级性能".into(),
-        "low" => "低".into(),
-        "medium" => "中".into(),
-        "high" => "高".into(),
-        "ultra" => "超高".into(),
-        "full" => "全分辨率".into(),
-        "half" => "半分辨率".into(),
-        "quarter" => "四分之一".into(),
-        "top left" | "top-left" => "左上".into(),
-        "top right" | "top-right" => "右上".into(),
-        "bottom left" | "bottom-left" => "左下".into(),
-        "bottom right" | "bottom-right" => "右下".into(),
-        "linear" => "线性".into(),
-        "quadratic" => "二次曲线".into(),
-        "game default" => "游戏默认".into(),
-        "game default (taau)" => "游戏默认 (TAAU)".into(),
-        "auto" => "自动".into(),
-        "always" => "始终显示".into(),
-        "auto (1.5s)" => "自动 (1.5秒)".into(),
-        "boost" => "开启 + 增强 (Boost)".into(),
-        "keys" => "键鼠图标".into(),
-        "tap" => "连按".into(),
-        "hold a" => "按住 A".into(),
-        "click" => "按下摇杆".into(),
-        "hold" => "按住".into(),
-        "press a key" | "press a key..." => "请按下新按键...".into(),
-        "(unbound)" | "unbound" | "none" => "未绑定".into(),
-        "reset" => "重置".into(),
-        "press enter" => "按 Enter 重置".into(),
+        "off" | "false" => "Off".into(),
+        "on" | "true" => "On".into(),
+        "default" => "Default".into(),
+        "game" => "Game default".into(),
+        "original" => "Original".into(),
+        "borderless" => "Borderless".into(),
+        "windowed" => "Windowed".into(),
+        "native" => "Native".into(),
+        "ultra quality" | "ultra_quality" => "Ultra Quality".into(),
+        "quality" => "Quality".into(),
+        "balanced" => "Balanced".into(),
+        "performance" => "Performance".into(),
+        "ultra_performance" | "ultra performance" => "Ultra Performance".into(),
+        "low" => "Low".into(),
+        "medium" => "Medium".into(),
+        "high" => "High".into(),
+        "ultra" => "Ultra".into(),
+        "full" => "Full".into(),
+        "half" => "Half".into(),
+        "quarter" => "Quarter".into(),
+        "top left" | "top-left" => "Top left".into(),
+        "top right" | "top-right" => "Top right".into(),
+        "bottom left" | "bottom-left" => "Bottom left".into(),
+        "bottom right" | "bottom-right" => "Bottom right".into(),
+        "linear" => "Linear".into(),
+        "quadratic" => "Quadratic".into(),
+        "game default" => "Game default".into(),
+        "game default (taau)" => "Game default (TAAU)".into(),
+        "auto" => "Auto".into(),
+        "always" => "Always".into(),
+        "auto (1.5s)" => "Auto (1.5s)".into(),
+        "boost" => "On + Boost".into(),
+        "keys" => "Keyboard/Mouse".into(),
+        "tap" => "Tap".into(),
+        "hold a" => "Hold A".into(),
+        "click" => "Click".into(),
+        "hold" => "Hold".into(),
+        "press a key" | "press a key..." => "Press a key...".into(),
+        "(unbound)" | "unbound" | "none" => "Unbound".into(),
+        "reset" => "Reset".into(),
+        "press enter" => "Press Enter to reset".into(),
         _ if t.starts_with("default (") && t.ends_with(')') => {
             let inner = &t["default (".len()..t.len() - 1];
-            format!("默认 ({})", zh_value(inner))
+            format!("Default ({})", zh_value(inner))
         }
         _ if t.starts_with("title (") && t.ends_with(')') => {
             let inner = &t["title (".len()..t.len() - 1];
-            format!("游戏默认 ({})", zh_value(inner))
+            format!("Game default ({})", zh_value(inner))
         }
-        _ if t == "title" => "游戏默认".into(),
+        _ if t == "title" => "Game default".into(),
         _ => t.to_owned(),
     }
 }
@@ -621,7 +621,7 @@ pub(crate) fn painter(view: MenuView) -> Painter {
             sh,
         );
 
-        // 3. Top 8-tab bar: [Q] 显示 | 控制 | HUD 与统计 | 内存 | 超分辨率 | 帧 | 质量 | 阴影 [E]
+        // 3. Top 8-tab bar: [Q] Display | Controls | HUD & Stats | Memory | Upscaler | Frames | Quality | Shadows [E]
         let tab_mid_y = (86.0 * k).round() as i32;
         let tab_face = Face::ui(((20.0 * k).round() as u32).clamp(12, 36), false);
         let tab_bold = Face::ui(((20.0 * k).round() as u32).clamp(12, 36), true);
@@ -785,7 +785,7 @@ pub(crate) fn painter(view: MenuView) -> Painter {
                 text_main
             };
 
-            // Right side of row: either pill toggle (`关 [○ ]`) or multi-choice (`3x  4 / 7  < >`)
+            // Right side of row: either pill toggle (`OFF [o ]`) or multi-choice (`3x  4 / 7  < >`)
             let right_pad = (16.0 * k).round() as i32;
             let mut right_edge = left_x1 - right_pad;
             if let Some(on) = row.toggle {
@@ -837,7 +837,7 @@ pub(crate) fn painter(view: MenuView) -> Painter {
             sh,
         );
 
-        // 6. Right column: title + description + vertical "选项" list + timing + engine status + footer
+        // 6. Right column: title + description + vertical "Options" list + timing + engine status + footer
         let r_inner_w = (right_x1 - right_x0).max((220.0 * k).round() as i32);
         let dt_face = Face::ui(((25.0 * k).round() as u32).clamp(14, 44), false);
         let dd_face = Face::ui(((19.0 * k).round() as u32).clamp(12, 32), false);
@@ -875,7 +875,7 @@ pub(crate) fn painter(view: MenuView) -> Painter {
             }
         }
 
-        // Vertical "选项" choice list (just like Screenshot 2)
+        // Vertical "Options" choice list (just like Screenshot 2)
         if !view.detail_choices.is_empty() {
             ry += (14.0 * k).round() as i32;
             c.text(right_x0, ry, "Options", dd_face, text_main, sh);
@@ -894,7 +894,7 @@ pub(crate) fn painter(view: MenuView) -> Painter {
             }
         }
 
-        // Timing badge ("立即生效。" in rose / "下次启动生效。" in amber)
+        // Timing badge ("Applies now." in rose / "Next start." in amber)
         ry += (18.0 * k).round() as i32;
         if !view.detail_timing.is_empty() && ry < footer_y - (70.0 * k).round() as i32 {
             let t_col = if view.status_is_now {

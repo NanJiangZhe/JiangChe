@@ -1,15 +1,14 @@
 //! Is the shader cache ready for this VIctory build ("smart warm")?
 //!
-//! 判断依据有两层，缺一不可：
+//! Two-layer decision for whether shader warmup is needed:
 //!
-//! 1. **账本**（`pipelines::backlog`）：玩过的局里画过的管线，还有多少条没做。这是真相——
-//!    引擎自己就是按这个文件判断「还差几条」的。
-//! 2. **标记**（`warm-state.txt`）：上一次预热是什么时候、当时还剩多少条。用来判断「这点剩余
-//!    是新长出来的（这局又走了新区域），还是本来就会永远剩着（驱动做不出来的那几条）」。
+//! 1. **Ledger** (`pipelines::backlog`): how many pipelines seen in played sessions are still unbuilt.
+//!    This is the ground truth the engine itself uses.
+//! 2. **Marker** (`warm-state.txt`): when the last warmup ran and how many remained, distinguishing
+//!    newly discovered pipelines (new areas visited) from pipelines the driver permanently cannot build.
 //!
-//! 以前这里只比一个环境变量指纹，而且把**所有** `VICTORY_*` 都算进指纹——帧生成、分辨率、
-//! 覆盖层这些和管线翻译毫无关系的开关改一档就整盘重做。玩家反馈的「每次进都重新预热管线、
-//! 而且特别久」就是它。现在指纹只收引擎翻译真正会读的那几个开关。
+//! Previously, fingerprinting included all `VICTORY_*` vars (frame gen, resolution, overlays), causing
+//! full re-warms on unrelated tweaks. Now only vars affecting translation are fingerprinted.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,8 +17,8 @@ use std::time::UNIX_EPOCH;
 use jiangche_core::run::Env;
 
 pub const MARKER_FILE: &str = "warm-state.txt";
-/// 变了就必须重做管线的变量：引擎把它们写进翻译指纹（`darner-gpu/src/shader_cache.rs`）。
-/// 含硬件光追（`HW_RT` / `HW_RT_LIFT`）与 Darner 翻译开关；`env_key` 会把 `DARNER_*` 归一化成 `VICTORY_*`。
+/// Variables that invalidate pipeline translation when changed (`darner-gpu/src/shader_cache.rs`).
+/// Includes hardware RT (`HW_RT` / `HW_RT_LIFT`) and Darner flags; `env_key` normalizes `DARNER_*` to `VICTORY_*`.
 const IN_KEY: [&str; 29] = [
     "VICTORY_CACHE_DIR",
     "VICTORY_PORT_CBV",
@@ -51,15 +50,11 @@ const IN_KEY: [&str; 29] = [
     "VICTORY_HOST_FLOAT",
     "VICTORY_RDNA_FLOAT",
 ];
-/// 剩下这一点点是「本来就会剩下」的：留出余量，别为几条做不出来的管线再跑一遍全程。
-///
-/// 实测有一部分管线在这台机器上「没有对应的 host 管线」，引擎不会把它们记进账本，于是每次
-/// 预热都会再去试一遍（一条两秒上下）。用过的清单每多 100 条才值得再来一轮。
+/// Slack allowed for pipelines that permanently cannot build on this GPU, avoiding redundant full runs.
+/// Re-warm once the backlog grows by at least 100 pipelines over the previous marker.
 pub const BACKLOG_MARGIN: u64 = 100;
-/// 上次预热至少做成了这么多条，才值得「下次启动接着做」。
-///
-/// 有些管线在这台机器上做不出来，引擎又**不把它们写进任何账本**（实测），于是每次都会重试一遍、
-/// 一条也做不成。低于这个数就认为撞上了这类，停手，等真正新长出来的活（`BACKLOG_MARGIN`）。
+/// Minimum pipelines made in the last run to justify continuing on the next launch.
+/// Some unbuildable pipelines are not recorded in any ledger, so runs making fewer than this stop retrying.
 pub const PROGRESS_MIN: u64 = 20;
 
 /// `%LOCALAPPDATA%\JiangChe VI\launcher\warm-state.txt`, `None` when LOCALAPPDATA is not set or empty.
@@ -72,10 +67,8 @@ pub fn marker_path(local_app_data: Option<&std::ffi::OsStr>) -> Option<PathBuf> 
     })
 }
 
-/// 备用的记号位置：缓存目录的管线子目录里。
-///
-/// 拿不到 `LOCALAPPDATA`（或那里写不进去）时用它。没有记号的下场是**每次启动都预热一遍**，
-/// 而预热是分钟级的——宁可把记号写在缓存旁边，也不能让玩家反复等。
+/// Fallback marker path inside the cache's pipeline subdirectory when `LOCALAPPDATA` is unavailable
+/// or unwritable, preventing repeated multi-minute warmups on every launch.
 pub fn fallback_marker(cache_dir: &Path) -> PathBuf {
     crate::pipelines::folder(cache_dir).join("launcher-warm.txt")
 }
@@ -157,14 +150,14 @@ pub fn fingerprint(build: &str, env: &Env, archives: &[String]) -> String {
 
 /// Whether the warm must run.
 ///
-/// - 一局都没玩过（`used == 0`）——没有可预热的，跳过；
-/// - `always`（用户勾了「每次都重做」）——照做；
-/// - 标记的指纹和现在一样——剩余比上次收工时多出 `BACKLOG_MARGIN`（这局又走了新区域），
-///   或者上次其实在推进（做成 `PROGRESS_MIN` 条以上、但没做完，比如时间预算用完），就再做；
-/// - 指纹不一样／没有标记——**只要有活就做一遍**。
+/// - No sessions played yet (`used == 0`): nothing to warm, skip.
+/// - `always` ("always re-warm" checked): warm.
+/// - Marker fingerprint matches: re-warm if remaining grew by `BACKLOG_MARGIN` (new areas visited),
+///   or if the previous run made real progress (`>= PROGRESS_MIN`) without finishing (e.g. time budget hit).
+/// - Fingerprint differs / no marker: warm whenever work exists (`used > 0`).
 ///
-/// 最后这条是「换了 victory.exe 之后假预热」的修法：老实现先看「剩余」再比指纹，而换引擎后
-/// 账本里旧引擎那组还很大，剩余被算成 0，于是直接跳过——引擎换了、管线其实一条都没做。
+/// Checking fingerprint before backlog fixes the "fake warm after replacing victory.exe" bug where
+/// an old engine's ledger made remaining look like 0.
 pub fn needs_warm(
     always: bool,
     marker: Option<&str>,
@@ -183,17 +176,16 @@ pub fn needs_warm(
             left > seen.saturating_add(BACKLOG_MARGIN)
                 || (left > 0 && made >= PROGRESS_MIN)
         }
-        // 老标记（上一版写的）没有「做成几条」这一栏，分不清「撞墙」和「没做完」。
-        // 补做一轮，把这栏补上——就这一次，之后按新格式判断。
+        // Legacy markers lacked the "made" count, so we cannot distinguish hitting a wall from not finishing.
+        // Run one round to record the new field.
         Some((of, _, None)) if of == fingerprint => left > 0,
         _ => true,
     }
 }
 
-/// 标记文件的内容：`<指纹> <上次收工时还剩几条没做> <上次一共做成几条>`。
+/// Marker format: `<fingerprint> <left_after_last_run> <made_in_last_run>`.
 ///
-/// 前两段是老格式（更早只有一个指纹）。第三段缺失时是 `None`——**不能当 0**：0 表示
-/// 「上一轮试过、一条也没做成」，两者含义完全不同（见 `needs_warm`）。
+/// Missing third field parses as `None` rather than `0`, because `0` means "tried and made none".
 pub fn parse_marker(text: &str) -> Option<(String, u64, Option<u64>)> {
     let mut words = text.split_whitespace();
     let fingerprint = words.next()?.to_string();
@@ -275,28 +267,28 @@ mod tests {
         assert!(needs_warm(true, Some(&fp), &fp, 300, 300));
     }
 
-    /// 没有可做的管线就别预热——哪怕标记不在、哪怕用户勾了「每次都重做」。
+    /// Never warm when there are no used pipelines, even without a marker or with `always`.
     #[test]
     fn nothing_to_do_means_no_warm() {
         assert!(!needs_warm(true, None, "fp", 0, 0));
         assert!(!needs_warm(false, None, "fp", 0, 0));
     }
 
-    /// 剩下那几条「驱动做不出来」的管线会让剩余永远不是 0。没进展、也没变多，就不该再跑一遍。
+    /// Unbuildable pipelines leave a non-zero remainder; do not re-run without progress or backlog growth.
     #[test]
     fn a_lingering_remainder_is_not_reason_to_warm_again() {
         let fp = fingerprint("1:2", &env(&[]), &archives());
         let marker = format!("{fp} 30 5");
-        assert!(!needs_warm(false, Some(&marker), &fp, 100, 30), "一模一样，什么都不用做");
-        assert!(!needs_warm(false, Some(&marker), &fp, 100, 60), "多几十条不值得跑一遍全程");
+        assert!(!needs_warm(false, Some(&marker), &fp, 100, 30), "identical state, nothing to do");
+        assert!(!needs_warm(false, Some(&marker), &fp, 100, 60), "small growth does not justify a full re-warm");
         assert!(
             needs_warm(false, Some(&marker), &fp, 100, 30 + BACKLOG_MARGIN + 1),
-            "又走了新区域、多出上百条，才值得再预热一次"
+            "new areas added over 100 pipelines, worth re-warming"
         );
     }
 
-    /// 上一轮其实在推进（做成了 20 条以上）却没做完——比如时间预算到了——下次接着做，
-    /// 但不能因为「还有剩余」就每次都来，所以「一条没做成」的那轮之后必须停手。
+    /// If the previous run made >= 20 pipelines without finishing, resume next launch;
+    /// if it made 0, stop retrying until backlog grows.
     #[test]
     fn a_productive_run_that_ran_out_of_time_continues_next_launch() {
         let fp = fingerprint("1:2", &env(&[]), &archives());
@@ -304,27 +296,26 @@ mod tests {
         assert!(needs_warm(false, Some(&still_going), &fp, 1800, 1600));
         let hit_a_wall = format!("{fp} 1600 0");
         assert!(!needs_warm(false, Some(&hit_a_wall), &fp, 1800, 1600));
-        // 全做完了就别再来。
+        // Stop once everything is finished.
         let finished = format!("{fp} 0 {}", PROGRESS_MIN);
         assert!(!needs_warm(false, Some(&finished), &fp, 1800, 0));
     }
 
-    /// 换了 victory.exe：账本里旧引擎的「做完」不能用于新引擎。以前这里会算成「剩余 0」，
-    /// 于是静悄悄跳过预热——测试群反馈的「换了 victory 之后假预热」。
+    /// After replacing victory.exe, the old engine's ledger must not suppress warming for the new engine.
     #[test]
     fn a_new_engine_warms_even_when_the_old_ledger_looks_complete() {
         let fp = fingerprint("100:2", &env(&[]), &archives());
         let marker = format!("{} 0 0", fingerprint("100:1", &env(&[]), &archives()));
         assert!(
             needs_warm(false, Some(&marker), &fp, 1776, 0),
-            "引擎换了、剩余算成 0，也必须做一遍"
+            "engine changed, must re-warm even if remaining looks like 0"
         );
-        // 而同一个引擎、账本上写着剩 0，才是真的不用做。
+        // Same engine with 0 remaining really needs no warm.
         let same = format!("{fp} 0 0");
         assert!(!needs_warm(false, Some(&same), &fp, 1776, 0));
     }
 
-    /// 老标记缺第三栏：要读成「不知道」，不能读成 0（0 的意思是「试过、没做成」）。
+    /// Missing third field parses as unknown (`None`), not `0` ("tried and made none").
     #[test]
     fn a_marker_without_the_progress_field_is_unknown_not_zero() {
         assert_eq!(
@@ -342,12 +333,12 @@ mod tests {
         assert_eq!(parse_marker("   "), None);
     }
 
-    /// 从上一版升级上来：标记是老的、剩余还没清掉，就补做一轮（并且只补这一轮）。
+    /// Upgrading from legacy marker format with remaining pipelines triggers one migration run.
     #[test]
     fn an_old_marker_gets_one_make_up_run() {
         let fp = fingerprint("1:2", &env(&[]), &archives());
         assert!(needs_warm(false, Some(&format!("{fp} 1776")), &fp, 1776, 1776));
-        // 做完了就没必要为补格式再跑一趟。
+        // No need to re-run just to upgrade the marker format when 0 remain.
         assert!(!needs_warm(false, Some(&format!("{fp} 0")), &fp, 1776, 0));
     }
 
@@ -365,7 +356,7 @@ mod tests {
         assert_ne!(before, after);
     }
 
-    /// 硬件光追（`HW_RT`）会把遍历循环提升成 RayQuery：开/关必须改变预热指纹，且 `DARNER_HW_RT` 与 `VICTORY_HW_RT` 等价。
+    /// Hardware RT (`HW_RT`) changes pipeline translation; toggling it changes the fingerprint, and `DARNER_HW_RT` equals `VICTORY_HW_RT`.
     #[test]
     fn toggling_hardware_raytracing_changes_the_fingerprint() {
         let off = fingerprint("1:1", &env(&[]), &archives());
@@ -375,8 +366,7 @@ mod tests {
         assert_eq!(on_v, on_d);
     }
 
-    /// 帧生成、分辨率、覆盖层、线程池……这些不改管线翻译：改一档设置不该触发整盘重做。
-    /// 玩家实测受够了「每次进都重新预热管线」——这就是它的根。
+    /// Frame gen, resolution, overlays, thread pool, etc. do not affect pipeline translation and must not re-warm.
     #[test]
     fn switches_that_do_not_change_the_translation_do_not_count() {
         let base = fingerprint("1:1", &env(&[("VICTORY_WAVE_WIDE", "1")]), &archives());
@@ -445,7 +435,7 @@ mod tests {
         assert!(read_marker(&path).is_none());
         write_marker(&path, "abc", 7, 120).expect("write");
         let text = read_marker(&path).expect("read");
-        // 上次做成了 120 条但还剩 7 条：按「接着做」的规则，这次仍然要预热。
+        // Previous run made 120 with 7 left: continue warming on next launch.
         assert!(needs_warm(false, Some(&text), "abc", 127, 7));
         assert_eq!(parse_marker(&text), Some(("abc".into(), 7, Some(120))));
     }
@@ -458,7 +448,7 @@ mod tests {
         assert!(marker_path(Some(std::ffi::OsStr::new(""))).is_none());
     }
 
-    /// 拿不到 LOCALAPPDATA 时记号落在缓存目录的管线子目录里：没有记号就意味着每次启动都预热。
+    /// Fallback marker lands in the cache's pipeline subdir when LOCALAPPDATA is unavailable.
     #[test]
     fn without_appdata_the_marker_sits_beside_the_ledger() {
         let path = fallback_marker(Path::new(r"E:\cde"));

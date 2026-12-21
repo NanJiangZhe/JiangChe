@@ -1,8 +1,7 @@
-//! 「联机」独立页面：江彻自研 6 位房间码联机合作控制台。
+//! Co-op standalone page: JiangChe 6-digit room-code multiplayer console.
 //!
-//! 管理 `mods\jc-coop.ini` 配置、`bin\jc-relay.exe` 本机中继启停、
-//! 中继延迟检测，并实时展示 `mods\jc-coop-status.json` 中的房间码、
-//! 传输方式（P2P 直连 / UDP 中继）、队友列表与方案 A 房主托管 NPC 状态。
+//! Manages `mods\jc-coop.ini`, local `bin\jc-relay.exe` start/stop, relay latency probing,
+//! and live status from `mods\jc-coop-status.json` (room code, transport, peers, host-managed NPCs).
 
 use std::net::{ToSocketAddrs, UdpSocket};
 use std::path::Path;
@@ -59,7 +58,7 @@ struct CoopState {
     last_poll: Instant,
     live: LiveStatus,
     relay_child: Option<Child>,
-    // ReVIvedMP 专用服直连（类 FiveM）状态
+    // ReVIvedMP dedicated server direct connect (FiveM-style) state
     revived: crate::larp_direct::RevivedConfig,
     revived_note: Option<(String, bool)>,
     revived_live_text: String,
@@ -74,7 +73,7 @@ impl Default for CoopState {
             mode: "host".into(),
             room_code: String::new(),
             relay_addr: "127.0.0.1:26910".into(),
-            nickname: "玩家".into(),
+            nickname: "Player".into(),
             sync_hz: 20,
             host_npcs: true,
             max_host_npcs: 24,
@@ -146,7 +145,7 @@ fn save_ini(st: &CoopState, path: &Path) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let body = format!(
-        "# 江彻 GTA VI 联机模块配置（默认关闭，0 开销）\n\
+        "# JiangChe GTA VI co-op module config (disabled by default, 0 overhead)\n\
          enabled = {}\n\
          mode = {}\n\
          room_code = {}\n\
@@ -174,7 +173,7 @@ fn save_ini(st: &CoopState, path: &Path) -> Result<(), String> {
         u8::from(st.sync_weather),
         u8::from(st.show_nametags),
     );
-    std::fs::write(path, body).map_err(|e| format!("写入 mods\\jc-coop.ini 失败：{e}"))
+    std::fs::write(path, body).map_err(|e| format!("Failed to write mods\\jc-coop.ini: {e}"))
 }
 
 fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Path) {
@@ -182,14 +181,14 @@ fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Pat
         return;
     }
     st.last_poll = Instant::now();
-    // 清理已经退出的本机中继句柄。
+    // Clean up local relay process handle if it has exited.
     if let Some(child) = &mut st.relay_child
         && matches!(child.try_wait(), Ok(Some(_)))
     {
         st.relay_child = None;
     }
-    // 轮询 ReVIvedMP 客户端状态（mods\revived-lan-status.json）
-    // 实测结构：{"revived":"0.1.173","phase":"joined","player_id":1,"in_world":true,"rtt_ms":3.04,"ghosts":[...]}
+    // Poll ReVIvedMP client status (mods\revived-lan-status.json)
+    // Observed format: {"revived":"0.1.173","phase":"joined","player_id":1,"in_world":true,"rtt_ms":3.04,"ghosts":[...]}
     if let Ok(raw) = std::fs::read_to_string(revived_status_path)
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
     {
@@ -206,7 +205,7 @@ fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Pat
             .or_else(|| v["ping_ms"].as_u64());
         st.revived_live_ok = connected;
         st.revived_live_text = if connected {
-            let mut parts = vec!["已连入专用服".to_string()];
+            let mut parts = vec!["Connected to dedicated server".to_string()];
             if let Some(id) = player_id {
                 parts.push(format!("#{id}"));
             }
@@ -214,11 +213,11 @@ fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Pat
                 parts.push(format!("{ms} ms"));
             }
             if let Some(g) = ghosts {
-                parts.push(format!("同服其他玩家 {g} 人"));
+                parts.push(format!("{g} other players"));
             }
             parts.join(" · ")
         } else if !phase.is_empty() {
-            format!("客户端状态：{phase}")
+            format!("Client state: {phase}")
         } else {
             String::new()
         };
@@ -257,7 +256,7 @@ fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Pat
                 .unwrap_or([0.0; 3]);
             live.peers.push(LivePeer {
                 id: p["id"].as_u64().unwrap_or(0),
-                name: p["name"].as_str().unwrap_or("玩家").to_string(),
+                name: p["name"].as_str().unwrap_or("Player").to_string(),
                 is_host: p["host"].as_bool().unwrap_or(false),
                 p2p: p["p2p"].as_bool().unwrap_or(false),
                 in_veh: p["in_veh"].as_bool().unwrap_or(false),
@@ -268,20 +267,20 @@ fn poll_status(st: &mut CoopState, status_path: &Path, revived_status_path: &Pat
     st.live = live;
 }
 
-/// 发送一次 JCC1 探活包测试中继可达性与地址解析。
+/// Send a JCC1 probe packet to test relay reachability and address resolution.
 fn probe_relay(addr_str: &str) -> (String, bool) {
     let Ok(mut addrs) = addr_str.trim().to_socket_addrs() else {
-        return ("地址格式无效，请使用 IP:端口（如 127.0.0.1:26910）".into(), false);
+        return ("Invalid address format. Use IP:port (e.g. 127.0.0.1:26910)".into(), false);
     };
     let Some(target) = addrs.next() else {
-        return ("无法解析中继服务器地址".into(), false);
+        return ("Failed to resolve relay server address".into(), false);
     };
     let bind = if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
     let Ok(sock) = UdpSocket::bind(bind) else {
-        return ("本机 UDP 端口绑定失败".into(), false);
+        return ("Failed to bind local UDP socket".into(), false);
     };
     let _ = sock.set_read_timeout(Some(Duration::from_millis(900)));
-    // 构造一个极简 JoinRoom("000000") 探针，只要中继在线就会秒回 RoomError("房间不存在")。
+    // Send a minimal JoinRoom("000000") probe; an online relay replies immediately with RoomError.
     let mut pkt = Vec::with_capacity(16);
     pkt.extend_from_slice(b"JCC1");
     pkt.push(1); // VERSION
@@ -291,17 +290,17 @@ fn probe_relay(addr_str: &str) -> (String, bool) {
     pkt.push(b'p');
     let t0 = Instant::now();
     if let Err(e) = sock.send_to(&pkt, target) {
-        return (format!("UDP 发送失败：{e}"), false);
+        return (format!("UDP send failed: {e}"), false);
     }
     let mut buf = [0u8; 256];
     match sock.recv_from(&mut buf) {
         Ok((n, _)) if n >= 6 && &buf[0..4] == b"JCC1" => {
             let ms = t0.elapsed().as_millis();
-            (format!("中继在线（{target}），UDP 往返延迟 {ms} ms"), true)
+            (format!("Relay online ({target}), UDP RTT {ms} ms"), true)
         }
-        Ok(_) => ("收到非 JCC1 协议响应，请检查端口是否正确".into(), false),
+        Ok(_) => ("Received non-JCC1 response; please verify the port".into(), false),
         Err(_) => (
-            format!("未收到响应（{target}）：请确认中继服务端已运行且 UDP 端口未被防火墙拦截"),
+            format!("No response ({target}): confirm the relay server is running and UDP port is open"),
             false,
         ),
     }
@@ -309,7 +308,7 @@ fn probe_relay(addr_str: &str) -> (String, bool) {
 
 pub fn page(app: &mut App, ui: &mut Ui) {
     let Some(root) = crate::picker::launcher_dir() else {
-        ui.label(tokens::muted("未能定位启动器根目录。"));
+        ui.label(tokens::muted("Launcher root directory not found."));
         return;
     };
     let ini_path = root.join("mods").join("jc-coop.ini");
@@ -328,36 +327,36 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         }
         poll_status(&mut st, &status_path, &revived_status_path);
 
-        // 页头
-        ui.label(tokens::title("多人联机"));
+        // Header
+        ui.label(tokens::title("Multiplayer Co-op"));
         ui.add_space(tokens::XS);
         ui.label(
             RichText::new(
-                "内置 ReVIvedMP 专用服直连（类 FiveM 模式 · 支持自建服务器、Lua 插件与近距离语音）以及江彻 6 位房间码轻量联机。两者均默认关闭，单人游玩零开销。",
+                "Built-in ReVIvedMP dedicated server direct connect (FiveM-style, custom servers, Lua plugins, proximity voice) and JiangChe 6-digit room-code co-op. Both are off by default with zero single-player overhead.",
             )
             .color(theme::text_muted())
             .size(tokens::BODY),
         );
         ui.add_space(tokens::L);
 
-        // ════════════════════════════════════════════════════════════════
-        // 板块一：ReVIvedMP 专用服直连（类 FiveM 模式 · v0.1.173）
-        // ════════════════════════════════════════════════════════════════
+        // ================================================================
+        // Section 1: ReVIvedMP Dedicated Server Direct Connect (v0.1.173)
+        // ================================================================
         let revived_dll = crate::larp_direct::find_revived_dll(&root);
         let mut revived_dirty = false;
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::subtitle("ReVIvedMP 专用服直连（FiveM 模式 · v0.1.173）"));
+                ui.label(tokens::subtitle("ReVIvedMP Direct Connect (FiveM Mode · v0.1.173)"));
                 ui.add_space(tokens::S);
                 widgets::chip(
                     ui,
                     if revived_dll.is_some() { Status::Good } else { Status::Bad },
                     match &revived_dll {
-                        Some((_, true)) => "revived-lan.dll 已激活",
-                        Some((_, false)) => "revived-lan.dll 已就绪（默认关闭）",
-                        None => "缺少 mods\\revived-*-lan.dll",
+                        Some((_, true)) => "revived-lan.dll Active",
+                        Some((_, false)) => "revived-lan.dll Ready (Off)",
+                        None => "Missing mods\\revived-*-lan.dll",
                     },
-                    "无需 ReVIved 官方启动器与账号，由江彻启动器直连专用服",
+                    "Connects directly to dedicated servers without the official ReVIved launcher or account",
                 );
                 ui.add_space(tokens::S);
                 let (r_status, r_text) = if st.revived_live_ok {
@@ -365,17 +364,17 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 } else if !st.revived_live_text.is_empty() {
                     (Status::Warn, st.revived_live_text.clone())
                 } else if st.revived.enabled {
-                    (Status::Good, format!("已启用 · 目标 {}", st.revived.server.trim()))
+                    (Status::Good, format!("Enabled · Target {}", st.revived.server.trim()))
                 } else {
-                    (Status::Warn, "未启用（单人模式零开销）".into())
+                    (Status::Warn, "Disabled (0 single-player overhead)".into())
                 };
-                widgets::chip(ui, r_status, &r_text, "实时读取 mods\\revived-lan-status.json");
+                widgets::chip(ui, r_status, &r_text, "Live status from mods\\revived-lan-status.json");
             });
 
             ui.add_space(tokens::S);
             ui.label(
                 RichText::new(
-                    "直接连接任意 ReVIvedMP 0.1.173 专用服务器（UDP 默认 7777），支持多人同步、载具、公共车流/行人、近距离语音聊天与服务端 Lua 插件。关闭开关时自动置为 .disabled，不干扰单人存档与帧率。",
+                    "Connect directly to any ReVIvedMP 0.1.173 dedicated server (default UDP 7777) with player/vehicle sync, ambient traffic/peds, proximity voice chat, and server Lua plugins. When turned off, the DLL is automatically renamed to .disabled.",
                 )
                 .size(tokens::CAPTION)
                 .color(theme::text_muted()),
@@ -385,7 +384,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             if ui
                 .checkbox(
                     &mut st.revived.enabled,
-                    RichText::new("启用 ReVIvedMP 专用服直连（下次启动游戏自动进服）")
+                    RichText::new("Enable ReVIvedMP direct connect (auto-join on next launch)")
                         .size(tokens::BODY)
                         .strong(),
                 )
@@ -396,45 +395,45 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
             ui.add_space(tokens::S);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("服务器地址 (IP:端口)："));
+                ui.label(tokens::caption("Server (IP:port): "));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut st.revived.server)
                             .desired_width(210.0)
-                            .hint_text("127.0.0.1:7777 或 公网IP:7777"),
+                            .hint_text("127.0.0.1:7777 or host:7777"),
                     )
                     .changed()
                 {
                     revived_dirty = true;
                 }
-                if widgets::pill(ui, false, "江彻官方测试服") {
+                if widgets::pill(ui, false, "Official Test Server") {
                     st.revived.server = "d95ff38918e6.ofalias.net:35728".to_string();
                     revived_dirty = true;
                 }
-                if widgets::pill(ui, false, "本机 (127.0.0.1:7777)") {
+                if widgets::pill(ui, false, "Local (127.0.0.1:7777)") {
                     st.revived.server = "127.0.0.1:7777".to_string();
                     revived_dirty = true;
                 }
                 ui.add_space(tokens::S);
-                ui.label(tokens::caption("玩家昵称："));
+                ui.label(tokens::caption("Nickname: "));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut st.revived.name)
                             .desired_width(130.0)
-                            .hint_text("1~24 字节"),
+                            .hint_text("1-24 bytes"),
                     )
                     .changed()
                 {
                     revived_dirty = true;
                 }
                 ui.add_space(tokens::S);
-                ui.label(tokens::caption("房间密码（可选）："));
+                ui.label(tokens::caption("Password (optional): "));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut st.revived.password)
                             .desired_width(110.0)
                             .password(true)
-                            .hint_text("无密码留空"),
+                            .hint_text("Leave blank if none"),
                     )
                     .changed()
                 {
@@ -445,14 +444,14 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::S);
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .checkbox(&mut st.revived.ambient, "同步服务器公共车流（ambient）")
+                    .checkbox(&mut st.revived.ambient, "Sync server ambient traffic (ambient)")
                     .changed()
                 {
                     revived_dirty = true;
                 }
                 ui.add_space(tokens::M);
                 if ui
-                    .checkbox(&mut st.revived.ambient_peds, "同步服务器公共行人（ambient_peds）")
+                    .checkbox(&mut st.revived.ambient_peds, "Sync server ambient peds (ambient_peds)")
                     .changed()
                 {
                     revived_dirty = true;
@@ -462,24 +461,24 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::M);
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(revived_dll.is_some(), |ui| {
-                    if widgets::pill(ui, true, "保存并一键进服") {
+                    if widgets::pill(ui, true, "Save & Join Server") {
                         st.revived.enabled = true;
                         revived_dirty = true;
                         launch_revived_now = true;
                     }
                 });
-                if widgets::pill(ui, false, "仅保存配置") {
+                if widgets::pill(ui, false, "Save Config Only") {
                     revived_dirty = true;
                 }
-                if widgets::pill(ui, false, "查看客户端日志") {
+                if widgets::pill(ui, false, "View Client Log") {
                     let log_path = root.join("mods").join("revived-lan-client.log");
                     if log_path.is_file() {
                         crate::app_update::open_url(&log_path.display().to_string());
                     } else {
-                        st.revived_note = Some(("尚未生成 mods\\revived-lan-client.log（请先启动一次联机游戏）。".into(), false));
+                        st.revived_note = Some(("mods\\revived-lan-client.log has not been generated yet (launch co-op once first).".into(), false));
                     }
                 }
-                if widgets::pill(ui, false, "编辑 revived-mp.ini") {
+                if widgets::pill(ui, false, "Edit revived-mp.ini") {
                     let cfg_path = root.join("mods").join("revived-mp.ini");
                     if !cfg_path.is_file() {
                         let _ = crate::larp_direct::save_revived_config(&root, &st.revived);
@@ -504,14 +503,14 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 Ok(()) => Some((
                     if st.revived.enabled && active {
                         format!(
-                            "已保存并激活 ReVIvedMP 直连（目标：{} · 昵称：{}），启动游戏即自动连入。",
+                            "Saved and activated ReVIvedMP direct connect (target: {} · nickname: {}). Auto-joins on launch.",
                             st.revived.server.trim(),
                             crate::larp_direct::sanitize_revived_name(&st.revived.name)
                         )
                     } else if st.revived.enabled {
-                        "配置已保存，但未找到 mods\\revived-*-lan.dll（请检查 mods 目录）。".into()
+                        "Config saved, but mods\\revived-*-lan.dll was not found (check the mods folder).".into()
                     } else {
-                        "已关闭 ReVIvedMP 并停用客户端 DLL（单人游玩零开销）。".into()
+                        "Disabled ReVIvedMP and deactivated client DLL (zero single-player overhead).".into()
                     },
                     !st.revived.enabled || active,
                 )),
@@ -521,69 +520,69 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::L);
 
-        // ════════════════════════════════════════════════════════════════
-        // 板块二：江彻自研 6 位房间码轻量联机框架（jc-coop）
-        // ════════════════════════════════════════════════════════════════
-        ui.label(tokens::subtitle("江彻 6 位房间码轻量联机（jc-coop）"));
+        // ================================================================
+        // Section 2: JiangChe 6-Digit Room-Code Co-op (jc-coop)
+        // ================================================================
+        ui.label(tokens::subtitle("JiangChe 6-Digit Room-Code Co-op (jc-coop)"));
         ui.add_space(tokens::XS);
         ui.label(
             RichText::new(
-                "轻量化自由漫游联机框架（mods\\jc-coop.dll + bin\\jc-relay.exe）：6 位房间码配对、UDP P2P 打洞优先 + 自动中继兜底、最高 8 人 20 Hz 速度插值同步。",
+                "Lightweight free-roam co-op framework (mods\\jc-coop.dll + bin\\jc-relay.exe): 6-digit room pairing, UDP P2P hole-punching with relay fallback, up to 8 players at 20 Hz velocity interpolation.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
 
-        // 顶部状态总览卡
+        // Top status overview card
         let mut dirty = false;
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 widgets::chip(
                     ui,
                     if dll_ok { Status::Good } else { Status::Bad },
-                    if dll_ok { "jc-coop.dll 已就绪" } else { "缺少 mods\\jc-coop.dll" },
-                    "由 larp 引擎原生 mods\\ 自动加载，默认关闭零开销",
+                    if dll_ok { "jc-coop.dll Ready" } else { "Missing mods\\jc-coop.dll" },
+                    "Auto-loaded natively from mods\\ by the larp engine; off by default with zero overhead",
                 );
                 ui.add_space(tokens::S);
                 widgets::chip(
                     ui,
                     if relay_exe.is_file() { Status::Good } else { Status::Warn },
                     if st.relay_child.is_some() {
-                        "本机中继运行中 (UDP 26910)"
+                        "Local relay running (UDP 26910)"
                     } else if relay_exe.is_file() {
-                        "jc-relay.exe 已内置"
+                        "jc-relay.exe Bundled"
                     } else {
-                        "未找到 bin\\jc-relay.exe"
+                        "bin\\jc-relay.exe not found"
                     },
-                    "房主可一键在本机启动，也可单独复制到云服务器运行",
+                    "Hosts can launch locally in one click or copy jc-relay.exe to a VPS",
                 );
                 ui.add_space(tokens::S);
                 let (conn_status, conn_text) = if st.live.connected {
                     let trans = match st.live.transport.as_str() {
-                        "p2p" => "P2P 直连",
-                        "relay" => "UDP 中继",
-                        "loopback" => "本地回环 [::1]",
-                        _ => "已连接",
+                        "p2p" => "P2P Direct",
+                        "relay" => "UDP Relay",
+                        "loopback" => "Loopback [::1]",
+                        _ => "Connected",
                     };
                     (
                         Status::Good,
-                        format!("{trans} · {} ms · 队友 {} 人 · 托管 NPC {}", st.live.ping_ms, st.live.peer_count, st.live.synced_npcs),
+                        format!("{trans} · {} ms · {} peers · {} host NPCs", st.live.ping_ms, st.live.peer_count, st.live.synced_npcs),
                     )
                 } else if !st.live.last_error.is_empty() {
-                    (Status::Bad, format!("连接失败：{}", st.live.last_error))
+                    (Status::Bad, format!("Connection failed: {}", st.live.last_error))
                 } else if st.enabled {
-                    (Status::Warn, "已启用 · 等待启动游戏自动连入".into())
+                    (Status::Warn, "Enabled · Waiting for game launch".into())
                 } else {
-                    (Status::Warn, "未启用（默认关闭，0 开销）".into())
+                    (Status::Warn, "Disabled (default off, 0 overhead)".into())
                 };
-                widgets::chip(ui, conn_status, &conn_text, "实时读取 mods\\jc-coop-status.json");
+                widgets::chip(ui, conn_status, &conn_text, "Live status from mods\\jc-coop-status.json");
             });
 
             ui.add_space(tokens::M);
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .checkbox(&mut st.enabled, RichText::new("启用联机合作模式（下次启动游戏生效）").size(tokens::BODY).strong())
+                    .checkbox(&mut st.enabled, RichText::new("Enable co-op mode (takes effect next launch)").size(tokens::BODY).strong())
                     .changed()
                 {
                     dirty = true;
@@ -591,14 +590,14 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 if st.live.connected && !st.live.room_code.is_empty() {
                     ui.add_space(tokens::L);
                     ui.label(
-                        RichText::new(format!("当前 6 位房间码：{}", st.live.room_code))
+                        RichText::new(format!("Room code: {}", st.live.room_code))
                             .size(tokens::SUBTITLE)
                             .strong()
                             .color(theme::accent()),
                     );
-                    if widgets::pill(ui, false, "复制房间码") {
+                    if widgets::pill(ui, false, "Copy Code") {
                         ui.ctx().copy_text(st.live.room_code.clone());
-                        st.note = Some((format!("已复制房间码：{}", st.live.room_code), true));
+                        st.note = Some((format!("Copied room code: {}", st.live.room_code), true));
                     }
                 }
             });
@@ -606,7 +605,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::M);
 
-        // 双列主配置区：左列房间与中继网络，右列同步策略与方案 A 房主托管 NPC
+        // Two-column main config: left = room & relay network, right = sync policy & host-managed NPCs
         let wide = ui.available_width() >= 920.0;
         if wide {
             ui.columns(2, |cols| {
@@ -621,12 +620,12 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::M);
 
-        // 底部：实时房间成员表 + 操作按钮 + 上手指南
+        // Bottom: live room peer list + quick actions + quick-start guide
         live_room_card(&mut st, ui, &root, &ini_path, &mut dirty);
 
         if dirty {
             st.note = match save_ini(&st, &ini_path) {
-                Ok(()) => Some(("联机配置已保存至 mods\\jc-coop.ini（启动游戏自动生效）。".into(), true)),
+                Ok(()) => Some(("Co-op config saved to mods\\jc-coop.ini (takes effect on launch).".into(), true)),
                 Err(e) => Some((e, false)),
             };
         }
@@ -641,15 +640,15 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
 fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &mut bool) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("房间模式与中继网络"));
+        ui.label(tokens::subtitle("Room Mode & Relay Network"));
         ui.add_space(tokens::S);
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("联机模式："));
+            ui.label(tokens::caption("Mode: "));
             for (val, label) in [
-                ("host", "创建房间（房主）"),
-                ("join", "输入 6 位码加入"),
-                ("loopback", "单人回环测试 [::1]"),
+                ("host", "Create Room (Host)"),
+                ("join", "Join with 6-Digit Code"),
+                ("loopback", "Solo Loopback Test [::1]"),
             ] {
                 let sel = st.mode == val;
                 if ui.selectable_label(sel, label).clicked() && !sel {
@@ -661,7 +660,7 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
 
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("玩家昵称："));
+            ui.label(tokens::caption("Nickname: "));
             if ui
                 .add(egui::TextEdit::singleline(&mut st.nickname).desired_width(140.0))
                 .changed()
@@ -670,12 +669,12 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
             }
             if st.mode == "join" {
                 ui.add_space(tokens::S);
-                ui.label(tokens::caption("6 位房间码："));
+                ui.label(tokens::caption("Room Code: "));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut st.room_code)
                             .desired_width(96.0)
-                            .hint_text("如 842916"),
+                            .hint_text("e.g. 842916"),
                     )
                     .changed()
                 {
@@ -686,18 +685,18 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
 
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("中继服务器地址："));
+            ui.label(tokens::caption("Relay Address: "));
             if ui
                 .add(
                     egui::TextEdit::singleline(&mut st.relay_addr)
                         .desired_width(210.0)
-                        .hint_text("IP:26910 或 域名:26910"),
+                        .hint_text("IP:26910 or host:26910"),
                 )
                 .changed()
             {
                 *dirty = true;
             }
-            // 轮询后台异步 UDP 测速结果（不阻塞 UI 主线程）
+            // Poll background UDP ping probe without blocking the UI thread
             if let Some(rx) = &st.probe_rx {
                 match rx.try_recv() {
                     Ok(res) => {
@@ -716,19 +715,19 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
             if widgets::secondary_button(
                 ui,
                 !probing,
-                if probing { "测速中…" } else { "测试延迟" },
+                if probing { "Pinging..." } else { "Test Latency" },
             )
             .clicked()
             {
                 let addr = st.relay_addr.clone();
                 let (tx, rx) = std::sync::mpsc::channel();
                 st.probe_rx = Some(rx);
-                st.probe_result = Some(("正在后台发送 UDP 探测包…".into(), true));
+                st.probe_result = Some(("Sending UDP probe packet in background...".into(), true));
                 std::thread::spawn(move || {
                     let _ = tx.send(probe_relay(&addr));
                 });
             }
-            if widgets::pill(ui, false, "本机默认") {
+            if widgets::pill(ui, false, "Local Default") {
                 st.relay_addr = "127.0.0.1:26910".into();
                 *dirty = true;
             }
@@ -746,10 +745,10 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
         ui.add_space(tokens::M);
         ui.separator();
         ui.add_space(tokens::S);
-        ui.label(tokens::body("本机中继服务端管理（bin\\jc-relay.exe）"));
+        ui.label(tokens::body("Local Relay Server (bin\\jc-relay.exe)"));
         ui.label(
             RichText::new(
-                "支持双栈 IPv6/IPv4、优先 UDP 打洞直连（0 流量）、打洞失败自动走中继转发。把 bin\\jc-relay.exe 放到任意云服务器并放行 UDP 26910 端口即可多人公网开黑。",
+                "Supports dual-stack IPv6/IPv4, P2P UDP hole-punching first (0 relay bandwidth), and automatic relay fallback. Copy bin\\jc-relay.exe to any VPS and open UDP 26910 for internet play.",
             )
             .size(tokens::CAPTION)
             .color(theme::text_muted()),
@@ -757,23 +756,23 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
             let running = st.relay_child.is_some();
-            if relay_exe.is_file() && !running && widgets::pill(ui, false, "启动本机中继 (UDP 26910)") {
+            if relay_exe.is_file() && !running && widgets::pill(ui, false, "Start Local Relay (UDP 26910)") {
                 match std::process::Command::new(relay_exe).spawn() {
                     Ok(child) => {
                         st.relay_child = Some(child);
-                        st.note = Some(("本机中继服务端 jc-relay.exe 已启动（UDP 26910）。".into(), true));
+                        st.note = Some(("Local relay jc-relay.exe started (UDP 26910).".into(), true));
                     }
                     Err(e) => {
-                        st.note = Some((format!("启动中继失败：{e}"), false));
+                        st.note = Some((format!("Failed to start relay: {e}"), false));
                     }
                 }
             }
-            if running && widgets::secondary_button(ui, true, "停止本机中继").clicked() {
+            if running && widgets::secondary_button(ui, true, "Stop Local Relay").clicked() {
                 if let Some(mut child) = st.relay_child.take() {
                     let _ = child.kill();
                     let _ = child.wait();
                 }
-                st.note = Some(("已停止本机中继服务端。".into(), true));
+                st.note = Some(("Local relay server stopped.".into(), true));
             }
         });
     });
@@ -781,31 +780,31 @@ fn room_network_card(st: &mut CoopState, ui: &mut Ui, relay_exe: &Path, dirty: &
 
 fn sync_npc_card(st: &mut CoopState, ui: &mut Ui, dirty: &mut bool) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("同步策略与方案 A（房主托管关键 NPC）"));
+        ui.label(tokens::subtitle("Sync Policy & Host-Managed Key NPCs"));
         ui.add_space(tokens::S);
 
-        ui.label(tokens::body("玩家与载具同步"));
+        ui.label(tokens::body("Player & Vehicle Sync"));
         ui.add_space(tokens::XS);
         if ui
-            .checkbox(&mut st.sync_vehicles, "载具平滑同步（100 ms 速度插值 + 转向/配色/警笛）")
+            .checkbox(&mut st.sync_vehicles, "Smooth vehicle sync (100 ms velocity interpolation, steering, color, sirens)")
             .changed()
         {
             *dirty = true;
         }
         if ui
-            .checkbox(&mut st.sync_passenger, "允许同车副驾 / 后座共乘（由司机端驱动位移）")
+            .checkbox(&mut st.sync_passenger, "Allow passenger riding (driver controls vehicle movement)")
             .changed()
         {
             *dirty = true;
         }
         if ui
-            .checkbox(&mut st.sync_weather, "同步房主世界时钟与天气")
+            .checkbox(&mut st.sync_weather, "Sync host world clock and weather")
             .changed()
         {
             *dirty = true;
         }
         if ui
-            .checkbox(&mut st.show_nametags, "显示 3D 队友头顶名牌与距离")
+            .checkbox(&mut st.show_nametags, "Show 3D teammate nametags and distance")
             .changed()
         {
             *dirty = true;
@@ -813,11 +812,11 @@ fn sync_npc_card(st: &mut CoopState, ui: &mut Ui, dirty: &mut bool) {
 
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("同步频率："));
+            ui.label(tokens::caption("Sync Rate: "));
             for (hz, label) in [
-                (10u32, "10 Hz（极省流量）"),
-                (20u32, "20 Hz（推荐 · 约 2.5 KB/s）"),
-                (30u32, "30 Hz（局域网超丝滑）"),
+                (10u32, "10 Hz (low bandwidth)"),
+                (20u32, "20 Hz (recommended · ~2.5 KB/s)"),
+                (30u32, "30 Hz (LAN ultra-smooth)"),
             ] {
                 let sel = st.sync_hz == hz;
                 if ui.selectable_label(sel, label).clicked() && !sel {
@@ -830,16 +829,16 @@ fn sync_npc_card(st: &mut CoopState, ui: &mut Ui, dirty: &mut bool) {
         ui.add_space(tokens::M);
         ui.separator();
         ui.add_space(tokens::S);
-        ui.label(tokens::body("方案 A：房主权威托管关键 NPC（合作枪战 / 通缉 / 波次）"));
+        ui.label(tokens::body("Mode A: Host-Authoritative Key NPCs (Co-op Combat / Wanted / Waves)"));
         ui.add_space(tokens::XS);
         if ui
-            .checkbox(&mut st.host_npcs, "启用房主托管关键 NPC（敌人 / 警察 / 波次怪 / 保镖）")
+            .checkbox(&mut st.host_npcs, "Enable host-managed key NPCs (enemies, police, wave spawns, bodyguards)")
             .changed()
         {
             *dirty = true;
         }
         if ui
-            .checkbox(&mut st.empty_ambient, "调低/清空本地随机路人与车流（推荐开启，避免各端穿模）")
+            .checkbox(&mut st.empty_ambient, "Reduce/clear local random peds and traffic (recommended to avoid desync)")
             .changed()
         {
             *dirty = true;
@@ -847,17 +846,17 @@ fn sync_npc_card(st: &mut CoopState, ui: &mut Ui, dirty: &mut bool) {
         if st.host_npcs {
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("托管 NPC 上限："));
+                ui.label(tokens::caption("Host NPC Limit: "));
                 for cap in [8u32, 16, 24, 32] {
                     let sel = st.max_host_npcs == cap;
-                    if ui.selectable_label(sel, format!("{cap} 个")).clicked() && !sel {
+                    if ui.selectable_label(sel, format!("{cap}")).clicked() && !sel {
                         st.max_host_npcs = cap;
                         *dirty = true;
                     }
                 }
             });
             ui.label(
-                RichText::new("房主统一计算这批关键 NPC 的 AI 与血量并以 10 Hz 分批下发；队友命中伤害自动回传房主结算。")
+                RichText::new("Host simulates AI and health for these key NPCs and broadcasts at 10 Hz; client damage reports back to the host.")
                     .size(tokens::CAPTION)
                     .color(theme::text_muted()),
             );
@@ -867,15 +866,15 @@ fn sync_npc_card(st: &mut CoopState, ui: &mut Ui, dirty: &mut bool) {
 
 fn live_room_card(st: &mut CoopState, ui: &mut Ui, root: &Path, ini_path: &Path, dirty: &mut bool) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("实时房间成员与快捷操作"));
+        ui.label(tokens::subtitle("Live Room Members & Quick Actions"));
         ui.add_space(tokens::S);
 
         if st.live.peers.is_empty() {
             ui.label(
                 RichText::new(if st.live.connected {
-                    "当前房间只有你一人，把上方 6 位房间码发给好友加入即可。"
+                    "You are currently alone in the room. Share the 6-digit room code above with friends to join."
                 } else {
-                    "尚未进入联机房间。勾选上方「启用联机合作模式」后启动游戏，即可自动建房或按 6 位码加入（单人测试可选「单人回环测试 [::1]」）。"
+                    "Not in a co-op room yet. Enable co-op above and launch the game to host or join by code (or pick \"Solo Loopback Test [::1]\" to test alone)."
                 })
                 .size(tokens::CAPTION)
                 .color(theme::text_muted()),
@@ -889,7 +888,7 @@ fn live_room_card(st: &mut CoopState, ui: &mut Ui, root: &Path, ini_path: &Path,
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            let role = if p.is_host { "[房主]" } else { "[队友]" };
+                            let role = if p.is_host { "[Host]" } else { "[Peer]" };
                             ui.label(
                                 RichText::new(format!("{role} #{} {}", p.id, p.name))
                                     .size(tokens::CAPTION)
@@ -898,18 +897,18 @@ fn live_room_card(st: &mut CoopState, ui: &mut Ui, root: &Path, ini_path: &Path,
                             );
                             let link_color = if p.p2p { theme::good() } else { theme::accent() };
                             ui.label(
-                                RichText::new(if p.p2p { "P2P 直连" } else { "UDP 中继" })
+                                RichText::new(if p.p2p { "P2P Direct" } else { "UDP Relay" })
                                     .size(tokens::CAPTION)
                                     .color(link_color),
                             );
                             ui.label(
-                                RichText::new(if p.in_veh { "· 驾车中" } else { "· 步行" })
+                                RichText::new(if p.in_veh { "· In Vehicle" } else { "· On Foot" })
                                     .size(tokens::CAPTION)
                                     .color(theme::text_muted()),
                             );
                             ui.label(
                                 RichText::new(format!(
-                                    "· 坐标 ({:.1}, {:.1}, {:.1})",
+                                    "· Pos ({:.1}, {:.1}, {:.1})",
                                     p.pos[0], p.pos[1], p.pos[2]
                                 ))
                                 .size(tokens::CAPTION)
@@ -923,21 +922,21 @@ fn live_room_card(st: &mut CoopState, ui: &mut Ui, root: &Path, ini_path: &Path,
 
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "立即保存配置") {
+            if widgets::pill(ui, false, "Save Config Now") {
                 *dirty = true;
             }
-            if widgets::pill(ui, false, "打开 mods 目录") {
+            if widgets::pill(ui, false, "Open mods Folder") {
                 let mods_dir = root.join("mods");
                 let _ = std::fs::create_dir_all(&mods_dir);
                 crate::app_update::open_url(&mods_dir.display().to_string());
             }
-            if widgets::pill(ui, false, "编辑 jc-coop.ini") {
+            if widgets::pill(ui, false, "Edit jc-coop.ini") {
                 if !ini_path.is_file() {
                     let _ = save_ini(st, ini_path);
                 }
                 crate::app_update::open_url(&ini_path.display().to_string());
             }
-            if widgets::pill(ui, false, "恢复默认配置") {
+            if widgets::pill(ui, false, "Reset Defaults") {
                 let keep_relay = st.relay_child.take();
                 *st = CoopState::default();
                 st.loaded = true;
@@ -960,9 +959,9 @@ fn live_room_card(st: &mut CoopState, ui: &mut Ui, root: &Path, ini_path: &Path,
         ui.add_space(tokens::S);
         ui.label(
             RichText::new(
-                "快速上手：① 房主启动本机中继（或填写云服务器 IP:26910）→ 选「创建房间」并勾选启用 → 启动游戏即可自动生成 6 位房间码；\n\
-                 ② 好友填写相同中继地址 → 选「输入 6 位码加入」填码 → 启动游戏自动汇合（先自动 UDP 打洞直连，被防火墙拦住自动走中继）；\n\
-                 ③ 单人体验：直接选「单人回环测试 [::1]」启动游戏，无需中继即可看到实时环绕模拟队友与 4 个托管 NPC 遥测。",
+                "Quick Start: (1) Host starts the local relay (or enters a VPS IP:26910), selects \"Create Room\", enables co-op, and launches to get a 6-digit code;\n\
+                 (2) Friends enter the same relay address, choose \"Join with 6-Digit Code\", and launch to connect (UDP P2P first, relay fallback if firewalled);\n\
+                 (3) Solo test: select \"Solo Loopback Test [::1]\" and launch to preview a simulated peer and 4 host-managed NPCs without any relay.",
             )
             .size(tokens::CAPTION)
             .color(theme::text_muted()),

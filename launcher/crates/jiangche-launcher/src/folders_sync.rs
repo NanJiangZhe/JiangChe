@@ -1,16 +1,16 @@
-//! 与引擎（Darner `darner-core/src/folders.rs` / F1 工具页）共享的文件夹配置文件
-//! `%LOCALAPPDATA%\darner\folders.txt` 双向同步模块。
+//! Bidirectional sync for `%LOCALAPPDATA%\darner\folders.txt`, shared with the engine
+//! (`darner-core/src/folders.rs` / F1 Tools tab).
 //!
-//! 设计目的：
-//! 1. **在启动器里更改「着色器缓存目录」或「Darner 数据文件夹」**：
-//!    立刻写入 `folders.txt`（附带 `MOVE_CACHE_FROM` / `MOVE_HOME_FROM`），并在启动引擎时
-//!    传 `DARNER_CACHE_DIR_PICKED=1` / `DARNER_HOME_PICKED=1` 与 `DARNER_CACHE_DIR` / `DARNER_HOME`，
-//!    让引擎开局 `darner_core::folders::apply()` 真正把旧盘符的缓存/数据搬迁到新盘符并删除旧缓存，
-//!    彻底解决「改了目录却还留在原盘符 / 被旧环境变量抢占」的问题。
-//! 2. **在游戏内 F1 → 工具页更改「Darner 数据文件夹」或「着色器缓存文件夹」**：
-//!    游戏内重启时引擎直接读取 `folders.txt` 生效并迁移；游戏退出或启动器再次打开时，
-//!    启动器检测 `folders.txt` 变更并自动同步回 `settings.toml` 与界面显示（同时保留尚未完成的
-//!    `MOVE_*_FROM` 迁移标记直到引擎真正搬完）。
+//! Goals:
+//! 1. **When changing the shader cache or Darner data folder in the launcher**:
+//!    Immediately write `folders.txt` (with `MOVE_CACHE_FROM` / `MOVE_HOME_FROM`) and pass
+//!    `DARNER_CACHE_DIR_PICKED=1` / `DARNER_HOME_PICKED=1` and `DARNER_CACHE_DIR` / `DARNER_HOME`
+//!    when launching, so `darner_core::folders::apply()` migrates data off the old drive and cleans
+//!    up the old cache instead of being overridden by stale env vars.
+//! 2. **When changing either folder in-game via F1 -> Tools**:
+//!    The engine applies `folders.txt` on restart; when the game exits or the launcher opens again,
+//!    the launcher detects the updated `folders.txt` and syncs it back into `settings.toml` and UI
+//!    (preserving pending `MOVE_*_FROM` markers until the engine finishes moving).
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ pub fn file_in(local_app_data: Option<&OsStr>) -> Option<PathBuf> {
         .map(|base| PathBuf::from(base).join("darner").join(FILE_NAME))
 }
 
-/// `%LOCALAPPDATA%\darner\folders.txt`。
+/// `%LOCALAPPDATA%\darner\folders.txt`.
 pub fn file() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA");
     file_in(local.as_deref())
@@ -48,7 +48,7 @@ pub fn file_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
-/// 解析 `folders.txt`（注释行跳过；同名键后写覆盖先写，与 `darner_core::folders::parse` 一致）。
+/// Parses `folders.txt` (skips comments; last duplicate key wins, matching `darner_core::folders::parse`).
 pub fn parse(text: &str) -> FolderPicks {
     let mut picks = FolderPicks::default();
     for raw in text.lines() {
@@ -81,7 +81,7 @@ pub fn read() -> Option<FolderPicks> {
     read_file(&path)
 }
 
-/// 路径忽略大小写与尾部斜杠比较。
+/// Case-insensitive path comparison ignoring trailing slashes.
 pub fn paths_same(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         p.to_string_lossy()
@@ -92,8 +92,7 @@ pub fn paths_same(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// 如果用户不小心选了盘符根目录（如 `E:\`），自动落到 `E:\darner-cache` 或 `E:\darner`，
-/// 避免把整个盘符根当成缓存目录或数据目录。
+/// Maps accidental drive-root picks (e.g. `E:\`) to a named subfolder so the root isn't used directly.
 pub fn normalize_picked_folder(path: &Path, is_cache: bool) -> PathBuf {
     let s = path.to_string_lossy();
     let trimmed = s.trim().trim_matches('"');
@@ -110,12 +109,12 @@ pub fn normalize_picked_folder(path: &Path, is_cache: bool) -> PathBuf {
     }
 }
 
-/// 将启动器当前生效的 `DARNER_HOME` / `DARNER_CACHE_DIR` 写入 `folders.txt`。
+/// Writes the active `DARNER_HOME` / `DARNER_CACHE_DIR` values to `folders.txt`.
 ///
-/// - 若 `move_home_from` / `move_cache_from` 为 `Some(old)` 且与新目标不同，则写入待搬迁来源，
-///   下次启动引擎或预热时 `darner_core::folders::apply()` 会自动搬移并清理旧缓存。
-/// - 若文件里已有未执行的 `MOVE_*_FROM` 标记（例如刚改完目录还没重启过游戏），会继续保留它。
-/// - 内容未变化时不重写文件，避免无谓刷新 mtime。
+/// - If `move_home_from` / `move_cache_from` is `Some(old)` and differs from the new target, records
+///   it so `darner_core::folders::apply()` migrates and cleans up the old location on next start.
+/// - Preserves any pending `MOVE_*_FROM` marker if the move has not run yet.
+/// - Skips rewriting if content is unchanged to avoid bumping mtime needlessly.
 pub fn write_picks_to(
     path: &Path,
     home: Option<&Path>,

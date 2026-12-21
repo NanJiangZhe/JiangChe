@@ -30,7 +30,7 @@ pub fn log_dir(local_app_data: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
         .map(|local| PathBuf::from(local).join("JiangChe VI").join("logs"))
 }
 
-/// 在 Windows 资源管理器中打开并高亮选中指定文件（使用 `raw_arg` 避免含空格路径如 `JiangChe VI` 被引号破坏 `/select,` 参数）。
+/// Opens Windows Explorer and selects the given file (`raw_arg` prevents paths with spaces like `JiangChe VI` from breaking `/select,`).
 pub fn reveal_in_explorer(file: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -47,14 +47,14 @@ pub fn reveal_in_explorer(file: &Path) -> bool {
     }
 }
 
-/// 持久化启动器日志目录：`%LOCALAPPDATA%\JiangChe VI\launcher\logs`（与游戏日志目录分离）。
+/// Persistent launcher log directory: `%LOCALAPPDATA%\JiangChe VI\launcher\logs` (separate from game logs).
 pub fn launcher_log_dir(local_app_data: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     local_app_data
         .filter(|v| !v.is_empty())
         .map(|local| PathBuf::from(local).join("JiangChe VI").join("launcher").join("logs"))
 }
 
-/// 持久化启动器日志文件路径：`%LOCALAPPDATA%\JiangChe VI\launcher\logs\launcher.log`。
+/// Persistent launcher log file: `%LOCALAPPDATA%\JiangChe VI\launcher\logs\launcher.log`.
 pub fn launcher_log_file(local_app_data: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     launcher_log_dir(local_app_data).map(|d| d.join("launcher.log"))
 }
@@ -127,7 +127,7 @@ fn pick_best_log_dir(candidates: Vec<PathBuf>, prefer_game_log: bool) -> Option<
     candidates.into_iter().next()
 }
 
-/// 返回 `dir` 内最新修改的 `game-*.log`（或任意 `.log`）文件路径，供一键在资源管理器中定位选中。
+/// Returns the most recently modified `game-*.log` (or any `.log`) inside `dir` for quick reveal in Explorer.
 pub fn newest_game_log(dir: &Path) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
     let mut best_game: Option<(std::time::SystemTime, PathBuf)> = None;
@@ -163,9 +163,9 @@ pub fn newest_game_log(dir: &Path) -> Option<PathBuf> {
     best_game.or(best_any).map(|(_, p)| p)
 }
 
-/// 自动查找**游戏 / 引擎日志文件夹**（`game-*.log` 所在目录）：
-/// 首选 `%LOCALAPPDATA%\JiangChe VI\logs`（与 `session.rs` 实际写入 `game-<ts>.log` 的路径 100% 一致），
-/// 同时兼容自定义 `data_dir\7952987A`、旧版 `%LOCALAPPDATA%\AnyXboxX\logs` 与游戏目录 `logs`。
+/// Finds the **game / engine log folder** containing `game-*.log`:
+/// prefers `%LOCALAPPDATA%\JiangChe VI\logs` (matching where `session.rs` writes `game-<ts>.log`),
+/// with fallbacks for custom `data_dir\7952987A`, legacy `%LOCALAPPDATA%\AnyXboxX\logs`, and `<game_dir>\logs`.
 pub fn find_game_log_dir(
     data_dir: Option<&Path>,
     launcher_dir: Option<&Path>,
@@ -173,7 +173,7 @@ pub fn find_game_log_dir(
     local_app_data: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    // 1. 首选 `%LOCALAPPDATA%\JiangChe VI\logs`（引擎标准输出 `game-*.log` 实际落地目录）
+    // 1. Prefer `%LOCALAPPDATA%\JiangChe VI\logs` (where engine stdout `game-*.log` is written).
     if let Some(local) = local_app_data.filter(|v| !v.is_empty()) {
         let base = PathBuf::from(local);
         for dir in [
@@ -186,7 +186,7 @@ pub fn find_game_log_dir(
             }
         }
     }
-    // 2. 其次兼容当前生效的数据目录与整合包内的引擎崩溃目录
+    // 2. Fallback to the active data directory and bundled crash directory.
     if let Some(data) = data_dir {
         let dir = data.join("7952987A");
         if !candidates.contains(&dir) {
@@ -207,7 +207,7 @@ pub fn find_game_log_dir(
     pick_best_log_dir(candidates, true)
 }
 
-/// 自动查找**启动器日志文件夹**（`%LOCALAPPDATA%\JiangChe VI\launcher\logs`，与游戏日志目录严格分离）。
+/// Finds the **launcher log folder** (`%LOCALAPPDATA%\JiangChe VI\launcher\logs`, separate from game logs).
 pub fn find_launcher_log_dir(
     launcher_dir: Option<&Path>,
     local_app_data: Option<&std::ffi::OsStr>,
@@ -223,7 +223,7 @@ pub fn game_log_path(dir: &Path, unix_seconds: u64) -> PathBuf {
     dir.join(format!("game-{unix_seconds}.log"))
 }
 
-/// 限制历史游戏日志数量（最多保留最新 10 份），防止 `game-*.log` 随启动次数无限增长。
+/// Caps historical game logs (keeps the newest 10) so `game-*.log` does not grow unboundedly.
 fn prune_old_game_logs(dir: &Path, keep: usize) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -322,7 +322,7 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         let launcher = root.path().join("pkg");
         let local = root.path().join("local");
-        // `%LOCALAPPDATA%\JiangChe VI\logs` 有最新 `game-*.log` 时，游戏日志查找必须优先定位过去。
+        // When `%LOCALAPPDATA%\JiangChe VI\logs` has the newest `game-*.log`, prefer it.
         let jc_logs = local.join("JiangChe VI").join("logs");
         std::fs::create_dir_all(&jc_logs).unwrap();
         std::fs::write(jc_logs.join("game-200.log"), "ok").unwrap();
@@ -339,7 +339,7 @@ mod tests {
             Some(std::ffi::OsString::from("game-200.log"))
         );
 
-        // 启动器日志目录与游戏日志目录严格分离，固定定位到 `%LOCALAPPDATA%\JiangChe VI\launcher\logs`。
+        // Launcher logs are strictly separated under `%LOCALAPPDATA%\JiangChe VI\launcher\logs`.
         let found_launcher =
             find_launcher_log_dir(Some(&launcher), Some(local.as_os_str())).expect("launcher dir");
         assert_eq!(

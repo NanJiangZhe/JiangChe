@@ -135,9 +135,9 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     None
 }
 
-/// 引擎报账时带的那台设备：
-/// - 旧版：`60671 pipelines known, 1 made before (de4269fa4677eda8, on NVIDIA GeForce RTX 3070)`
-/// - Darner：`83556 pipelines known, ..., 0 made before by what is in them (de4269fa4677eda8, on AMD Radeon RX 9070 XT)`
+/// Device string reported by the engine:
+/// - Legacy: `60671 pipelines known, 1 made before (de4269fa4677eda8, on NVIDIA GeForce RTX 3070)`
+/// - Darner: `83556 pipelines known, ..., 0 made before by what is in them (de4269fa4677eda8, on AMD Radeon RX 9070 XT)`
 pub fn parse_device(line: &str) -> Option<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -154,7 +154,7 @@ pub struct LineSplitter {
     pending: Vec<u8>,
 }
 
-/// 剥离终端 ANSI 颜色/控制转义序列（如 `\x1b[32m`），避免启动器控制台显示乱码方框并确保进度正则准确命中。
+/// Strips terminal ANSI color/control escape sequences (e.g. `\x1b[32m`) to avoid garbled boxes in the console and keep progress regexes accurate.
 pub fn strip_ansi(s: &str) -> String {
     if !s.as_bytes().contains(&0x1B) {
         return s.to_owned();
@@ -217,7 +217,7 @@ pub struct Summary {
     pub last_progress: Option<Progress>,
     pub last_line: Option<String>,
     pub lines: u64,
-    /// 引擎自报的设备号（管线账本按它分组）。
+    /// Device ID self-reported by the engine (used to group the pipeline ledger).
     pub device: Option<String>,
 }
 
@@ -265,7 +265,7 @@ mod tests {
         let darner_line = "83556 pipelines known, 2152 to warm, named in 3.1 s (0 have no host pipeline here); 500 made before by what is in them (a1b2c3d4e5f60789, on AMD Radeon RX 9070 XT), 12 the same as another, 0 bad; 1640 to make, 8 processes";
         assert_eq!(parse_device(darner_line).as_deref(), Some("a1b2c3d4e5f60789"));
         assert!(parse_device("no device here").is_none());
-        // 长度不对的十六进制不算。
+        // Wrong-length hex string is ignored.
         assert!(parse_device("made before (abc, on X)").is_none());
     }
 

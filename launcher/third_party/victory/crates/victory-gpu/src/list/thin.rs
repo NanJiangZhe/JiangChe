@@ -391,7 +391,7 @@ fn front<'a>(this: This) -> &'a mut Front {
     unsafe { &mut (*this.cast_mut().cast::<List>()).thin }
 }
 
-/// 这个列表是否在用 thin 录制（而不是把调用直接做成宿主列表）。
+/// Whether this list is recording in thin mode (rather than emitting directly into a host list).
 pub(crate) fn is_thin(this: This) -> bool {
     if this.is_null() {
         return false;
@@ -400,8 +400,9 @@ pub(crate) fn is_thin(this: This) -> bool {
     unsafe { (*this.cast::<List>()).thin.recording.is_some() }
 }
 
-/// 把 `work` 排进这条录制流的当前位置，由翻译该列表的线程在那里执行。
-/// 返回是否排进去了（录制已经结束时返回 false，`work` 当场丢弃）。
+/// Queue `work` at the current position of this recording stream, to be run there by the thread
+/// translating the list. Returns whether it was queued (`false` if recording has already ended,
+/// in which case `work` is dropped immediately).
 pub(crate) fn external(this: This, work: ExternalWork) -> bool {
     let index = {
         let mut slots = held(&EXTERNAL_WORK);

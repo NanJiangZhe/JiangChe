@@ -28,7 +28,7 @@ pub fn cache_dir(
 }
 
 /// The cache of the current environment.
-// 给测试和未来「这次会用哪个缓存目录」的提示用；界面走 `cache_dir` 的其它入口。
+// Used by tests and future UI hints; the main UI goes through other `cache_dir` helpers.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn current_cache_dir() -> Option<PathBuf> {
     cache_dir(
@@ -48,9 +48,9 @@ pub enum CleanOutcome {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CleanError {
-    #[error("无法删除“{0}”。为防误删，仅允许删除名为“{CACHE_NAME}”或包含 shaders/pipelines 的缓存目录。")]
+    #[error("Cannot delete \"{0}\". For safety, only directories named \"{CACHE_NAME}\" or containing shaders/pipelines may be deleted.")]
     NotACache(String),
-    #[error("无法删除“{0}”：{1}")]
+    #[error("Cannot delete \"{0}\": {1}")]
     Io(String, io::Error),
 }
 
@@ -142,13 +142,13 @@ pub fn describe(dir: &Path) -> CacheInfo {
     info
 }
 
-/// 一处被全盘扫描发现的着色器缓存目录。
+/// A shader cache directory discovered during a drive scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundCache {
     pub dir: PathBuf,
     pub bytes: u64,
     pub files: u64,
-    /// 是否与当前启动器生效的缓存目录相同。
+    /// Whether this matches the launcher's currently active cache directory.
     pub is_current: bool,
 }
 
@@ -162,7 +162,7 @@ const CACHE_MARKER_FILES: &[&str] = &[
     "pipelines.txt",
 ];
 
-/// 严格判定一个目录是否为 larp/darner/victory 着色器缓存目录（避免误报用户其他目录）。
+/// Strictly checks whether a directory is a larp/darner/victory shader cache (avoids false positives).
 pub fn is_shader_cache_dir(dir: &Path) -> bool {
     if !dir.is_dir() {
         return false;
@@ -176,7 +176,7 @@ pub fn is_shader_cache_dir(dir: &Path) -> bool {
         || (has_shaders && (has_dstorage || has_images || has_known))
 }
 
-/// 仅统计目录内已知着色器缓存子目录与账本文件的体积和数量。
+/// Measures only known shader cache subdirectories and ledger files inside `dir`.
 fn measure_cache_only(dir: &Path) -> (u64, u64) {
     let mut bytes = 0u64;
     let mut files = 0u64;
@@ -213,9 +213,9 @@ fn measure_cache_only(dir: &Path) -> (u64, u64) {
     (bytes, files)
 }
 
-/// 安全清理指定目录中的着色器缓存：
-/// 仅删除已知缓存子目录（`pipelines`/`shaders`/`dstorage`/`images`）与缓存账本文件，
-/// 绝不误删目录里可能混放的游戏本体、存档或启动器；若目录名为 `cache` 且清理后为空，则一并移除空目录。
+/// Safely cleans shader cache data inside `dir`:
+/// Deletes only known cache subdirectories (`pipelines`/`shaders`/`dstorage`/`images`) and ledger files,
+/// never touching game files, saves, or the launcher. Removes the directory itself only if named `cache` and empty afterward.
 pub fn clean_cache_safe(dir: &Path) -> Result<CleanOutcome, CleanError> {
     let named_cache = dir
         .file_name()
@@ -292,8 +292,8 @@ fn skip_scan_dir(name: &str) -> bool {
     SKIP.iter().any(|s| s.eq_ignore_ascii_case(name))
 }
 
-/// 扫描本机各盘符（C:–Z:）与常见 AppData / 用户目录，找出全部残留着色器缓存目录。
-/// 每盘最多向下扫描 3 层并跳过系统目录，通常 1–3 秒内完成。
+/// Scans drives (C:-Z:) and common AppData/user directories for leftover shader cache folders.
+/// Walks at most 3 levels deep per drive, skipping system folders (typically completes in 1-3 seconds).
 pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> Vec<FoundCache> {
     let cur_key = current.map(norm_key);
     let mut seen = std::collections::HashSet::<String>::new();
@@ -320,7 +320,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
         });
     };
 
-    // 1. 当前缓存目录 & 启动器目录附近
+    // 1. Current cache directory and launcher directory neighbors
     if let Some(c) = current {
         record(c);
     }
@@ -329,7 +329,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
         record(&root.join("engine-home").join("cache"));
     }
 
-    // 2. 常见 %LOCALAPPDATA% 位置
+    // 2. Common %LOCALAPPDATA% locations
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         for sub in [
             "larp\\cache",
@@ -344,7 +344,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
         }
     }
 
-    // 3. 浅层遍历函数（最多向下 max_depth 层，命中缓存后不再深入）
+    // 3. Shallow directory walker (max_depth levels; stops descending once a cache is found)
     let mut walk = |start: PathBuf, max_depth: usize| {
         let mut stack = vec![(start, 0usize)];
         while let Some((dir, depth)) = stack.pop() {
@@ -373,7 +373,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
         }
     };
 
-    // 4. 用户桌面 / 下载 / 文档目录（深度 3）
+    // 4. User Desktop / Downloads / Documents (depth 3)
     if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
         for sub in ["Desktop", "Downloads", "Documents"] {
             let p = profile.join(sub);
@@ -383,7 +383,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
         }
     }
 
-    // 5. 全盘 C:..Z: 浅层扫描（深度 3，覆盖 E:\LaRp、D:\Games\GTA6\cache 等常见位置）
+    // 5. Shallow scan across C:..Z: (depth 3, covers E:\LaRp, D:\Games\GTA6\cache, etc.)
     for letter in b'C'..=b'Z' {
         let drive = PathBuf::from(format!("{}:\\", letter as char));
         if drive.is_dir() {
@@ -399,7 +399,7 @@ pub fn scan_all_caches(current: Option<&Path>, launcher_root: Option<&Path>) -> 
 mod tests {
     use super::*;
 
-    /// 目录不存在时不该报错，只回答「还没有」。
+    /// A missing directory should not error; just report `exists = false`.
     #[test]
     fn describing_a_missing_cache_says_so() {
         let root = tempfile::tempdir().expect("tempdir");
@@ -409,27 +409,27 @@ mod tests {
         assert!(info.parts.is_empty());
     }
 
-    /// 大小和文件数要算全，子目录按体积从大到小排。
+    /// Total size and file count must match, and subdirectories are sorted largest first.
     #[test]
     fn describing_a_cache_counts_bytes_and_parts() {
         let root = tempfile::tempdir().expect("tempdir");
         let cache = root.path().join("cache");
         std::fs::create_dir_all(cache.join("shaders")).expect("mkdir");
         std::fs::create_dir_all(cache.join("pipelines")).expect("mkdir");
-        // shaders：2 MB
+        // shaders: 2 MB
         std::fs::write(cache.join("shaders").join("a.bin"), vec![0u8; 1024 * 1024]).expect("w");
         std::fs::write(cache.join("shaders").join("b.bin"), vec![0u8; 1024 * 1024]).expect("w");
-        // pipelines：3 MB
+        // pipelines: 3 MB
         std::fs::write(cache.join("pipelines").join("c.bin"), vec![0u8; 3 * 1024 * 1024]).expect("w");
-        // 根下的小文件：400 字节，不进 parts
+        // Small file at root: 400 bytes, excluded from parts
         std::fs::write(cache.join("note.txt"), vec![0u8; 400]).expect("w");
 
         let info = describe(&cache);
         assert!(info.exists);
         assert_eq!(info.files, 4);
         assert_eq!(info.bytes, 2 * 1024 * 1024 + 3 * 1024 * 1024 + 400);
-        assert_eq!(info.parts.len(), 2, "只有过 1 MB 的子目录列出来");
-        assert_eq!(info.parts[0].0, "pipelines", "大的排前面");
+        assert_eq!(info.parts.len(), 2, "only subdirectories >= 1 MB are listed");
+        assert_eq!(info.parts[0].0, "pipelines", "largest first");
         assert_eq!(info.parts[0].1, 3 * 1024 * 1024);
         assert_eq!(info.parts[1].0, "shaders");
         assert_eq!(info.parts[1].1, 2 * 1024 * 1024);

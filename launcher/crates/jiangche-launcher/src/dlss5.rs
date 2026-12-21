@@ -1,12 +1,13 @@
-//! 实验性 DLSS 5 神经渲染（外置 ReShade64 + RenoDX / AMD Addon 方案）。
+//! Experimental DLSS 5 neural rendering (external ReShade64 + RenoDX / AMD Addon).
 //!
-//! - 开源依赖（`ReShade64.dll`、`renodx-dlss5-Chs.addon64`、`dlssnr_amd.addon64`、`reshade-shaders\`）
-//!   位于 `<启动器目录>\bin\dlss5\`。
-//! - 闭源模型 `nvngx_dlssnr.dll` 不随主包分发，由用户按需在线下载或本地导入至
-//!   `<启动器目录>\data\dlss5\nvngx_dlssnr.dll`（永久保留，退出游戏绝不删除）。
-//! - 启动游戏前按本机真实绝对路径动态生成 `bin\ReShade.ini`，并临时硬链接 `nvngx_dlssnr.dll`
-//!   到 `bin\`、`bin\dlss5\` 与对应显卡插件目录，通过 `LARP_RESHADE_DLL` 在引擎 D3D12 设备创建前
-//!   直接内载 `ReShade64.dll`（无需覆盖 `bin\dxgi.dll`，不与 Menyoo 冲突）；退出游戏时仅清理临时硬链接与 `ReShade.ini`。
+//! - Open-source runtime (`ReShade64.dll`, `renodx-dlss5-Chs.addon64`, `dlssnr_amd.addon64`,
+//!   `reshade-shaders\`) lives in `<launcher dir>\bin\dlss5\`.
+//! - The proprietary model `nvngx_dlssnr.dll` is not bundled; users download or import it to
+//!   `<launcher dir>\data\dlss5\nvngx_dlssnr.dll` (kept permanently, never removed on exit).
+//! - Before launch, generates `bin\ReShade.ini` with local absolute paths and temporarily hard-links
+//!   `nvngx_dlssnr.dll` into `bin\`, `bin\dlss5\`, and the matching GPU addon directory, loading
+//!   `ReShade64.dll` via `LARP_RESHADE_DLL` before engine D3D12 device creation (no `dxgi.dll`
+//!   replacement, no Menyoo conflict). Only temporary links and `ReShade.ini` are cleaned on exit.
 
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -79,7 +80,7 @@ impl State {
         self.rx = Some(rx);
         self.cancel = Some(Arc::clone(&cancel));
         self.notice = None;
-        self.progress = Some("正在连接国内镜像（hf-mirror）下载 nvngx_dlssnr.dll...".into());
+        self.progress = Some("Connecting to mirror (hf-mirror) to download nvngx_dlssnr.dll...".into());
         std::thread::spawn(move || {
             let res = download_model(&root, &tx, &cancel);
             let _ = tx.send(Event::Done(res));
@@ -92,7 +93,7 @@ impl State {
         }
     }
 
-    /// 后台线程打开文件选择框导入本地 `nvngx_dlssnr.dll`，不阻塞 egui 主线程，且受 `self.busy()` 防重保护。
+    /// Opens a file picker on a background thread to import a local `nvngx_dlssnr.dll` without blocking egui.
     pub fn start_import(&mut self, root: PathBuf) {
         if self.busy() {
             return;
@@ -101,15 +102,15 @@ impl State {
         self.rx = Some(rx);
         self.cancel = None;
         self.notice = None;
-        self.progress = Some("正在等待选择本地 nvngx_dlssnr.dll…".into());
+        self.progress = Some("Waiting for local nvngx_dlssnr.dll selection...".into());
         std::thread::spawn(move || {
             let res = match rfd::FileDialog::new()
-                .set_title("选择 nvngx_dlssnr.dll")
-                .add_filter("DLSS 5 模型 DLL", &["dll"])
+                .set_title("Select nvngx_dlssnr.dll")
+                .add_filter("DLSS 5 model DLL", &["dll"])
                 .pick_file()
             {
                 Some(file) => import_local_model(&root, &file),
-                None => Ok("已取消本地导入。".into()),
+                None => Ok("Local import cancelled.".into()),
             };
             let _ = tx.send(Event::Done(res));
         });
@@ -149,16 +150,16 @@ pub fn model_installed(root: &Path) -> bool {
 }
 
 pub fn import_local_model(root: &Path, src: &Path) -> Result<String, String> {
-    let meta = fs::metadata(src).map_err(|e| format!("无法读取所选文件：{e}"))?;
+    let meta = fs::metadata(src).map_err(|e| format!("Failed to read selected file: {e}"))?;
     if !meta.is_file() || meta.len() < MIN_MODEL_BYTES {
-        return Err("所选文件体积过小（正常 nvngx_dlssnr.dll 应大于 10 MB），请确认未选错文件。".into());
+        return Err("Selected file is too small (a valid nvngx_dlssnr.dll should be > 10 MB).".into());
     }
     let dir = model_dir(root);
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 data\\dlss5 失败：{e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create data\\dlss5: {e}"))?;
     let dst = model_path(root);
-    fs::copy(src, &dst).map_err(|e| format!("复制模型 DLL 失败：{e}"))?;
+    fs::copy(src, &dst).map_err(|e| format!("Failed to copy model DLL: {e}"))?;
     Ok(format!(
-        "已导入 nvngx_dlssnr.dll（{:.1} MB）至 data\\dlss5\\",
+        "Imported nvngx_dlssnr.dll ({:.1} MB) to data\\dlss5\\",
         meta.len() as f64 / (1024.0 * 1024.0)
     ))
 }
@@ -167,9 +168,9 @@ pub fn remove_model(root: &Path) -> Result<String, String> {
     cleanup_staged(root);
     let dst = model_path(root);
     if dst.is_file() {
-        fs::remove_file(&dst).map_err(|e| format!("删除模型 DLL 失败：{e}"))?;
+        fs::remove_file(&dst).map_err(|e| format!("Failed to remove model DLL: {e}"))?;
     }
-    Ok("已删除本地 nvngx_dlssnr.dll 并清理临时文件。".into())
+    Ok("Removed local nvngx_dlssnr.dll and cleaned temporary files.".into())
 }
 
 fn download_model(
@@ -178,7 +179,7 @@ fn download_model(
     cancel: &AtomicBool,
 ) -> Result<String, String> {
     let dir = model_dir(root);
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 data\\dlss5 失败：{e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create data\\dlss5: {e}"))?;
     let tmp = dir.join("nvngx_dlssnr.dll.part");
     let dst = model_path(root);
     let mut last_err = String::new();
@@ -186,12 +187,12 @@ fn download_model(
     for (idx, url) in MODEL_URLS.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             let _ = fs::remove_file(&tmp);
-            return Err("已取消下载。".into());
+            return Err("Download cancelled.".into());
         }
         let label = if idx == 0 {
-            "正在从国内镜像（hf-mirror）下载 nvngx_dlssnr.dll..."
+            "Downloading nvngx_dlssnr.dll from mirror (hf-mirror)..."
         } else {
-            "国内镜像失败，正在回退 HuggingFace 官方源下载 nvngx_dlssnr.dll..."
+            "Mirror failed, falling back to HuggingFace for nvngx_dlssnr.dll..."
         };
         let _ = tx.send(Event::Progress(label.into()));
         let _ = fs::remove_file(&tmp);
@@ -215,14 +216,14 @@ fn download_model(
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("无法调用 curl.exe：{e}"))?;
+            .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
 
         loop {
             if cancel.load(Ordering::Relaxed) {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = fs::remove_file(&tmp);
-                return Err("已取消下载。".into());
+                return Err("Download cancelled.".into());
             }
             if let Ok(Some(status)) = child.try_wait() {
                 if status.success()
@@ -230,9 +231,9 @@ fn download_model(
                     && meta.len() >= MIN_MODEL_BYTES
                 {
                     let _ = fs::remove_file(&dst);
-                    fs::rename(&tmp, &dst).map_err(|e| format!("保存模型 DLL 失败：{e}"))?;
+                    fs::rename(&tmp, &dst).map_err(|e| format!("Failed to save model DLL: {e}"))?;
                     return Ok(format!(
-                        "下载完成！nvngx_dlssnr.dll（{:.1} MB）已保存至 data\\dlss5\\",
+                        "Download complete! nvngx_dlssnr.dll ({:.1} MB) saved to data\\dlss5\\",
                         meta.len() as f64 / (1024.0 * 1024.0)
                     ));
                 }
@@ -242,7 +243,7 @@ fn download_model(
                     .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
                     .unwrap_or_default();
                 last_err = if stderr.is_empty() {
-                    format!("下载未完成（退出码 {:?}）", status.code())
+                    format!("Download incomplete (exit code {:?})", status.code())
                 } else {
                     stderr
                 };
@@ -252,13 +253,13 @@ fn download_model(
             if let Ok(meta) = fs::metadata(&tmp) {
                 let mb = meta.len() as f64 / (1024.0 * 1024.0);
                 let _ = tx.send(Event::Progress(format!(
-                    "正在下载 nvngx_dlssnr.dll（已下载 {mb:.1} MB）..."
+                    "Downloading nvngx_dlssnr.dll ({mb:.1} MB)..."
                 )));
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
     }
-    Err(format!("下载失败：{last_err}（也可手动下载后点「本地导入…」）"))
+    Err(format!("Download failed: {last_err} (you can also download manually and click \"Import local...\")"))
 }
 
 fn link_or_copy(src: &Path, dst: &Path) -> Result<(), String> {
@@ -270,10 +271,10 @@ fn link_or_copy(src: &Path, dst: &Path) -> Result<(), String> {
     }
     fs::copy(src, dst)
         .map(drop)
-        .map_err(|e| format!("放置 {} 失败：{e}", dst.display()))
+        .map_err(|e| format!("Failed to place {}: {e}", dst.display()))
 }
 
-/// 清理临时硬链接/复制的模型与 `bin\ReShade.ini`，保持 `bin\` 洁净；绝不删除 `data\dlss5\nvngx_dlssnr.dll`。
+/// Removes temporary hard-linked/copied model files and `bin\ReShade.ini` while keeping `data\dlss5\nvngx_dlssnr.dll`.
 pub fn cleanup_staged(root: &Path) {
     let bin = root.join("bin");
     let rt = runtime_dir(root);
@@ -288,7 +289,7 @@ pub fn cleanup_staged(root: &Path) {
     }
 }
 
-/// 启动游戏前准备好动态绝对路径的 `bin\ReShade.ini` 与临时模型硬链接；退出时自动清理。
+/// Stages `bin\ReShade.ini` with absolute paths and temporary model hard links before launch; cleans up on drop.
 pub struct Running {
     root: Option<PathBuf>,
 }
@@ -298,15 +299,15 @@ impl Running {
         Self { root: None }
     }
 
-    /// `is_nvidia = true` 加载 `bin\dlss5\nvidia\renodx-dlss5-Chs.addon64`；
-    /// AMD 与 Intel Arc 均加载 `bin\dlss5\amd\dlssnr_amd.addon64` 实现全系显卡兼容。
+    /// When `is_nvidia` is true, loads `bin\dlss5\nvidia\renodx-dlss5-Chs.addon64`;
+    /// AMD and Intel Arc both load `bin\dlss5\amd\dlssnr_amd.addon64`.
     pub fn prepare(root: &Path, is_nvidia: bool) -> Result<Self, String> {
         if !runtime_ready(root) {
-            return Err("缺少 bin\\dlss5\\ 开源运行库。".into());
+            return Err("Missing open-source runtime under bin\\dlss5\\.".into());
         }
         let model = model_path(root);
         if !model_installed(root) {
-            return Err("尚未下载或导入 nvngx_dlssnr.dll。".into());
+            return Err("nvngx_dlssnr.dll has not been downloaded or imported yet.".into());
         }
 
         let bin = root.join("bin");
@@ -316,7 +317,7 @@ impl Running {
         let textures_dir = rt.join("reshade-shaders").join("Textures");
         let preset_path = rt.join("ReShadePreset.ini");
 
-        // 全部写入当前用户本机的真实绝对路径，避免 JiangCheVI.exe 切换工作目录后找不到 addon/shader。
+        // Write absolute paths so JiangCheVI.exe finds addons and shaders regardless of working directory.
         let ini_text = format!(
             "[ADDON]\r\n\
              AddonPath={}\r\n\
@@ -336,7 +337,7 @@ impl Running {
             preset_path.display(),
         );
         fs::write(bin.join("ReShade.ini"), ini_text)
-            .map_err(|e| format!("写入 bin\\ReShade.ini 失败：{e}"))?;
+            .map_err(|e| format!("Failed to write bin\\ReShade.ini: {e}"))?;
 
         link_or_copy(&model, &bin.join("nvngx_dlssnr.dll"))?;
         link_or_copy(&model, &rt.join("nvngx_dlssnr.dll"))?;
@@ -347,7 +348,7 @@ impl Running {
         })
     }
 
-    /// 放手临时文件清理（用户选择「启动后关闭启动器」时，避免把游戏正在用的 ReShade.ini 提前删掉）。
+    /// Disables cleanup on drop (used when closing the launcher after starting the game so ReShade.ini stays in place).
     pub fn detach(&mut self) {
         let _ = self.root.take();
     }

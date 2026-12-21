@@ -124,20 +124,20 @@ impl Pool {
     /// Its name in the log line and on the panel (20 characters at most).
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Pool::Streamed => "流式纹理",
-            Pool::Textures => "纹理对象",
-            Pool::Copies => "主机内存副本",
-            Pool::FedHeap => "显卡图形堆",
-            Pool::Geometry => "几何顶点池",
-            Pool::RayTracing => "光线追踪",
-            Pool::Bind => "绑定与描述符表",
-            Pool::FrameGen => "插帧缓冲",
-            Pool::Sharpen => "锐化缓冲",
-            Pool::RayReconstruction => "光线重建",
-            Pool::Upload => "上传暂存",
-            Pool::ReadBack => "回读缓冲",
-            Pool::Diagnostics => "诊断缓冲",
-            Pool::AliasPool => "别名共享池",
+            Pool::Streamed => "Streamed textures",
+            Pool::Textures => "Textures",
+            Pool::Copies => "Host copies",
+            Pool::FedHeap => "GPU graphics heap",
+            Pool::Geometry => "Geometry buffers",
+            Pool::RayTracing => "Ray tracing",
+            Pool::Bind => "Binding tables",
+            Pool::FrameGen => "Frame gen buffers",
+            Pool::Sharpen => "Sharpen buffers",
+            Pool::RayReconstruction => "Ray reconstruction",
+            Pool::Upload => "Upload staging",
+            Pool::ReadBack => "Readback buffers",
+            Pool::Diagnostics => "Diagnostics",
+            Pool::AliasPool => "Alias pool",
         }
     }
 }

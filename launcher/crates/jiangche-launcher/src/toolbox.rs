@@ -1,8 +1,8 @@
-//! 系统自检：运行库、锁帧工具、电源计划与游戏进程。
+//! System checks: runtimes, frame limiter, power plans, and game process.
 //!
-//! 这一页只做两件事：把玩家机器上真正影响帧时间的东西**读出来**，以及做几条
-//! **可逆**的改动（切电源计划、拉起 RTSS、打开安装页）。不写注册表、不改 BIOS、
-//! 不装驱动——那些要么不可逆，要么必须玩家自己在固件里点。
+//! This page only does two things: **reads** the settings on the user's machine that actually
+//! affect frame times, and performs a few **reversible** actions (switching power plan, launching
+//! RTSS, opening official download pages). It does not modify BIOS or install drivers.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -10,43 +10,43 @@ use std::process::Command;
 #[cfg(windows)]
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
-/// 一次读到的系统状态。字段都按「玩家看得懂」的名字组织。
+/// Snapshot of system state organized into user-friendly fields.
 #[derive(Debug, Clone, Default)]
 pub struct Checks {
-    /// `Windows 11 26100` 这样的短版本；读不到时是 `未知`。
+    /// Short OS version like `Windows 11 (Build 26100)`; `Unknown` if unreadable.
     pub os: String,
-    /// VC++ 2015–2022 运行库（x64 / x86）：`vcruntime140.dll` 与 `msvcp140.dll` 都在。
+    /// VC++ 2015-2022 runtime (x64 / x86): both `vcruntime140.dll` and `msvcp140.dll` exist.
     pub vc_x64: bool,
     pub vc_x86: bool,
-    /// .NET 8 桌面运行时（`Microsoft.WindowsDesktop.App\8.x`）。
+    /// .NET 8 Desktop Runtime (`Microsoft.WindowsDesktop.App\8.x`).
     pub dotnet8: bool,
-    /// Microsoft Edge WebView2 运行时（XMenu VI 修改器菜单 UI 渲染必需）。
+    /// Microsoft Edge WebView2 Runtime (required for XMenu VI trainer UI rendering).
     pub webview2: bool,
-    /// RTSS 的 exe，装了才有。
+    /// Path to RTSS executable, if installed.
     pub rtss: Option<PathBuf>,
-    /// RTSS 正在跑（托盘里那个）。
+    /// Whether RTSS is currently running (in the system tray).
     pub rtss_running: bool,
-    /// 当前电源计划的 GUID 与名字。
+    /// Active power plan GUID and display label.
     pub plan_guid: String,
     pub plan: String,
-    /// 「高性能」「卓越性能」的 GUID，系统里存在才有。
+    /// GUID and label for High Performance / Ultimate Performance, if present on the system.
     pub high: Option<(String, String)>,
     pub ultimate: Option<(String, String)>,
-    /// 硬件加速 GPU 计划（`HwSchMode`）：2 开、1 关；读不到是 None。
+    /// Hardware-Accelerated GPU Scheduling (`HwSchMode`): 2 = on, 1 = off; None if unreadable.
     pub hw_sched: Option<u32>,
-    /// Windows 游戏模式。
+    /// Windows Game Mode.
     pub game_mode: Option<u32>,
-    /// 游戏 DVR（后台录制）：开着会持续占用编码器。
+    /// Game DVR (background capture): occupies the video encoder when enabled.
     pub game_dvr: Option<u32>,
-    /// 装好的 DeltaNFD。
+    /// Installed DeltaNFD executable path.
     pub delta: Option<PathBuf>,
-    /// 当前正在运行的冲突内核级反作弊（腾讯 ACE / Riot Vanguard）。
+    /// Running conflicting kernel-level anti-cheat processes (Tencent ACE / Riot Vanguard).
     pub anticheat: Vec<String>,
-    /// 当前 NVIDIA 驱动配置中的着色器堆大小（MiB）；`None` 表示未设（驱动默认 512 MiB）或非 N 卡。
+    /// Configured NVIDIA driver shader heap size (MiB); `None` means unset (512 MiB default) or non-NVIDIA GPU.
     pub nv_shader_heap_mb: Option<u32>,
 }
 
-/// 隐藏控制台地跑一条命令，拿 stdout。
+/// Run a command with no visible console window and return stdout.
 fn hidden(exe: &str, args: &[&str]) -> Option<String> {
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
@@ -62,7 +62,7 @@ fn system_root() -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
 }
 
-/// `C:\Windows\System32\vcruntime140.dll` 与 `msvcp140.dll` 都在，才算这一版运行库装了。
+/// Both `vcruntime140.dll` and `msvcp140.dll` must exist in the target directory.
 fn vc_runtime(dir: &std::path::Path) -> bool {
     ["vcruntime140.dll", "msvcp140.dll"]
         .iter()
@@ -91,26 +91,25 @@ fn rtss_path() -> Option<PathBuf> {
     exe.is_file().then_some(exe)
 }
 
-/// `powercfg /list` 里的每一项：(GUID, 名字)。中文与英文的写法都按 `GUID:` 切。
-/// 三个常见计划的 GUID。名字不读 `powercfg` 的文本——那是本地化的 GBK，
-/// 按 UTF-8 解会变成方块；GUID 是语言无关的。
+/// GUIDs for the four standard power plans. We do not rely on localized `powercfg` text
+/// because it is locale-encoded; GUIDs are language-independent.
 pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 pub const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 pub const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 pub const SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 
-/// 认得的计划给中文名，别的一律叫「自定义计划」。
+/// Map known power plan GUIDs to English labels; everything else becomes "Custom Plan".
 pub fn plan_label(guid: &str) -> &'static str {
     match guid.to_lowercase().as_str() {
-        BALANCED => "平衡",
-        HIGH => "高性能",
-        ULTIMATE => "卓越性能",
-        SAVER => "节能",
-        _ => "自定义计划",
+        BALANCED => "Balanced",
+        HIGH => "High Performance",
+        ULTIMATE => "Ultimate Performance",
+        SAVER => "Power Saver",
+        _ => "Custom Plan",
     }
 }
 
-/// `powercfg /list` 的每一项。
+/// List all power plans reported by `powercfg /list`.
 fn plans() -> Vec<(String, String)> {
     let Some(text) = hidden("powercfg", &["/list"]) else {
         return Vec::new();
@@ -118,7 +117,7 @@ fn plans() -> Vec<(String, String)> {
     parse_plans(&text)
 }
 
-/// 把 `powercfg` 的文本拆成 (GUID, 名字)：中文与英文都按 `GUID:` 切。
+/// Parse `powercfg` output into `(GUID, name)` pairs by splitting on `GUID:` (works across locales).
 fn parse_plans(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
@@ -128,14 +127,14 @@ fn parse_plans(text: &str) -> Vec<(String, String)> {
                 None => (rest, ""),
             };
             let guid = left.split_whitespace().next()?.to_string();
-            // 名字后面可能还有 “ *”（当前计划）或别的标记。
+            // Name may be followed by " *" (active scheme) or other markers.
             let name = right.split(')').next().unwrap_or("").trim().to_string();
             (!guid.is_empty()).then_some((guid, name))
         })
         .collect()
 }
 
-/// 当前电源计划：(GUID, 名字)。
+/// Active power plan: `(GUID, name)`.
 fn active_plan() -> Option<(String, String)> {
     let text = hidden("powercfg", &["/getactivescheme"])?;
     parse_plans(&text).into_iter().next()
@@ -166,7 +165,7 @@ pub fn read() -> Checks {
         checks.plan_guid = guid;
     }
     checks.hw_sched = reg_dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode");
-    // Windows 10/11 默认开启游戏模式：注册表键不存在时实际状态就是开启（1）。
+    // Windows 10/11 enables Game Mode by default; an absent registry key means enabled (1).
     checks.game_mode = Some(
         reg_dword(HKEY_CURRENT_USER, r"Software\Microsoft\GameBar", "AutoGameModeEnabled").unwrap_or(1),
     );
@@ -183,10 +182,9 @@ pub fn read() -> Checks {
 }
 
 fn os_name() -> String {
-    // `ver` 给的是 “Microsoft Windows [版本 10.0.26200.8655]”（英文系统写 Version）。
-    // 两边的版本号一样，所以只认方括号里的数字，不认前面的字。
+    // `ver` prints localized text before the bracketed version number; parse only the numbers inside `[...]`.
     let Some(text) = hidden("cmd", &["/c", "ver"]) else {
-        return "未知".to_string();
+        return "Unknown".to_string();
     };
     let inside = match (text.find('['), text.find(']')) {
         (Some(from), Some(to)) if to > from => &text[from + 1..to],
@@ -204,7 +202,7 @@ fn os_name() -> String {
         } else {
             "Windows 10"
         };
-        format!("{name}（内部版本 {build}）")
+        format!("{name} (Build {build})")
     } else {
         text.trim().to_string()
     }
@@ -214,13 +212,13 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// 读一个 DWORD；没有这个键就是 `None`（和「读失败」一样处理，界面上都不显示）。
+/// Read a DWORD value; returns `None` when the key is missing or unreadable.
 pub fn reg_dword(root: windows::Win32::System::Registry::HKEY, path: &str, name: &str) -> Option<u32> {
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
     let (path, name) = (wide(path), wide(name));
     let mut value = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;
-    // SAFETY: 两个宽字符串都带结尾 0，缓冲区大小按 u32 给。
+    // SAFETY: Both wide strings are NUL-terminated and `size` matches `u32`.
     let status = unsafe {
         RegGetValueW(
             root,
@@ -235,7 +233,7 @@ pub fn reg_dword(root: windows::Win32::System::Registry::HKEY, path: &str, name:
     status.is_ok().then_some(value)
 }
 
-/// 读一个字符串值（REG_SZ / REG_EXPAND_SZ）；没有这个键就是 `None`。
+/// Read a string value (`REG_SZ` / `REG_EXPAND_SZ`); returns `None` when missing.
 pub fn reg_string(
     root: windows::Win32::System::Registry::HKEY,
     path: &str,
@@ -245,7 +243,7 @@ pub fn reg_string(
     let (path, name) = (wide(path), wide(name));
     let mut buf = [0u16; 256];
     let mut size = (buf.len() * std::mem::size_of::<u16>()) as u32;
-    // SAFETY: the两个宽字符串都带结尾 0；`size` 与 `buf` 的字节长度一致。
+    // SAFETY: Both wide strings are NUL-terminated; `size` matches `buf` byte length.
     let status = unsafe {
         RegGetValueW(
             root,
@@ -264,18 +262,17 @@ pub fn reg_string(
     Some(String::from_utf16_lossy(&buf[..len]))
 }
 
-/// 系统页面文件（虚拟内存）的设置，从注册表 `PagingFiles` 多字符串读。
+/// System pagefile (virtual memory) settings read from the `PagingFiles` multi-string registry value.
 ///
-/// 格式是一行一个盘：`C:\pagefile.sys 0 0`、`D:\pagefile.sys 4096 40960`，最后两个数是最小/最大 MB。
-/// `0 0` 表示「系统托管」——Windows 按内存自动伸缩，这时**没法从注册表知道实际大小**，
-/// 只能给出一个「至少留多少」的建议。
+/// Each line represents a drive: `C:\pagefile.sys 0 0`, `D:\pagefile.sys 4096 40960`, where the last
+/// two numbers are min/max MB. `0 0` means system-managed (actual size cannot be read from the registry).
 pub fn pagefile_lines() -> Vec<String> {
     use windows::Win32::System::Registry::{RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegGetValueW};
     let key = wide(r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management");
     let name = wide("PagingFiles");
-    // 先把大小问出来：`PagingFiles` 可能有好几行，固定缓冲会截断。
+    // Query required size first so multiple entries are never truncated.
     let mut size = 0u32;
-    // SAFETY: 空缓冲的大小查询。
+    // SAFETY: Size query with a null buffer.
     let sized = unsafe {
         RegGetValueW(
             windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
@@ -291,7 +288,7 @@ pub fn pagefile_lines() -> Vec<String> {
         return Vec::new();
     }
     let mut buf = vec![0u16; (size as usize).div_ceil(2)];
-    // SAFETY: `buf` 有 `size` 字节；成功时里面是若干个以 0 结尾的串，再来一个 0 收尾。
+    // SAFETY: `buf` holds `size` bytes; on success it contains NUL-separated strings ending with an extra NUL.
     let read = unsafe {
         RegGetValueW(
             windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
@@ -319,21 +316,21 @@ pub fn pagefile_lines() -> Vec<String> {
     lines
 }
 
-/// 一行 `PagingFiles` 里能解析出来的东西。
+/// Parsed entry from one `PagingFiles` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PagefileEntry {
-    /// 盘符根，如 `C:\`。
+    /// Drive root, e.g. `C:\`.
     pub root: String,
-    /// 最大 MB；`None` 表示系统托管（注册表里写的是 `0 0`）。
+    /// Maximum MB; `None` means system-managed (`0 0` in the registry).
     pub max_mb: Option<u64>,
 }
 
-/// 解析 [`pagefile_lines`] 的一行：`C:\pagefile.sys 4096 40960` → 根 `C:\`、最大 40960 MB。
+/// Parse one line from [`pagefile_lines`]: `C:\pagefile.sys 4096 40960` -> root `C:\`, max 40960 MB.
 pub fn parse_pagefile_line(line: &str) -> Option<PagefileEntry> {
     let mut parts = line.split_whitespace();
     let file = parts.next()?;
     let root = file.get(..3)?.to_string();
-    parts.next()?; // 最小 MB：用不上，但要吃掉
+    parts.next()?; // min MB: unused, consume it
     let max: u64 = parts.next()?.parse().ok()?;
     Some(PagefileEntry {
         root,
@@ -341,12 +338,10 @@ pub fn parse_pagefile_line(line: &str) -> Option<PagefileEntry> {
     })
 }
 
-/// 这台机器配了多少页面文件（MB）。系统托管的那几个返回 `None`——
-/// 它们的大小随负载浮动，注册表里查不到实际值。
+/// Configured pagefile size (MB) and whether any drive is system-managed.
 ///
-/// 结果的第一项是「已配置的固定上限之和」，第二项说明有没有系统托管的盘：
-/// 有系统托管的盘时，真实可用空间比这个数字**更大**，所以判断「够不够」要按上限算，
-/// 而不是按这个和算。
+/// The first element is the sum of fixed maximum limits; the second indicates if any drive is
+/// system-managed (in which case actual available commit limit is larger than the fixed sum).
 pub fn pagefile_configured() -> (u64, bool) {
     let mut fixed = 0u64;
     let mut managed = false;
@@ -360,16 +355,15 @@ pub fn pagefile_configured() -> (u64, bool) {
     (fixed, managed)
 }
 
-/// NVIDIA 驱动版本，直接问 `nvidia-smi`，拿到就是 `621.14` 这种厂商格式。///
-/// 不走注册表：`DriverVersion` 是 Windows 编号（`32.0.15.6636`），往里塞的是
-/// 「主版本后两位 + 次版本两位」，主版本三位以上时那个位数会被截断或错位
-/// （`621.14` 记成 `31.0.15.6214`、`566.36` 记成 `32.0.15.6636`），
-/// 靠猜规则还原迟早会算错一位。`nvidia-smi` 的输出本来就是厂商写法，不用换算。
+/// Query the NVIDIA driver version directly via `nvidia-smi` (returns vendor format like `621.14`).
+///
+/// Registry `DriverVersion` uses Windows numbering (`32.0.15.6636`) where 3-digit major versions
+/// truncate/shift; `nvidia-smi` already reports the exact vendor version string.
 pub fn nvidia_driver_version() -> Option<String> {
     use std::os::windows::process::CommandExt;
     let mut cmd = Command::new("nvidia-smi");
     cmd.args(["--query-gpu=driver_version", "--format=csv,noheader"]);
-    // 不要弹控制台。
+    // Hide the console window.
     cmd.creation_flags(0x0800_0000);
     let out = cmd.output().ok()?;
     if !out.status.success() {
@@ -377,17 +371,17 @@ pub fn nvidia_driver_version() -> Option<String> {
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let first = text.lines().next()?.trim();
-    // 只认 `数字.数字`，别把 `Not Supported` 之类的回显当成版本。
+    // Accept only `major.minor` digits; ignore echoes like `Not Supported`.
     parse_driver_version(first).map(|_| first.to_string())
 }
 
-/// 把 `621.14` 这类版本号拆成可比较的（主, 次）；认不出返回 `None`。
+/// Parse a version string like `621.14` into comparable `(major, minor)`.
 pub fn parse_driver_version(text: &str) -> Option<(u32, u32)> {
     let (major, minor) = text.trim().split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
-/// 检测系统是否安装了 Microsoft Edge WebView2 运行时（XMenu VI React 菜单界面必需）。
+/// Check whether Microsoft Edge WebView2 Runtime is installed (required for the XMenu VI React menu).
 pub fn webview2_installed() -> bool {
     use windows::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
     let paths = [
@@ -432,7 +426,7 @@ pub fn webview2_installed() -> bool {
     false
 }
 
-/// 写一个 DWORD（若子键不存在则自动创建）。需要管理员（本程序默认就要）。
+/// Write a DWORD registry value (creates the subkey if missing). Requires elevation.
 pub fn reg_set_dword(
     root: windows::Win32::System::Registry::HKEY,
     path: &str,
@@ -445,7 +439,7 @@ pub fn reg_set_dword(
     };
     let (path, name) = (wide(path), wide(name));
     let mut key = Default::default();
-    // SAFETY: 宽字符串带结尾 0；打开或创建的键在下面一定关掉。
+    // SAFETY: Wide strings are NUL-terminated; the opened/created key is closed below.
     let opened = unsafe {
         RegCreateKeyExW(
             root,
@@ -460,23 +454,23 @@ pub fn reg_set_dword(
         )
     };
     if opened.is_err() {
-        return Err(format!("打不开注册表项（{opened:?}）"));
+        return Err(format!("Failed to open registry key ({opened:?})"));
     }
     let bytes = value.to_le_bytes();
-    // SAFETY: 数据是 4 字节，长度与类型都对得上。
+    // SAFETY: Data is 4 bytes, matching REG_DWORD.
     let written = unsafe {
         RegSetValueExW(key, windows::core::PCWSTR(name.as_ptr()), None, REG_DWORD, Some(&bytes))
     };
-    // SAFETY: 上面刚打开。
+    // SAFETY: Key was opened above.
     let _ = unsafe { RegCloseKey(key) };
     if written.is_ok() {
         Ok(())
     } else {
-        Err(format!("写入失败（{written:?}）"))
+        Err(format!("Failed to write registry value ({written:?})"))
     }
 }
 
-/// 硬件加速 GPU 计划：`Some(true)` 是开着。
+/// Hardware-Accelerated GPU Scheduling: `Some(true)` means enabled.
 pub fn hw_sched_on() -> Option<bool> {
     reg_dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode").map(|v| v == 2)
 }
@@ -493,8 +487,7 @@ pub fn set_game_dvr(on: bool) -> Result<(), String> {
     reg_set_dword(HKEY_CURRENT_USER, r"System\GameConfigStore", "GameDVR_Enabled", u32::from(on))
 }
 
-/// 装好的 DeltaNFD：先看标准位置，再看每个盘根目录下的 `Delta NFD`。
-/// 它是免安装式的布局，玩家多半自己选路径（比如 `D://Delta NFD`），所以盘符要扫一遍。
+/// Locate installed DeltaNFD in standard folders and drive roots (`C:\`..`H:\`).
 fn delta_path() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
@@ -504,7 +497,7 @@ fn delta_path() -> Option<PathBuf> {
             candidates.push(root.join(r"Delta NFD\DeltaNFD.exe"));
         }
     }
-    // 只扫常见的本地盘：把 A–Z 全扫一遍遇到脱机的网络盘会卡住界面。
+    // Scan only common local drives to avoid stalling on offline network drives.
     for letter in b'C'..=b'H' {
         let root = PathBuf::from(format!("{}:\\", letter as char));
         if root.is_dir() {
@@ -513,22 +506,22 @@ fn delta_path() -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|exe| exe.is_file()).and_then(|exe| {
-        // 目录里能跑的是根上的 DeltaNFD.exe；Backends 里那些是它的子进程，不算。
+        // Only match the root DeltaNFD.exe, not helper binaries under Backends.
         exe.parent()
             .filter(|dir| dir.join(r"Backends").is_dir() || dir.join("App.xbf").is_file())
             .map(|_| exe.clone())
     })
 }
 
-/// 拉起 DeltaNFD（它自己要管理员，本程序已经是管理员，直接继承）。
+/// Launch DeltaNFD (inherits administrator elevation).
 pub fn start_delta(path: &std::path::Path) -> Result<(), String> {
     Command::new(path)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("启动 DeltaNFD 失败：{e}"))
+        .map_err(|e| format!("Failed to start DeltaNFD: {e}"))
 }
 
-/// 切电源计划。检查真实退出码，失败时把 `powercfg` 的输出/错误原样带回去。
+/// Switch the active Windows power plan and report `powercfg` output on failure.
 pub fn set_plan(guid: &str) -> Result<(), String> {
     #[cfg(windows)]
     use std::os::windows::process::CommandExt;
@@ -536,7 +529,7 @@ pub fn set_plan(guid: &str) -> Result<(), String> {
     cmd.args(["/setactive", guid]);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let out = cmd.output().map_err(|e| format!("无法执行 powercfg：{e}"))?;
+    let out = cmd.output().map_err(|e| format!("Failed to run powercfg: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -547,40 +540,40 @@ pub fn set_plan(guid: &str) -> Result<(), String> {
         } else if !stdout.is_empty() {
             stdout
         } else {
-            format!("powercfg 切换失败（退出码 {:?}）", out.status.code())
+            format!("powercfg failed (exit code {:?})", out.status.code())
         };
         Err(msg)
     }
 }
 
-/// Microsoft Edge WebView2 Evergreen 独立安装程序（XMenu VI 界面依赖）。
+/// Microsoft Edge WebView2 Evergreen standalone installer (used by XMenu VI).
 pub const WEBVIEW2_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
-/// 拉起 RTSS（它自己有托盘，不占前台）。
+/// Launch RTSS (lives in the system tray).
 pub fn start_rtss(path: &std::path::Path) -> Result<(), String> {
     Command::new(path)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("启动 RTSS 失败：{e}"))
+        .map_err(|e| format!("Failed to start RTSS: {e}"))
 }
 
-/// 在当前用户桌面一键创建指向本启动器的快捷方式（`江彻 GTA VI.lnk`）。
+/// Create a desktop shortcut pointing to this launcher (`JiangChe.lnk`).
 pub fn create_desktop_shortcut() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("无法获取启动器路径：{e}"))?;
+    let exe = std::env::current_exe().map_err(|e| format!("Failed to get launcher path: {e}"))?;
     let work_dir = exe
         .parent()
-        .ok_or_else(|| "无法定位启动器所在目录".to_string())?;
+        .ok_or_else(|| "Failed to locate launcher directory".to_string())?;
     let exe_s = exe.display().to_string().replace('\'', "''");
     let work_s = work_dir.display().to_string().replace('\'', "''");
     let ps = format!(
         "$ws = New-Object -ComObject WScript.Shell; \
          $desk = [Environment]::GetFolderPath('Desktop'); \
-         $lnkPath = Join-Path $desk '江彻 GTA VI.lnk'; \
+         $lnkPath = Join-Path $desk 'JiangChe.lnk'; \
          $sc = $ws.CreateShortcut($lnkPath); \
          $sc.TargetPath = '{exe_s}'; \
          $sc.WorkingDirectory = '{work_s}'; \
          $sc.IconLocation = '{exe_s},0'; \
-         $sc.Description = '江彻 GTA VI 启动器'; \
+         $sc.Description = 'JiangChe Launcher'; \
          $sc.Save(); \
          Write-Output $lnkPath"
     );
@@ -589,43 +582,43 @@ pub fn create_desktop_shortcut() -> Result<std::path::PathBuf, String> {
     crate::noconsole::hide_console(&mut cmd);
     let out = cmd
         .output()
-        .map_err(|e| format!("调用 PowerShell 创建快捷方式失败：{e}"))?;
+        .map_err(|e| format!("Failed to run PowerShell to create shortcut: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("创建桌面快捷方式失败：{}", err.trim()));
+        return Err(format!("Failed to create desktop shortcut: {}", err.trim()));
     }
     let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if path_str.is_empty() {
-        return Err("未能确认快捷方式生成路径".to_string());
+        return Err("Could not confirm created shortcut path".to_string());
     }
     Ok(std::path::PathBuf::from(path_str))
 }
 
-/// 这些链接固定为官方地址，离线时打不开是正常的。
+/// Official download URLs (may be unreachable when offline).
 pub const VC_X64: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 pub const VC_X86: &str = "https://aka.ms/vs/17/release/vc_redist.x86.exe";
 pub const DOTNET8: &str =
-    "https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0/runtime?cid=getdotnetcore";
+    "https://dotnet.microsoft.com/en-us/download/dotnet/8.0/runtime?cid=getdotnetcore";
 pub const DELTA_NFD: &str = "https://github.com/DRXiaoXi/DeltaNFD";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `nvidia-smi` 的输出要能原样认下来；它偶尔会回 `Not Supported` 之类的字。
+    /// `nvidia-smi` output should parse cleanly while rejecting strings like `Not Supported`.
     #[test]
     fn the_driver_version_comes_from_nvidia_smi() {
-        // 正常输出：一行，就是厂商写法。
+        // Normal single-line vendor format.
         assert_eq!(parse_driver_version("621.14"), Some((621, 14)));
-        // 多卡时有多行，取第一行（调用方负责切）。
+        // Multi-GPU outputs multiple lines; callers pass the first line.
         assert_eq!(parse_driver_version("621.14".trim()), Some((621, 14)));
-        // 不是版本号的输出不能当成版本。
+        // Non-version echoes must be rejected.
         assert_eq!(parse_driver_version("Not Supported"), None);
         assert_eq!(parse_driver_version("N/A"), None);
         assert_eq!(parse_driver_version(""), None);
     }
 
-    /// 版本号要能按数值比大小，不是按字符串。
+    /// Driver versions must compare numerically rather than lexicographically.
     #[test]
     fn driver_versions_compare_as_numbers() {
         assert_eq!(parse_driver_version("621.14"), Some((621, 14)));
@@ -633,19 +626,19 @@ mod tests {
         assert!(parse_driver_version("621.14") > parse_driver_version("621.9"), "14 > 9");
         assert!(parse_driver_version("621.14") > parse_driver_version("566.36"));
         assert!(parse_driver_version("630.0") > parse_driver_version("621.14"));
-        assert_eq!(parse_driver_version("621"), None, "缺次版本不算");
+        assert_eq!(parse_driver_version("621"), None, "missing minor version is invalid");
         assert_eq!(parse_driver_version(""), None);
     }
 
-    /// `powercfg /list` 的两种写法（中文、英文）都要能读出来。
+    /// Both localized (e.g. Chinese) and English `powercfg /list` outputs should parse.
     #[test]
     fn the_plans_are_read_from_powercfg() {
-        let text = "现有电源使用方案 (* Active)\r\n\
-            电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)\r\n\
-            电源方案 GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (高性能) *\r\n";
+        let text = "Existing Power Schemes (* Active)\r\n\
+            Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (\u{5e73}\u{8861})\r\n\
+            Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (\u{9ad8}\u{6027}\u{80fd}) *\r\n";
         let plans = parse_plans(text);
         assert_eq!(plans.len(), 2);
         assert_eq!(plans[1].0, "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-        assert_eq!(plans[1].1, "高性能");
+        assert_eq!(plans[1].1, "\u{9ad8}\u{6027}\u{80fd}");
     }
 }

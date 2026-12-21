@@ -57,8 +57,9 @@ pub fn run(
     if std::env::var_os("VICTORY_FRAMETIME_DUMP").is_some_and(|v| v.to_str() == Some("1")) {
         victory_gpu::frametime::use_dump_path(cfg.cache_dir.join("frametime.csv"));
     }
-    // (移植自 VIctory-NVIDIA，GPL-3.0-or-later) DLSS 与帧生成（`VICTORY_FRAMEGEN`、`VICTORY_FSR_FRAMEGEN`）：
-    // Streamline / FidelityFX 在标题与宿主 GPU 之前加载，缺文件时软退（不影响游戏本身）。
+    // (Ported from VIctory-NVIDIA, GPL-3.0-or-later) DLSS and frame generation (`VICTORY_FRAMEGEN`,
+    // `VICTORY_FSR_FRAMEGEN`): load Streamline / FidelityFX before the title and host GPU, falling
+    // back softly when files are missing (without affecting the game itself).
     let mut asked = victory_hle::streamline::Asked::from_env().map_err(anyhow::Error::msg)?;
     asked.series_s = matches!(console, Console::SeriesS);
     let available = victory_hle::streamline::init(&asked);
@@ -184,9 +185,10 @@ pub fn run(
         show(name, dll.bind_imports(&with_dlls, policy)?);
     }
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
-    // (移植自 VIctory-NVIDIA) 标题的 FidelityFX 超分调用改走我们这层（DLSS / 帧生成打开时）：
-    // 由它接住 `ffxDispatch`，把相机与缩放尺寸交给 `streamline`，插帧器才有输入。
-    // 没有开 DLSS/帧生成时，`Interpose::resolve` 原样交回给原来的解析器，行为不变。
+    // (Ported from VIctory-NVIDIA) Route the title's FidelityFX upscaling calls through this layer
+    // when DLSS / frame generation is enabled: it intercepts `ffxDispatch` and feeds camera and
+    // scale dimensions to `streamline` so frame generation has inputs. When DLSS/frame generation
+    // is off, `Interpose::resolve` delegates straight back to the inner resolver with no change.
     let interposed = victory_hle::modules::fidelityfx::Interpose { inner: &with_dlls };
     show(&exe_name, image.bind_imports(&interposed, policy)?);
     if execute {

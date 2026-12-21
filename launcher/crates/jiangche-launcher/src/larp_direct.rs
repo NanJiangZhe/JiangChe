@@ -1,13 +1,13 @@
-//! 直连底端 `bin\larp.exe` 的完整桥接层（彻底取代旧 `victory.exe` 转接进程）：
+//! Direct bridge layer to `bin\larp.exe` (replaces the legacy `victory.exe` relay process):
 //!
-//! 1. **零转接直通启动**：直接写 `bin\larp-switches.ini` 并由启动器拉起 `bin\larp.exe run <game_exe> --execute`；
-//! 2. **真正的双向 `settings.ini` 同步（绝不覆盖 F10 改动）**：
-//!    - `data\7952987A\settings.ini` 与 `menu_style.ini` 是游戏内 F10 菜单的唯一真相源；
-//!    - 启动器打开及游戏退出后立即反向读取 `settings.ini` 更新启动器 UI；
-//!    - 只有玩家在启动器里主动改动了设置（或点击一键应用推荐配置），才定向写入对应键，启动游戏前绝不盲目覆盖 F10 已改好的设置！
-//! 3. **按本机硬件自适应的全套 `v10` 引擎开关**：自动根据 6 项硬件画像生成最优 `LARP_*` 参数，适配每一台不同配置的电脑；
-//! 4. **路线 A 光追阴影跳过开关**：`full_ray_tracing = false` 时跳过 31 个重度光追阴影（保留反射与 RTGI，零绿光），`true` 时保留完整光追；
-//! 5. **全隐藏外部两道着色器预编译**：直接用 `CREATE_NO_WINDOW` 依次运行 `larp.exe translate <game_dir>` 与 `larp.exe translate <game_dir> --pipelines`，绝不弹出游戏窗口！
+//! 1. **Direct launch**: writes `bin\larp-switches.ini` and launches `bin\larp.exe run <game_exe> --execute`.
+//! 2. **True bidirectional `settings.ini` sync (preserves F10/F1 edits)**:
+//!    - `data\7952987A\settings.ini` and `menu_style.ini` are the single source of truth for the in-game menu;
+//!    - reads changes back on launcher open and after game exit;
+//!    - merges only changed keys when modified in the launcher or via one-click recommendation.
+//! 3. **Hardware-adaptive `v10` engine switches**: derives optimal `LARP_*` flags from the 6-item hardware report.
+//! 4. **Route A RT shadow skip switch**: skips 31 heavy RT shadow passes when `full_ray_tracing = false` (keeps reflections & RTGI).
+//! 5. **Hidden external shader precompilation**: runs `larp.exe` with `CREATE_NO_WINDOW` without popping a game window.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,29 +19,29 @@ use crate::options::{
     Sharpen, TextureDetail, UpscalerKind,
 };
 
-/// 3 档光追简短标签（0 = 路线A，1 = 完整光追，2 = 关闭光追·室内补光冲高帧）。
+/// Short label for the 3-tier RT switch (0 = Route A, 1 = Full RT, 2 = RT Off).
 pub fn rt_tier_short_label(tier: u8) -> &'static str {
     match tier {
-        1 => "完整光追",
-        2 => "关闭光追（室内补光冲高帧）",
-        _ => "路线A（去重度光追阴影）",
+        1 => "Full RT",
+        2 => "RT Off (indoor fill light for high FPS)",
+        _ => "Route A (skip heavy RT shadows)",
     }
 }
 
-/// 3 档光追完整说明标签。
+/// Full descriptive label for the 3-tier RT switch.
 pub fn rt_tier_full_label(tier: u8) -> &'static str {
     match tier {
-        1 => "完整光追（原版光影）",
-        2 => "关闭光追（LARP_RT=off）",
-        _ => "路线A（去重度光追阴影 · 保留反射与 RTGI）",
+        1 => "Full RT (original lighting)",
+        2 => "RT Off (LARP_RT=off)",
+        _ => "Route A (skip heavy RT shadows - keep reflections & RTGI)",
     }
 }
 
-/// 基础防花屏/蓝光留空哈希（官方默认）。
+/// Default leave-out hashes to prevent artifacts/blue-light issues.
 pub const BASE_LEAVE_OUT: &str = "02384a60fda6f2d0,731a39171b568298";
 
-/// 路线 A：31 个重度远景/时域光追阴影着色器哈希（跳过它们可大幅提升 6–10 GB 显卡原生帧，
-/// 同时保留反射、RTGI 全局光照与光栅太阳阴影，并保留 DEFRAG_SCAN 02384a60fda6f2d0 防止显存碎片化）。
+/// Route A: 31 heavy distant/temporal RT shadow shader hashes (skipping boosts native FPS on 6-10 GB GPUs
+/// while keeping reflections, RTGI, raster sun shadows, and DEFRAG_SCAN 02384a60fda6f2d0).
 pub const ROUTE_A_RT_SHADOW_HASHES: &str = concat!(
     "17829ac71aab4e8d,a1b20bc47e3c9597,afeea48bbb9913ad,e8c962358d862e3f,b0f711280e298008,",
     "1250dc0656b3c091,221925bf9ed4e06e,22f3f0f74693bff9,43ce3255529b200a,534b3645dd344ab2,",
@@ -52,12 +52,12 @@ pub const ROUTE_A_RT_SHADOW_HASHES: &str = concat!(
     "559d9f0184e15fe3,96ccb14ef981fd85,dbdbf36298727135"
 );
 
-/// 判断整合包根目录是否包含直通引擎（`bin\JiangCheVI.exe` 或兼容旧名 `bin\larp.exe`）。
+/// Whether the package root contains a direct engine executable (`bin\JiangCheVI.exe` or legacy `bin\larp.exe`).
 pub fn has_direct_engine(package_root: &Path) -> bool {
     find_larp_exe(package_root).is_some()
 }
 
-/// 找到整合包下的直通引擎可执行文件（优先 `bin\JiangCheVI.exe`，兼容旧名 `bin\larp.exe`）。
+/// Locate the direct engine executable under the package root (prefers `bin\JiangCheEngine.exe` / `JiangCheVI.exe`, falls back to `larp.exe`).
 pub fn find_larp_exe(package_root: &Path) -> Option<PathBuf> {
     for rel in [
         "bin\\JiangCheEngine.exe",
@@ -75,29 +75,28 @@ pub fn find_larp_exe(package_root: &Path) -> Option<PathBuf> {
     None
 }
 
-/// 按本机显卡厂商路由直通引擎可执行文件（VODKA v0.8.1 已原生完善 AMD RDNA 兼容与防掉驱动保护，
-/// 全系 NVIDIA / AMD / Intel 统一路由至 `bin\JiangCheVI.exe`）：
+/// Route direct engine executable by GPU vendor (VODKA v0.8.1 supports AMD RDNA natively, so all vendors share the main binary).
 pub fn find_larp_exe_for_vendor(package_root: &Path, _vendor: GpuVendor) -> Option<PathBuf> {
     find_larp_exe(package_root)
 }
 
-/// `data\7952987A\settings.ini` 路径。
+/// Path to `data\7952987A\settings.ini`.
 pub fn settings_ini_path(data_dir: &Path) -> PathBuf {
     data_dir.join("7952987A").join("settings.ini")
 }
 
-/// `data\7952987A\menu_style.ini` 路径（保存主机档位 `console = series-x / series-s` 与部分菜单开关）。
+/// Path to `data\7952987A\menu_style.ini` (stores console tier and menu switches).
 pub fn menu_style_ini_path(data_dir: &Path) -> PathBuf {
     data_dir.join("7952987A").join("menu_style.ini")
 }
 
-/// `data\7952987A\controls.ini` 路径（保存键鼠灵敏度、开镜灵敏度、键盘驾驶、Y 轴/滚轮反转及自定义改键）。
+/// Path to `data\7952987A\controls.ini` (sensitivity, keyboard driving, inversions, and bindings).
 pub fn controls_ini_path(data_dir: &Path) -> PathBuf {
     data_dir.join("7952987A").join("controls.ini")
 }
 
-/// 返回 `settings.ini`、`menu_style.ini`、`controls.ini` 三份配置文件的最新修改时间，
-/// 用于启动器每 ~1 秒实时检测游戏内 F1 菜单的改动并双向拉取。
+/// Latest modification time across `settings.ini`, `menu_style.ini`, `controls.ini`, and `bindings.ini`
+/// for ~1 s live detection of in-game F1 edits.
 pub fn larp_ini_max_mtime(data_dir: &Path) -> Option<std::time::SystemTime> {
     [
         settings_ini_path(data_dir),
@@ -110,8 +109,7 @@ pub fn larp_ini_max_mtime(data_dir: &Path) -> Option<std::time::SystemTime> {
     .max()
 }
 
-/// 确保可供玩家编辑的真实生效键位文件 `data\7952987A\controls.ini` 存在：
-/// 若尚不存在且 `bin\controls.ini` 存在，则先复制过去作为种子，避免玩家编辑 `bin\controls.ini` 被覆盖忽略。
+/// Ensure editable `data\7952987A\controls.ini` exists (seeds from `bin\controls.ini` when missing).
 pub fn ensure_editable_controls_ini(package_root: &Path, data_dir: &Path) -> PathBuf {
     let active = controls_ini_path(data_dir);
     if !active.is_file() {
@@ -126,9 +124,8 @@ pub fn ensure_editable_controls_ini(package_root: &Path, data_dir: &Path) -> Pat
     active
 }
 
-/// 若玩家在外部手动编辑了 `bin\controls.ini`（修改时间晚于 `data\7952987A\controls.ini`），
-/// 在启动游戏前自动把 `bin\controls.ini` 同步到引擎实际优先读取的 `data\7952987A\controls.ini`，
-/// 彻底解决“改哪个 controls.ini 都不生效”的问题。
+/// If `bin\controls.ini` was edited more recently than `data\7952987A\controls.ini`, copy it over
+/// before launch so the engine reads the user's latest edits.
 pub fn sync_controls_ini_from_bin_if_newer(package_root: &Path, data_dir: &Path) -> bool {
     let bin_ini = package_root.join("bin").join("controls.ini");
     if !bin_ini.is_file() {
@@ -151,9 +148,9 @@ pub fn sync_controls_ini_from_bin_if_newer(package_root: &Path, data_dir: &Path)
     false
 }
 
-/// 同步 `mods\tkc-controls.dll`（汉化版 TKC TrueKeys 原生动作级键鼠）的启用/禁用状态：
-/// - 启用时确保根目录 `tkc.ini` 使用 `toggle = F9`（避开 DLSS 5 Home）和 `menu_renderer = desktop`；
-/// - 根据 `keep_host_pad` 同步 `bin\truekeys.ini` 的 `host_pad`（`Auto` 键鼠手柄共生 → `keep`；`Keyboard` 仅键鼠 → `ignore`）。
+/// Sync `mods\tkc-controls.dll` (TKC TrueKeys native action-level KB/M) enabled/disabled state:
+/// - Ensures `tkc.ini` uses `toggle = F9` (avoiding DLSS 5 Home key) and `menu_renderer = desktop`;
+/// - Syncs `host_pad` in `bin\truekeys.ini` (`keep` when coexisting with gamepad, `ignore` for KB/M only).
 pub fn sync_tkc_controls(package_root: &Path, enabled: bool, keep_host_pad: bool) -> bool {
     let mods = package_root.join("mods");
     let active = mods.join("tkc-controls.dll");
@@ -170,7 +167,7 @@ pub fn sync_tkc_controls(package_root: &Path, enabled: bool, keep_host_pad: bool
                     "enabled = on\ntoggle = F9\nmenu_renderer = desktop\ndebug = off\n",
                 );
             } else if let Ok(txt) = std::fs::read_to_string(&tkc_ini) {
-                // 避免与 DLSS 5 (ReShade) 默认 Home 冲突，自动把默认 toggle = Home 迁为 F9
+                // Avoid conflicting with DLSS 5 (ReShade) default Home hotkey; migrate `toggle = Home` to `F9`.
                 if txt.lines().any(|l| l.trim().eq_ignore_ascii_case("toggle = Home")) {
                     let updated = txt
                         .lines()
@@ -187,7 +184,7 @@ pub fn sync_tkc_controls(package_root: &Path, enabled: bool, keep_host_pad: bool
                     let _ = std::fs::write(&tkc_ini, updated);
                 }
             }
-            // 同步 bin\truekeys.ini 的 host_pad：键鼠手柄共生（Auto）设为 keep，仅键鼠设为 ignore
+            // Sync host_pad in bin\truekeys.ini: `keep` for Auto coexistence, `ignore` for KB/M only.
             let truekeys_ini = package_root.join("bin").join("truekeys.ini");
             if let Ok(txt) = std::fs::read_to_string(&truekeys_ini) {
                 let want = if keep_host_pad { "keep" } else { "ignore" };
@@ -227,7 +224,7 @@ pub fn sync_tkc_controls(package_root: &Path, enabled: bool, keep_host_pad: bool
     }
 }
 
-/// ReVIvedMP 多人联机直连配置（持久化在 `mods\revived-mp.ini`，默认关闭零开销）。
+/// ReVIvedMP direct multiplayer configuration (persisted in `mods\revived-mp.ini`, disabled by default).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevivedConfig {
     pub enabled: bool,
@@ -251,8 +248,8 @@ impl Default for RevivedConfig {
     }
 }
 
-/// 在 `mods\` 目录中查找 ReVIvedMP 客户端模组（`revived-*-lan.dll` 或 `.dll.disabled`）。
-/// 返回 `(不含 .disabled 的目标路径, 当前是否已启用)`。
+/// Locate the ReVIvedMP client mod in `mods\` (`revived-*-lan.dll` or `.dll.disabled`).
+/// Returns `(target_path_without_disabled, currently_enabled)`.
 pub fn find_revived_dll(package_root: &Path) -> Option<(PathBuf, bool)> {
     let mods = package_root.join("mods");
     let entries = std::fs::read_dir(&mods).ok()?;
@@ -272,7 +269,7 @@ pub fn find_revived_dll(package_root: &Path) -> Option<(PathBuf, bool)> {
     found_disabled.map(|p| (p, false))
 }
 
-/// 同步 `mods\revived-*-lan.dll` 的启用/禁用状态（未启用时保持 `.disabled`，单人零开销）。
+/// Sync enabled/disabled state of `mods\revived-*-lan.dll` (kept `.disabled` when off for zero overhead).
 pub fn sync_revived_mod(package_root: &Path, enabled: bool) -> bool {
     let Some((active, is_active)) = find_revived_dll(package_root) else {
         return false;
@@ -297,7 +294,7 @@ pub fn sync_revived_mod(package_root: &Path, enabled: bool) -> bool {
     }
 }
 
-/// 清理玩家昵称：剔除控制字符并限制在 1..=24 UTF-8 字节内（符合 ReVIvedMP 服务端协议）。
+/// Sanitize player nickname: strip control characters and cap at 1..=24 UTF-8 bytes.
 pub fn sanitize_revived_name(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
@@ -362,7 +359,7 @@ pub fn save_revived_config(package_root: &Path, cfg: &RevivedConfig) -> Result<(
     };
     let name = sanitize_revived_name(&cfg.name);
     let body = format!(
-        "# ReVIvedMP 专用服直连配置（由江彻 GTA VI 启动器自动管理）\r\n\
+        "# ReVIvedMP dedicated server config (auto-managed by JiangChe GTA VI Launcher)\r\n\
          enabled={}\r\n\
          server={}\r\n\
          name={}\r\n\
@@ -376,10 +373,10 @@ pub fn save_revived_config(package_root: &Path, cfg: &RevivedConfig) -> Result<(
         u8::from(cfg.ambient),
         u8::from(cfg.ambient_peds),
     );
-    std::fs::write(&path, body).map_err(|e| format!("写入 mods\\revived-mp.ini 失败：{e}"))
+    std::fs::write(&path, body).map_err(|e| format!("Failed to write mods\\revived-mp.ini: {e}"))
 }
 
-/// 构造传给 `JiangCheVI.exe` 的 ReVIvedMP 直连环境变量（对齐官方 Join-Larp.ps1 协议）。
+/// Build ReVIvedMP environment pairs for `JiangCheVI.exe` (aligned with Join-Larp.ps1).
 pub fn revived_env_pairs(package_root: &Path, cfg: &RevivedConfig) -> Vec<(String, String)> {
     let server = if cfg.server.trim().is_empty() {
         "127.0.0.1:7777".to_string()
@@ -427,7 +424,7 @@ pub fn revived_env_pairs(package_root: &Path, cfg: &RevivedConfig) -> Vec<(Strin
     env
 }
 
-/// 判断整合包是否内置了 `dlssg_for_sm86`（RTX 20/30 DLSS-G 代理 & N 卡全系 XeSS 2x/3x/4x 帧生成代理）。
+/// Whether the package bundles `dlssg_for_sm86` (RTX 20/30 DLSS-G proxy and NVIDIA XeSS 2x/3x/4x FG proxy).
 pub fn has_sm86_bundle(package_root: &Path) -> bool {
     let sm86 = package_root.join("bin").join("dlssg_sm86");
     (sm86.join("proxy").join("winmm.dll").is_file()
@@ -435,12 +432,10 @@ pub fn has_sm86_bundle(package_root: &Path) -> bool {
         && sm86.join("backend").join("sm86_backend.dll").is_file()
 }
 
-/// 按当前显卡架构与 XeSS 补帧设置自动部署/移除 `dlssg_sm86` 代理与 `dlssg_sm86.ini`：
-/// - **NVIDIA 全系（RTX 20/30/40/50）开启 XeSS 2x/3x/4x 插帧**且内置 `xefg_kernels.dll` 时：
-///   部署 `bin\version.dll` 代理（清理 `winmm.dll` 防双钩），将 `bin\dlssg_sm86.ini` 切换为
-///   `Engine=XeSS` + `MaxGeneratedFrames=1|2|3`（对应 2x/3x/4x），无缝接管 DLSS-G 管线输出 XeSS-FG；
-/// - **RTX 20/30 关闭 XeSS 插帧**时：部署 `bin\winmm.dll`（清理 `version.dll`），切回 `Engine=DLSS`；
-/// - **RTX 40/50 关闭 XeSS 插帧，以及 AMD / Intel 显卡**：移除 `bin\winmm.dll` 与 `bin\version.dll`，100% 原生零干扰！
+/// Deploy or remove the `dlssg_sm86` proxy and `dlssg_sm86.ini` based on GPU architecture and XeSS FG settings:
+/// - **NVIDIA with XeSS 3x/4x FG** and bundled `xefg_kernels.dll`: deploys `bin\version.dll` with `Engine=XeSS`;
+/// - **RTX 20/30 with DLSS FG selected**: deploys `bin\winmm.dll` with `Engine=DLSS`;
+/// - **Otherwise (RTX 40/50 without XeSS 3x/4x, AMD, Intel)**: removes both proxy DLLs.
 pub fn sync_sm86_proxy(
     package_root: &Path,
     vendor: GpuVendor,
@@ -465,8 +460,8 @@ pub fn sync_sm86_proxy(
         dst.is_file()
     };
 
-    // 仅在 N 卡需要 XeSS 3x/4x 超倍插帧时由 dlssg_sm86 接管（Intel 原生 libxess_fg.dll 在非 I 卡上限 2x）；
-    // 全系 2x XeSS 插帧统一走引擎原生 xefg.rs（LARP_XESS_FG=2），彻底杜绝与 version.dll 双钩互杀导致失效。
+    // Use dlssg_sm86 only when NVIDIA needs XeSS 3x/4x (native libxess_fg.dll caps at 2x on non-Intel GPUs).
+    // 2x XeSS FG always uses the engine's native xefg.rs (`LARP_XESS_FG=2`) to avoid double-hook conflicts.
     if vendor == GpuVendor::Nvidia && xess_fg_mult >= 3 && has_sm86_bundle(package_root) && has_xefg {
         if winmm_dst.is_file() {
             let _ = std::fs::remove_file(&winmm_dst);
@@ -477,7 +472,7 @@ pub fn sync_sm86_proxy(
             _ => 1,
         };
         let ini = format!(
-            "; dlssg_sm86 v0.4.3 — 由江彻 GTA VI 启动器自动配置（N 卡 XeSS {xess_fg_mult}x 帧生成）\r\n\
+            "; dlssg_sm86 v0.4.3 - auto-configured by JiangChe GTA VI Launcher (NVIDIA XeSS {xess_fg_mult}x FG)\r\n\
 [General]\r\nEnabled=1\r\n\r\n\
 [FrameGeneration]\r\nEngine=XeSS\r\nMaxGeneratedFrames={max_gen}\r\n\r\n\
 [DLSSG]\r\nOptimized=1\r\nMode=Quality\r\nPreset=A\r\n\r\n\
@@ -497,12 +492,12 @@ pub fn sync_sm86_proxy(
         let _ = std::fs::remove_file(&version_dst);
     }
 
-    // 仅在 RTX 20/30 用户明确开启 DLSS 帧生成时按需部署 winmm.dll，绝不劫持 SuperResolution（Mode=Off），
-    // 平时或预编译期间彻底清理 winmm.dll，避免与 Menyoo/Streamline 双钩引发拖影或驱动死锁重启。
+    // Deploy winmm.dll only when RTX 20/30 users explicitly enable DLSS frame generation (SuperResolution=Off).
+    // Remove winmm.dll during idle/precompile to avoid double-hooking conflicts with Menyoo/Streamline.
     let need_sm86 =
         vendor == GpuVendor::Nvidia && !native_dlss_fg && dlss_fg_selected && has_sm86_bundle(package_root);
     if need_sm86 {
-        let ini = "; DLSSG for SM86 v0.4.3 — 已由江彻 GTA VI 启动器按需激活（仅 RTX 20/30 DLSS-G）\r\n\
+        let ini = "; DLSSG for SM86 v0.4.3 - auto-enabled by JiangChe GTA VI Launcher (RTX 20/30 DLSS-G only)\r\n\
 [General]\r\nEnabled=1\r\n\r\n\
 [FrameGeneration]\r\nEngine=DLSS\r\nMaxGeneratedFrames=5\r\n\r\n\
 [DLSSG]\r\nOptimized=1\r\nMode=Quality\r\nPreset=A\r\n\r\n\
@@ -521,8 +516,8 @@ pub fn sync_sm86_proxy(
     }
 }
 
-/// 静默自动设置 NVIDIA 着色器堆（`0x001ABC0F`）与全局着色器缓存上限（>= 10 GB），避免 `0x887A0005` 掉驱动与反复重编卡顿。
-/// 必须在后台线程非阻塞执行并加 4 秒超时上限，绝不允许阻塞启动器 UI 主线程或留下僵尸子进程！
+/// Silently configure the NVIDIA shader heap (`0x001ABC0F`) and global shader cache cap (>= 10 GB)
+/// on a background thread with a 4 s timeout to avoid blocking the UI thread or leaving orphan processes.
 pub fn ensure_nvidia_shader_heap(larp_exe: &Path, hw: &HardwareReport) {
     if hw.gpu_vendor != crate::host::GpuVendor::Nvidia || hw.gpu_vram_gb == 0 {
         return;
@@ -564,8 +559,8 @@ pub fn ensure_nvidia_shader_heap(larp_exe: &Path, hw: &HardwareReport) {
     }
 }
 
-/// 直接写入 `bin\larp-switches.ini`（取代旧 `victory.exe` 写开关的职责），
-/// 完整保留 `v10` 全套优化并根据每台电脑的硬件画像自适应调整，绝不写死单一配置！
+/// Write `bin\larp-switches.ini` directly (replaces legacy `victory.exe` switch writer),
+/// preserving all `v10` optimizations and adapting to each machine's hardware profile.
 pub fn write_larp_switches(
     package_root: &Path,
     data_dir: &Path,
@@ -585,22 +580,21 @@ pub fn write_larp_switches(
     lines.push("; F1 in-game settings live in data\\7952987A\\settings.ini (never blindly overwritten).".to_string());
     lines.push(String::new());
 
-    // 帧率上限：VODKA v0.7.3 的 settings.ini 仅接受 20/30/40/60，1000 必须通过 LARP_FRAME_RATE=1000 环境变量生效
+    // Frame rate cap: VODKA v0.7.3 settings.ini accepts only 20/30/40/60; 1000 requires LARP_FRAME_RATE=1000.
     if options.fps_cap == FpsCap::Unlimited {
         lines.push("LARP_FRAME_RATE=1000".to_string());
     }
-    // 固定基础开关（严格对齐原版 VODKA v0.7.7 默认策略：不再强写 LARP_PRIORITY_BOOST=keep，
-    // 防止后台/换页线程在显存或内存吃紧时被动态提权反抢主渲染线程）
+    // Fixed base switches (aligned with VODKA v0.7.7 defaults; avoid forcing LARP_PRIORITY_BOOST=keep).
     lines.push("LARP_DENORMALS=flush".to_string());
-    // 16 GB 及以下内存：BCPack 8 GB、ZLIB 放宽至 4096 MB 折中，既防老缓存反复淘汰重解压，也守住 16 GB 内存安全线。
+    // 16 GB RAM or less: cap BCPack at 8 GB and ZLIB at 4096 MB to stay within safe memory headroom.
     let dstorage_gb = if hw.ram_gb > 0 && hw.ram_gb <= 16 { 8 } else { 16 };
     lines.push(format!("LARP_DSTORAGE_CACHE_GB={dstorage_gb}"));
     if hw.ram_gb > 0 && hw.ram_gb <= 16 {
         lines.push("LARP_DSTORAGE_ZLIB_CAP_MB=4096".to_string());
     }
-    // 严格对齐原版 VODKA v0.7.7 满血性能：不强开 LARP_COPY_SLAB_BUDGET=1，也不强设 LARP_PIPELINE_WAIT_MS=8！
+    // Keep VODKA v0.7.7 defaults: do not force LARP_COPY_SLAB_BUDGET=1 or LARP_PIPELINE_WAIT_MS=8.
     let _ = rec.pipeline_wait_ms;
-    // 将启动器亮白 / 暗黑液态玻璃主题及 8 套主题强调色同步给引擎内所有叠加 UI（两段式预热、F1 设置、F2/F3 浮层、字幕栏）
+    // Sync light/dark liquid glass theme and accent color to all in-engine overlay UIs.
     let is_light = crate::theme::is_light();
     lines.push(format!(
         "LARP_UI_THEME={}",
@@ -617,51 +611,46 @@ pub fn write_larp_switches(
     lines.push(format!(
         "LARP_OVERLAY_THEME={overlay_preset},accent={r:02x}{g:02x}{b:02x}"
     ));
-    // 重要：不再向 bin\larp-switches.ini 写入 LARP_COMMUNITY_PERF_OPTS / LARP_TURBO_MODE /
-    // LARP_STREAM_BUDGET / !LARP_DLSS_PRESET！这 4 项全部归口到 data\7952987A\menu_style.ini
-    // 进行真正的双向同步，彻底避免环境变量在 F1 菜单里把它们锁死成 `env` 或顶掉玩家在 F1 的修改！
+    // Do not write LARP_COMMUNITY_PERF_OPTS / LARP_TURBO_MODE / LARP_STREAM_BUDGET / !LARP_DLSS_PRESET here;
+    // all 4 are managed via bidirectional sync in data\7952987A\menu_style.ini so F1 stays editable.
 
-    // 严禁下发 LARP_HOST_FLOAT=3（bit 1 即 legacy_mul，会关闭 0*NaN=0 保护导致植被/树叶/PBR 材质持续闪烁）
-    // 与 LARP_HOST_NATIVE16=1（降低着色器浮点精度引发树叶/远处材质抖动），全部保持 VODKA v0.7.3 原生安全默认。
+    // Never emit LARP_HOST_FLOAT=3 (legacy_mul causes foliage/PBR flicker) or LARP_HOST_NATIVE16=1.
     let _ = rec.host_float_mask;
 
-    // 按本机物理核心数自适应录制线程：vodka-073 已开启 6 线程 LARP_DEFER_LISTS 延迟翻译池，
-    // ≤6 核 CPU 保持引擎原生 5 线程，避免 7+6=13 重载线程抢 6 核拖爆 thin_wait_ms；仅 ≥8 核开启扩展录制线程。
+    // Scale recording workers by physical cores: <=6 cores keep native 5 threads; >=8 cores scale up.
     if hw.physical_cores >= 8 {
         lines.push(format!("LARP_SUBRENDER_WORKERS={}", rec.subrender_workers));
     }
-    // 保持 DSP 混响与音频通道完整（引擎已开启 LARP_AUDIO_ASYNC=1 异步解码，避免导航/电话语音偏小发干）
+    // Keep DSP reverb enabled (engine runs async audio decode via LARP_AUDIO_ASYNC=1).
     lines.push("LARP_DSP_REVERB=1".to_string());
-    // 强制英文输入法防 WASD 弹出中文候选用框（默认开启，可由启动器选项关闭）
+    // Detach IME so WASD does not trigger CJK candidate popups (enabled by default).
     lines.push(format!("LARP_IME_DETACH={}", if options.ime_english { 1 } else { 0 }));
-    // display_mode 归口到 data\7952987A\settings.ini 双向同步，不再写 LARP_DISPLAY_MODE 环境变量锁死 F1 面板。
+    // display_mode syncs via data\7952987A\settings.ini so F1 stays unlocked.
 
-    // 仅当用户在「更多画面微调」里显式关闭共享别名池时写 LARP_ALIAS_SHARE=0；
-    // 否则不下发，完全交由原版 VODKA v0.7.7 引擎 cardmem.rs 按本机显存预算自动决定（紧显存自动开、大显存不强开）。
+    // Emit LARP_ALIAS_SHARE=0 only when explicitly disabled; otherwise let cardmem.rs decide automatically.
     let _ = rec.alias_share;
     if options.disable_alias_share {
         lines.push("LARP_ALIAS_SHARE=0".to_string());
     }
-    // 显式下发 LARP_HEAP_DIRECT=0/1：防止 AMD vodka-rdna 内核在 Win11 24H2 + ReBAR 下暗中默认开启
-    // 显存直写导致 RX 7900 XT 游玩 15–20 分钟后触发 GPU 队列死锁 / TDR 掉驱动；BIOS ReBAR 照常开启零影响。
+    // Explicitly pass LARP_HEAP_DIRECT=0/1 to avoid AMD Win11 24H2 + ReBAR queue hang / TDR.
     lines.push(format!("LARP_HEAP_DIRECT={}", if options.heap_direct { 1 } else { 0 }));
 
-    // 3 档光追开关：
-    // 0 = 路线A：跳过 31 组重度远景/时域光追阴影（保留反射、RTGI 及 DEFRAG_SCAN 显存整理着色器）
-    // 1 = 完整光追（原版光影）
-    // 2 = 关闭光追（LARP_RT=off）
+    // 3-tier RT switch:
+    // 0 = Route A: skip 31 heavy RT shadow passes (keep reflections, RTGI, and DEFRAG_SCAN)
+    // 1 = Full RT (original lighting)
+    // 2 = RT Off (LARP_RT=off)
     if rt_tier == 2 {
         lines.push("LARP_RT=off".to_string());
     } else if rt_tier == 0 {
         lines.push(format!("LARP_LEAVE_OUT={ROUTE_A_RT_SHADOW_HASHES}"));
     }
 
-    // 引擎原生 Fuji3510 去除黄色滤镜（D3D12 呈现层 16³ 3D LUT）
+    // Native engine Fuji3510 de-yellow 3D LUT.
     if options.fuji3510_deyellow {
         lines.push("LARP_FUJI3510=1".to_string());
     }
 
-    // 强制 16× 各向异性过滤（由启动器选项控制）+ 原生头发瓦片阴影修复补丁（hair.rs）
+    // Forced 16x anisotropic filtering + native hair tile shadow fix (hair.rs).
     if options.aniso_16 {
         lines.push("LARP_ANISO_16=1".to_string());
     }
@@ -670,12 +659,10 @@ pub fn write_larp_switches(
     }
     lines.push("LARP_HAIR_TILE_SHADOWS=1".to_string());
 
-    // NVIDIA DLSS 光线重建完全由 settings.ini 中的 ray_reconstruction = on/off 控制，
-    // 不再通过 LARP_RR=1 环境变量把游戏内 F1 选项锁死为只读。
+    // NVIDIA DLSS Ray Reconstruction is controlled via `ray_reconstruction = on/off` in settings.ini.
 
-    // Intel XeSS 3.0.2 原生插帧 + XeLL 低延迟（与 NVIDIA Reflex 严格互斥）：
-    // 注意：当 N 卡选 3x/4x 且由 dlssg_sm86 (Engine=XeSS) 接管 DLSS-G 管线时，严禁同时下发 LARP_XESS_FG，
-    // 否则引擎看到 LARP_XESS_FG 会关闭 DLSS-G 管线导致代理无法生效！
+    // Intel XeSS 3.0.2 native FG + XeLL (mutually exclusive with NVIDIA Reflex).
+    // Omit LARP_XESS_FG when NVIDIA uses dlssg_sm86 (Engine=XeSS) for 3x/4x so the DLSS-G pipeline stays active.
     let nv_sm86_xess = is_nvidia
         && options.xess_fg_mult >= 3
         && has_sm86_bundle(package_root)
@@ -688,10 +675,8 @@ pub fn write_larp_switches(
         }
     }
 
-    // AMD 显卡自动对齐 yotikz / vodka-rdna 兼容策略：
-    // 1. LARP_HOST_MAX_WAVE=32：强制走经过海量验证的 Wave32 着色器路径，绕开 amdxc64.dll Wave64 编译崩溃；
-    // 2. 不默认开启 LARP_D3D12_DRED=1（完整 DRED 在 AMD 并行编译管线时极易 1 秒触发 0x887A0005 TDR 掉驱动）；
-    // 3. LARP_ANTI_LAG=1/0：启用原生 AMD Anti-Lag 2 低延迟（若启用 XeSS 插帧则自动让位给 Intel XeLL）。
+    // AMD compatibility policy (aligned with yotikz / vodka-rdna):
+    // force Wave32 to avoid amdxc64.dll Wave64 compiler crashes and leave DRED off by default.
     if hw.gpu_vendor == GpuVendor::Amd {
         lines.push("LARP_HOST_MAX_WAVE=32".to_string());
         let xess_fg_on = options.xess_fg_mult >= 2
@@ -699,16 +684,15 @@ pub fn write_larp_switches(
         let _ = xess_fg_on;
     }
 
-    // Streamline / DLSS（仅 N 卡下发，同时提供 LARP_DLSS_PATH 与 LARP_STREAMLINE_DIR 启用 DLSS 帧生成）、AMD FSR 与 Intel XeSS（全卡可用）路径
+    // Paths for Streamline/DLSS (NVIDIA only), AMD FSR, and Intel XeSS.
     if is_nvidia {
         let streamline_dir = bin.join("nvidia-sdk").join("Streamline").join("bin").join("x64");
         if streamline_dir.is_dir() {
             lines.push(format!("LARP_DLSS_PATH={}", streamline_dir.display()));
             lines.push(format!("LARP_STREAMLINE_DIR={}", streamline_dir.display()));
         }
-        // RTX 40 系开启 4x/6x（或手动强制开启 MFG 解锁器）时，下发引擎原生识别的
-        // `LARP_MFG_UNLOCKER=<绝对路径>\MFGUnlocker.dll`，使 vodka-073 在 slInit 前加载解锁器并放开 4x 多帧生成；
-        // RTX 50 系原生支持多帧生成不挂钩子；RTX 20/30 已由 dlssg_sm86 代理接管时避免双钩冲突。
+        // RTX 40 3x/4x (or manual MfgMode::On): pass `LARP_MFG_UNLOCKER` so vodka-073 loads it before slInit.
+        // Skip on RTX 50 (native MFG) and when dlssg_sm86 handles XeSS 3x/4x.
         let mfg_dll = bin.join("mfg").join("MFGUnlocker.dll");
         if mfg_dll.is_file() {
             let upper = hw.gpu_name.to_ascii_uppercase();
@@ -755,7 +739,7 @@ pub fn write_larp_switches(
         lines.push(format!("LARP_XESS_PATH={}", xess_dir.display()));
     }
 
-    // 游戏语言与引擎叠加 UI 语言同步（VODKA v0.7.3 使用 LARP_GAME_LANGUAGE + LARP_LANGUAGE）
+    // Sync game language and engine overlay UI language (VODKA v0.7.3 uses LARP_GAME_LANGUAGE + LARP_LANGUAGE).
     match options.ui_language {
         crate::options::UiLanguage::ZhCn => {
             lines.push("LARP_GAME_LANGUAGE=zh-CN".to_string());
@@ -770,7 +754,7 @@ pub fn write_larp_switches(
         }
     }
 
-    // resolution 必须通过 LARP_RESOLUTION 下发：VODKA 0.8.1 将 resolution 标为 at_launch()，会直接忽略 settings.ini 里的该键。
+    // Pass `LARP_RESOLUTION` because VODKA 0.8.1 marks resolution as `at_launch()` and ignores settings.ini.
     let launch_res = match options.resolution {
         Resolution::Default => None,
         Resolution::P720 => Some("1280x720".to_string()),
@@ -783,17 +767,15 @@ pub fn write_larp_switches(
     if let Some(res) = launch_res {
         lines.push(format!("LARP_RESOLUTION={res}"));
     }
-    // 对齐原版 VODKA v0.7.7 默认开启 LARP_DEFER_LISTS=1（实测城市帧率 +6.8%、GPU 满载，省去 60 秒试跑抖动）
+    // Keep VODKA v0.7.7 default LARP_DEFER_LISTS=1.
     lines.push("LARP_DEFER_LISTS=1".to_string());
-    // 默认解锁全部终极版/附加 DLC（vodka-073 / vodka-rdna 原生 xstore.rs 支持，零着色器缓存失效）
+    // Unlock owned Ultimate/DLC content natively via xstore.rs (no shader cache invalidation).
     lines.push("LARP_OWNED=9PN4LLBR8RCH,9PLVSSH8849X".to_string());
-    // 默认开启社区动态天气与自由漫游天空雨丝修复（vodka-077 原生内置 weather.rs + rain.rs；
-    // 若不设 LARP_RAIN_FIX=1，自由漫游雨天只湿地面和车身、天空不下雨丝！）
+    // Enable community dynamic weather and free-roam rain streak fixes (weather.rs + rain.rs).
     lines.push("LARP_WEATHER_FIX=1".to_string());
     lines.push("LARP_RAIN_FIX=1".to_string());
 
-    // 超宽带鱼屏（含 5120x1440 / 3440x1440 / 2560x1080 / 3840x1600 及任意非 16:9 自定义分辨率）：
-    // 自动激活引擎内置 larp-ultrawide 并同步 bin\ultrawide\uw-options.ini，实现真宽屏 0 拉伸 0 黑边全屏渲染。
+    // Ultrawide displays (non-16:9): enable built-in larp-ultrawide and sync bin\ultrawide\uw-options.ini.
     let uw_size = options.size().filter(|&(w, h)| {
         w >= 640 && h >= 360 && (w as i64 * 9 - h as i64 * 16).abs() > (h as i64)
     });
@@ -826,26 +808,26 @@ pub fn write_larp_switches(
         let _ = std::fs::remove_file(&uw_ini);
     }
 
-    // 第一人称 F7 快捷键：启动器关闭第一人称时一并禁用 F7 热键，避免误触切换人称（游戏内 F1 仍可手动开启）
+    // Disable F7 first-person hotkey when first-person is off in the launcher (still toggleable in F1).
     if !options.first_person {
         lines.push("LARP_FIRST_PERSON_HOTKEY=0".to_string());
     }
 
-    // 跳过开场 Bink 动画：vodka-081 由 larp-hle::modules::bink 消费 LARP_SKIP_BINK=1
+    // Skip intro Bink videos (consumed by larp-hle::modules::bink).
     if options.skip_bink {
         lines.push("LARP_SKIP_BINK=1".to_string());
     }
 
-    // 显式指向整合包根目录 mods\（确保 ViceHook.dll / NetEaseRadio.asi 等全部加载）
+    // Point explicitly to package root `mods\` so ViceHook.dll / NetEaseRadio.asi load.
     let mods_dir = package_root.join("mods");
     if mods_dir.is_dir() {
         lines.push(format!("!LARP_MODS_DIR={}", mods_dir.display()));
     }
 
-    // 控制方式：
-    // 1) 纯手柄 / DualSense：下发 LARP_MNK=0 彻底禁用键鼠映射；
-    // 2) TKC 原生动作级键鼠（TrueKeys 内核）：由 mods\tkc-controls.dll 接管，必须下发 LARP_MNK=0 + LARP_PROMPTS=xbox 防止与 VODKA 内置键鼠冲突；
-    // 3) 其余情况：使用 VODKA 内置唯一固定单键位 bindings.ini。
+    // Controls:
+    // 1) Gamepad / DualSense only: `LARP_MNK=0`;
+    // 2) TKC native KB/M: `mods\tkc-controls.dll` takes over with `LARP_MNK=0` + `LARP_PROMPTS=xbox`;
+    // 3) Otherwise: use VODKA's single fixed `bindings.ini`.
     let tkc_active = options.tkc_controls
         && !options.disable_all_custom_mods
         && !matches!(
@@ -853,10 +835,9 @@ pub fn write_larp_switches(
             crate::options::ControlsMode::Gamepad | crate::options::ControlsMode::DualSense
         )
         && package_root.join("mods").join("tkc-controls.dll").is_file();
-    // 手柄游玩时自动隐藏 Windows 鼠标指针（动鼠标、按 F1 或切窗口时自动恢复；纯手柄与自动模式均生效）。
+    // Auto-hide Windows cursor when playing on gamepad.
     lines.push("LARP_HIDE_PAD_CURSOR=1".to_string());
-    // 若启用了 GHST F4 修改器，禁用 SDL3 手柄读取回退至原生 XInputGetState（PlayStation 手柄仍走原生 HID 读卡器不受影响），
-    // 使 GHST 的 XInputGetState IAT 拦截重新生效，彻底解决手柄操作 GHST 时按 B 蹲下等串键问题。
+    // When GHST F4 trainer is enabled, disable SDL3 gamepad polling so GHST's XInputGetState hook works.
     if !options.disable_all_custom_mods
         && package_root.join("mods").join("ghst-trainer.dll").is_file()
     {
@@ -877,7 +858,7 @@ pub fn write_larp_switches(
     lines.push(format!("!LARP_DATA_DIR={}", data_dir.display()));
     lines.push(format!("!LARP_CACHE_DIR={}", cache_dir.display()));
 
-    // 如果玩家在 bin\larp-extra.ini 里写了额外高级覆写，依然兼容追加
+    // Append extra user overrides from `bin\larp-extra.ini` if present.
     let extra_ini = bin.join("larp-extra.ini");
     if let Ok(extra_text) = std::fs::read_to_string(&extra_ini) {
         let trimmed = extra_text.trim();
@@ -893,8 +874,7 @@ pub fn write_larp_switches(
     Ok(switches_path)
 }
 
-/// 反向同步：从 `data\7952987A\settings.ini` 和 `menu_style.ini` 读取游戏内 F10 保存的最新设置回启动器 `LaunchOptions`。
-/// 确保在游戏内 F10 改完设置退出后，启动器立刻同步，绝不会被旧值覆盖！
+/// Reverse sync: load latest in-game changes from `data\7952987A\settings.ini` and `menu_style.ini` into `LaunchOptions`.
 pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool {
     let mut changed = false;
     let ini = settings_ini_path(data_dir);
@@ -938,7 +918,7 @@ pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool 
                 "30" => Some(FpsCap::Thirty),
                 "60" => Some(FpsCap::Sixty),
                 "120" | "1000" | "unlimited" => Some(FpsCap::Unlimited),
-                // "default" 时保持当前（含 Unlimited 通过 LARP_FRAME_RATE=1000 生效），绝不把不限帧降级回 60
+                // Keep current fps_cap on "default" (Unlimited uses LARP_FRAME_RATE=1000).
                 _ => None,
             };
             if let Some(f) = parsed && options.fps_cap != f {
@@ -1248,8 +1228,7 @@ pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool 
     let style = menu_style_ini_path(data_dir);
     if let Ok(text) = std::fs::read_to_string(&style) {
         let mut map = parse_ini_kv(&text);
-        // 自愈热修：旧版 v4.0.2 曾误写 `style = modern`（引擎只认 `new`）与无 `prompts` 的 `controls = pad`（锁死键鼠）。
-        // 启动器检测到该特征时自动修复磁盘文件，让受影响玩家打开启动器即恢复新版界面与键鼠自动识别！
+        // Self-heal legacy v4.0.2 writes (`style = modern` -> `new`, accidental `controls = pad` without `prompts`).
         let had_bad_style = map
             .get("style")
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("modern"));
@@ -1293,7 +1272,7 @@ pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool 
             options.controls_mode = parsed_ctrl;
             changed = true;
         }
-        // 仅当 settings.ini 未包含 display_mode 时，才回退读取 menu_style.ini，避免旧 menu_style.ini 顶掉 F1 新改的显示模式
+        // Fall back to `menu_style.ini` display_mode only when `settings.ini` omits it.
         let has_settings_dm = std::fs::read_to_string(&ini)
             .ok()
             .is_some_and(|t| parse_ini_kv(&t).contains_key("display_mode"));
@@ -1511,9 +1490,8 @@ pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool 
     changed
 }
 
-/// 正向定点写入：仅当玩家在启动器里明确修改了设置（或点击「一键应用推荐配置」）时，
-/// 才把对应键值增量合并写进 `data\7952987A\settings.ini` 与 `menu_style.ini`，绝不抹掉用户在 F1 里调过的其他 100+ 项！
-/// 所有键与值严格对齐 `v10` 引擎 `crates/larp-game/src/settings.rs` 枚举定义，并对 AMD/Intel 显卡做安全兜底。
+/// Forward incremental merge: updates only managed keys in `settings.ini` and `menu_style.ini`
+/// while preserving all other F1 keys. Values align with `crates/larp-game/src/settings.rs`.
 pub fn push_to_larp_ini(
     data_dir: &Path,
     options: &LaunchOptions,
@@ -1523,8 +1501,7 @@ pub fn push_to_larp_ini(
     push_to_larp_ini_inner(data_dir, None, options, vendor, dlss_fg_capable)
 }
 
-/// 真正增量 Diff 写入：只把 `prev` → `options` 之间确实发生变化的键写进 `settings.ini` 与 `menu_style.ini`，
-/// 绝不因为用户改动了某一项（如去黄滤镜/解像度）就把用户在 F10 或手改的其他几十项设置全部覆写回默认值！
+/// Diff-only write: writes only keys that changed from `prev` to `options` so unrelated F1 edits stay intact.
 pub fn push_diff_to_larp_ini(
     data_dir: &Path,
     prev: &LaunchOptions,
@@ -1635,7 +1612,7 @@ fn collect_larp_ini_maps(
     ] {
         updates.insert(key, if value.is_empty() { "default" } else { value }.to_string());
     }
-    // resolution 写入 settings.ini 与游戏内 F1 双向同步（不再用 !LARP_RESOLUTION 锁死 F1）
+    // Sync `resolution` with `settings.ini` bidirectionally.
     let res_val = match options.resolution {
         Resolution::Default => "default".to_string(),
         Resolution::P720 => "1280x720".to_string(),
@@ -1649,8 +1626,7 @@ fn collect_larp_ini_maps(
             .unwrap_or_else(|| "1920x1080".to_string()),
     };
     updates.insert("resolution", res_val);
-    // frame_rate 在 settings.ini 中仅接受 default/20/30/40/60：Unlimited 写 "default" 并由 LARP_FRAME_RATE=1000 生效，
-    // 这样 pull_from_larp_ini 绝不会把 Unlimited 误回读降级成 Sixty（60 帧锁帧）！
+    // `frame_rate` accepts default/20/30/40/60; write "default" for Unlimited (paired with LARP_FRAME_RATE=1000).
     updates.insert(
         "frame_rate",
         match options.fps_cap {
@@ -1661,7 +1637,7 @@ fn collect_larp_ini_maps(
         .to_string(),
     );
 
-    // 超分辨率引擎：严格按显卡厂商自动适配（N 卡 DLSS / A 卡 AMD FSR / I 卡 Intel XeSS），绝不在 A/I 卡写入 dlss！
+    // Match upscaler to GPU vendor (NVIDIA -> DLSS, AMD -> FSR, Intel -> XeSS); never write dlss on AMD/Intel.
     let eff_upscaler = if options.upscaler == UpscalerKind::Off || options.dlss_mode == DlssMode::Off {
         "off"
     } else {
@@ -1682,7 +1658,7 @@ fn collect_larp_ini_maps(
         }
     };
     updates.insert("upscaler", eff_upscaler.to_string());
-    // 严格匹配 settings.rs 的 choices：`native` / `quality` / `balanced` / `performance` / `ultra performance`
+    // Exact `settings.rs` choices: `native` / `quality` / `balanced` / `performance` / `ultra performance`.
     updates.insert(
         "upscaler_mode",
         match options.dlss_mode {
@@ -1705,16 +1681,13 @@ fn collect_larp_ini_maps(
         }
         .to_string(),
     );
-    // 恢复原版 VODKA 0.7.7 完整画质默认（不再强开 vrs_enabled=on 或强压 volumetrics=low，
-    // 彻底解决雨天空中细雨丝消失与 VRS 叠加帧生成造成的粒子拖影）。
+    // Restore VODKA 0.7.7 defaults (avoid forcing vrs_enabled=on or volumetrics=low).
     updates.insert("vrs_enabled", "default".to_string());
     updates.insert("volumetrics_quality", "default".to_string());
     updates.insert("volumetrics_lighting_quality", "default".to_string());
     updates.insert("rt_dynamic_shadows", "off".to_string());
 
-    // 帧生成与帧生成器（严禁在 N 卡上静默把用户选的 DLSS 篡改成 FSR！）：
-    // - RTX 40/50（原生 dlss_fg_capable）或内置了 dlssg_for_sm86 / bin\mfg\MFGUnlocker.dll 的 RTX 20/30
-    //   均支持 NVIDIA DLSS-G；即使数据目录搬到其他盘，也通过 launcher_dir() 正确检测运行库。
+    // Frame generation and backend selection (never silently rewrite NVIDIA DLSS to FSR).
     let launcher_root = crate::picker::launcher_dir();
     let sm86_ready = is_nvidia
         && (data_dir.parent().is_some_and(has_sm86_bundle)
@@ -1742,8 +1715,7 @@ fn collect_larp_ini_maps(
             4.. => "4x",
             _ => "2x",
         };
-        // N 卡由 dlssg_sm86 v0.4.3 (Engine=XeSS) 接管 DLSS-G 管线，解锁真 XeSS 2x/3x/4x 帧生成；
-        // Intel / AMD 显卡仍走官方 bin\xess\libxess_fg.dll。
+        // NVIDIA uses dlssg_sm86 (Engine=XeSS) for 3x/4x; Intel/AMD use official libxess_fg.dll.
         (m, if nv_sm86_xess { "dlss" } else { "xess" })
     } else {
         match options.framegen {
@@ -1776,7 +1748,7 @@ fn collect_larp_ini_maps(
         updates.insert("reflex", "off".to_string());
     }
 
-    // 严格仅写入 VODKA v0.7.3 settings.rs 真实支持的键值，杜绝未知键/非法值警告
+    // Write only keys supported by VODKA v0.7.3 settings.rs to avoid unknown-key warnings.
     updates.insert("hdr", if options.hdr { "on" } else { "off" }.to_string());
     let put_opt = |u: &mut BTreeMap<&'static str, String>, k: &'static str, v: &str| {
         let t = v.trim();
@@ -1799,7 +1771,7 @@ fn collect_larp_ini_maps(
         },
     );
     put_opt(&mut updates, "taa", &options.taa_mode);
-    // VODKA v0.7.3 sync_interval 仅接受 default / 1 / 2 / 3 / 4（"0" 会被拒收）
+    // VODKA v0.7.3 sync_interval accepts only default / 1 / 2 / 3 / 4 ("0" is rejected).
     let sync_clean = match options.sync_interval.trim() {
         "1" | "2" | "3" | "4" => options.sync_interval.trim(),
         _ => "default",
@@ -1823,7 +1795,7 @@ fn collect_larp_ini_maps(
         if options.first_person { "on" } else { "off" }.to_string(),
     );
 
-    // NVIDIA 专有功能在 AMD / Intel 卡上明确写 off，避免引擎走无意义的 NVAPI 路径
+    // Explicitly disable NVIDIA-only features on AMD / Intel GPUs.
     if is_nvidia {
         updates.insert(
             "reflex",
@@ -1858,7 +1830,7 @@ fn collect_larp_ini_maps(
         updates.insert("neural_rendering", "off".to_string());
     }
 
-    // 严格匹配 settings.rs：`full` / `1 level down` / `2 levels down`
+    // Exact `settings.rs` values: `full` / `1 level down` / `2 levels down`.
     updates.insert(
         "texture_detail",
         match options.texture_detail {
@@ -1873,9 +1845,9 @@ fn collect_larp_ini_maps(
         _ => "default",
     };
     updates.insert("small_cull_threshold", sct_clean.to_string());
-    // 不再批量覆写 59 项高级画质参数为 default，完全尊重玩家在游戏内 F1 面板所做的细调！
+    // Do not bulk-reset the 59 advanced quality keys; respect in-game F1 tweaks.
 
-    // 同步 VODKA v0.7.3 的 display_mode 与 panel_scale（严格对齐 75%/100%/125%/150%/200%）
+    // Sync VODKA v0.7.3 `display_mode` and `panel_scale` (75%/100%/125%/150%/200%).
     updates.insert(
         "display_mode",
         match options.window {
@@ -1900,7 +1872,7 @@ fn collect_larp_ini_maps(
         updates.insert("panel_scale", snapped.to_string());
     }
 
-    // 同步全部启动器项到 menu_style.ini（引擎 apps/larp/src/run.rs:1017-1127 全部读取这里的键）
+    // Sync launcher settings to menu_style.ini (read by `apps/larp/src/run.rs`).
     let mut style_updates = BTreeMap::new();
     let mut style_removals: Vec<&'static str> = Vec::new();
     style_updates.insert(
@@ -1910,11 +1882,7 @@ fn collect_larp_ini_maps(
             Console::SeriesS => "series-s".to_string(),
         },
     );
-    // 严格按 UI 的 4 档 controls_mode 同步 controls / prompts：
-    // - Auto：必须移除 controls 与 prompts（绝不能写 controls=pad，否则引擎会设 LARP_CONTROLS=pad 锁死禁用键鼠！）
-    // - Keyboard：controls=mnk, prompts=keys
-    // - Gamepad：controls=pad, prompts=xbox
-    // - DualSense：controls=pad, prompts=playstation
+    // Map controls_mode strictly to controls / prompts (Auto must remove both keys).
     match options.controls_mode {
         crate::options::ControlsMode::Auto => {
             style_removals.push("controls");
@@ -1941,9 +1909,7 @@ fn collect_larp_ini_maps(
         }
         .to_string(),
     );
-    // 帧生成后端（对齐 VODKA 默认策略，根治 NGX 软件定时的锁帧/卡顿问题）：
-    // - NVIDIA 开启 DLSS 插帧且用户选「自动」或「Streamline」时，优先走 Streamline 硬件交换链调度（与 VODKA 一致，丝滑不锁帧）；
-    // - 仅当用户显式选 NGX、或使用 FSR / XeSS / MVFG / DittoSR、或关闭插帧时，才使用 ngx 后端。
+    // Framegen backend: prefer Streamline on NVIDIA DLSS FG unless NGX is explicitly selected.
     let want_streamline = options.fg_backend != crate::options::FgBackend::Ngx
         && is_nvidia
         && fg_val != "off"
@@ -2014,7 +1980,7 @@ fn collect_larp_ini_maps(
             style_updates.insert("mfg_unlocker", "0".to_string());
         }
         crate::options::MfgMode::Auto => {
-            // 仅在 RTX 40 系开 4x/6x 时自动开启内置 MFG 解锁器；未命中时显式写 0 清除旧残留
+            // Auto-enable built-in MFG unlocker only on RTX 40 3x/4x/5x/6x DLSS FG; write 0 otherwise.
             if is_nvidia && dlss_fg_capable && matches!(fg_val, "3x" | "4x" | "5x" | "6x") && fg_gen == "dlss" {
                 style_updates.insert("mfg_unlocker", "1".to_string());
             } else {
@@ -2030,8 +1996,7 @@ fn collect_larp_ini_maps(
         "0".to_string()
     };
     style_updates.insert("perf_overlay", perf_ov);
-    // 引擎 crates/larp-hle/src/settings/menu.rs:212 判断 `value("style") != Some("new")` 即退回经典黑底界面！
-    // 必须写 "new"（绝不能写 "modern"），否则所有用户都会被迫退回旧经典界面！
+    // Engine checks `value("style") != Some("new")`; must write "new" (never "modern").
     style_updates.insert(
         "style",
         if options.menu_style_classic { "classic" } else { "new" }.to_string(),
@@ -2044,7 +2009,7 @@ fn collect_larp_ini_maps(
 }
 
 fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::io::Result<()> {
-    // 兼容旧版 controls.ini 的通用灵敏度/反转字段（仅供旧工具参考，绝不再反向桥接覆盖 bindings.ini 键位！）
+    // Legacy controls.ini sensitivity/invert fields (never overwrites bindings.ini).
     let ctrl_path = controls_ini_path(data_dir);
     if !ctrl_path.is_file() {
         if let Some(parent) = ctrl_path.parent() {
@@ -2074,7 +2039,7 @@ fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::i
         let _ = merge_ini_file(&ctrl_path, &ctrl_updates);
     }
 
-    // 同步 VODKA v0.7.3 引擎唯一真实读取的 data\7952987A\bindings.ini（游戏内 F1 → 控制 实时读写此文件）
+    // Sync VODKA v0.7.3's real `data\7952987A\bindings.ini`.
     let bindings_path = data_dir.join("7952987A").join("bindings.ini");
     let need_seed = match std::fs::read_to_string(&bindings_path) {
         Ok(txt) => !txt.contains("MoveUp") || !txt.contains("LB"),
@@ -2090,7 +2055,7 @@ fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::i
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_else(|| {
                 concat!(
-                    "# 江彻 GTA VI（唯一固定 GTA V PC 键位，已关闭 AutoPadLayout 自动切换，永不中途串键）\n",
+                    "# JiangChe GTA VI (fixed GTA V PC layout; AutoPadLayout disabled)\n",
                     "Enabled = 1\nSensitivity = 0.135\nNativeAim = 1\nAimSensitivity = 0.0022\n",
                     "InvertY = 0\nMenuMouse = 1\nPrompts = auto\nAutoPadLayout = 0\n",
                     "KeyboardDriving = 1\nVehicleAutoCenter = auto\nNativeActions = 1\n",
@@ -2126,8 +2091,7 @@ fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::i
         "VehicleAutoCenter",
         if options.vehicle_auto_center { "on" } else { "off" }.to_string(),
     );
-    // 自动迁移旧版 AutoPadLayout=1 动态切键预设（及曾被旧 controls.ini 污染的键位）为「唯一固定单键位」：
-    // 关闭 AutoPadLayout=0，直接 1:1 对齐 GTA VI 默认手柄布局（Space=跳 / Shift=冲刺 / Ctrl=蹲 / R=换弹 / F=上下车 / E=互动）
+    // Migrate legacy AutoPadLayout=1 or poisoned controls presets to the single fixed layout.
     if let Ok(btext) = std::fs::read_to_string(&bindings_path) {
         let bmap = parse_ini_kv(&btext);
         let is_legacy_auto_layout = bmap
@@ -2168,7 +2132,7 @@ fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::i
     Ok(())
 }
 
-/// 把 `AdaptiveRecommendation` 一键应用到 `LaunchOptions` 与 3 档光追开关，并立即写入 `settings.ini`。
+/// Apply `AdaptiveRecommendation` to `LaunchOptions` and the 3-tier RT switch, and write `settings.ini`.
 pub fn apply_recommendation(
     rec: &AdaptiveRecommendation,
     options: &mut LaunchOptions,
@@ -2192,7 +2156,7 @@ pub fn apply_recommendation(
     options.rt_tlas_prune = rec.rt_tlas_prune;
     options.volumetrics_half_rate = rec.volumetrics_half_rate;
     options.small_cull_threshold = rec.small_cull_threshold.to_string();
-    // 消除布料/高频纹理摩尔纹与闪烁：一键推荐默认关闭超分锐化与 mip_bias 叠加锐化。
+    // Disable upscaler sharpening & mip_bias by default to reduce shimmering/moire on fine textures.
     options.sharpen = crate::options::Sharpen::Off;
     options.mip_bias = crate::options::MipBias::Off;
     if vendor != GpuVendor::Nvidia {
@@ -2203,16 +2167,14 @@ pub fn apply_recommendation(
     *full_ray_tracing = *rt_tier == 1;
     if let Some(dir) = data_dir {
         let _ = push_to_larp_ini(dir, options, vendor, dlss_fg_capable);
-        // 软阴影保持游戏原生 default（避免 low 档抖动软阴影在发丝/皮肤上产生棋盘马赛克）
+        // Keep game default for soft shadows to avoid dithered checkerboard patterns.
         let mut soft = BTreeMap::new();
         soft.insert("shadow_soft_shadows", "default".to_string());
         let _ = merge_ini_file(&settings_ini_path(dir), &soft);
     }
 }
 
-/// 一键写入「极致光追画质预设」（12 GB+ 显卡推荐）：
-/// 融合 v4.3.3 高口碑清晰度（Series X + 原尺寸贴图 + 质量超分 + 零远景剔除）与 Vodka Ultra+ 满光追，
-/// 同时保持锐化与 mip_bias 关闭彻底杜绝 NPC 衣服布料摩尔纹与闪烁。
+/// Apply the "Ultra RT" preset (recommended for 12 GB+ GPUs).
 pub fn apply_ultra_rt_preset(
     data_dir: &Path,
     options: &mut LaunchOptions,
@@ -2248,7 +2210,7 @@ pub fn apply_ultra_rt_preset(
     merge_ini_file(&settings_ini_path(data_dir), &ultra)
 }
 
-/// 恢复高级光追/草地参数为均衡流畅档（适合 8 GB 显卡，完整同步启动器设置与 `settings.ini`）。
+/// Restore balanced RT/grass settings (suitable for 8 GB GPUs; syncs launcher and `settings.ini`).
 pub fn reset_ultra_rt_preset(
     data_dir: &Path,
     options: &mut LaunchOptions,
@@ -2285,8 +2247,7 @@ pub fn reset_ultra_rt_preset(
     merge_ini_file(&settings_ini_path(data_dir), &defaults)
 }
 
-/// 通过 Windows `SHGetKnownFolderPath(FOLDERID_Documents)` 查询系统真实「文档」目录
-/// （即使玩家把 Windows「文档」迁移到了 D:/E: 盘也能 100% 精准定位，不再死盯 C 盘）。
+/// Query the real Windows Documents directory via `SHGetKnownFolderPath(FOLDERID_Documents)`.
 #[cfg(windows)]
 fn windows_known_documents_dir() -> Option<PathBuf> {
     use std::ffi::OsString;
@@ -2344,7 +2305,7 @@ fn windows_known_documents_dir() -> Option<PathBuf> {
     None
 }
 
-/// 真实可写性探针：避免 Windows「受控文件夹访问权限」或 OneDrive 只读锁定导致 `文档\` 看似存在却静默无法保存存档与 F1 设置。
+/// Writability probe to guard against Windows Controlled Folder Access or read-only OneDrive locks.
 fn dir_is_writable(dir: &Path) -> bool {
     if std::fs::create_dir_all(dir).is_err() {
         return false;
@@ -2355,9 +2316,8 @@ fn dir_is_writable(dir: &Path) -> bool {
     ok
 }
 
-/// 默认用户数据/存档目录：优先系统真实「文档\JiangChe GTA VI\data」，
-/// 若被 Windows 受控文件夹访问权限或 OneDrive 锁定导致不可写，自动安全回退至 `%LOCALAPPDATA%\JiangChe VI\data`。
-/// 与整合包本体分离，玩家删除旧版文件夹更新时绝不丢失存档与配置。
+/// Default user data/saves folder: `Documents\JiangChe GTA VI\data`, falling back to
+/// `%LOCALAPPDATA%\JiangChe VI\data` if Documents is locked or unwritable.
 pub fn default_user_data_dir() -> Option<PathBuf> {
     if let Some(docs) = windows_known_documents_dir() {
         let dir = docs.join("JiangChe GTA VI").join("data");
@@ -2382,10 +2342,7 @@ pub fn default_user_data_dir() -> Option<PathBuf> {
     None
 }
 
-/// 启动前缺键兜底补写（老版本升级防回退）：
-/// 当 `settings.ini` 已存在但缺少关键键（如 `resolution`、`display_mode`、`frame_rate`、`upscaler`、
-/// `upscaler_mode`、`frame_generation`、`texture_detail`、`reflex`）时，仅补写缺失的键，
-/// 绝不覆盖 `settings.ini` 里玩家在 F1 已经调好的任何现有键！同时清理陈旧 `fov_*` 警告键。
+/// Backfill missing required keys in `settings.ini` on upgrade without overwriting user-edited keys.
 pub fn ensure_required_settings_keys(
     data_dir: &Path,
     options: &LaunchOptions,
@@ -2434,7 +2391,7 @@ pub fn ensure_required_settings_keys(
             && existing
                 .get(k)
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("default"));
-        // 清理 v5.0.8 曾强制写入的 vrs_enabled=on（会导致雨天空中无雨丝且加重帧生成拖影）
+        // Clear legacy v5.0.8 forced `vrs_enabled=on`.
         let is_v508_vrs = k == "vrs_enabled"
             && existing
                 .get(k)
@@ -2455,7 +2412,7 @@ pub fn ensure_required_settings_keys(
     merge_ini_file_with_removals(&path, &missing, STALE_KEYS).is_ok()
 }
 
-/// 启动前防锁帧兜底检查（保留兼容签名）。
+/// Pre-launch frame rate check stub (kept for signature compatibility).
 pub fn ensure_uncapped_frame_rate(_data_dir: &Path, _options: &LaunchOptions) -> bool {
     false
 }
@@ -2475,8 +2432,7 @@ fn parse_ini_kv(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// 原子写入配置文件（先写同目录临时文件再 `rename` 替换），
-/// 彻底避免启动器与游戏内 F1 菜单 1 秒双向热同步并发读写时出现半截/撕裂文件。
+/// Atomic file write (write temp file then `rename`) to avoid torn reads during 1 s live sync.
 fn atomic_write_text(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -2485,7 +2441,7 @@ fn atomic_write_text(path: &Path, content: &str) -> std::io::Result<()> {
     std::fs::write(&tmp, content)?;
     if let Err(err) = std::fs::rename(&tmp, path) {
         let _ = std::fs::remove_file(&tmp);
-        // 极端情况下杀软短暂占用目标文件导致 rename 失败时，回退直写兜底
+        // Fall back to direct write if AV briefly locks the target and prevents rename.
         std::fs::write(path, content).map_err(|_| err)?;
     }
     Ok(())
@@ -2524,7 +2480,7 @@ fn merge_ini_file_with_removals(
                 }
                 if let Some((&canon, new_v)) = updates.iter().find(|(uk, _)| uk.eq_ignore_ascii_case(&key_l)) {
                     if !seen.insert(canon) {
-                        // 去重：若该键此前已出现过，直接丢弃重复行
+                        // Deduplicate repeated keys.
                         continue;
                     }
                     out_lines.push(format!("{canon} = {new_v}"));
@@ -2583,56 +2539,56 @@ mod tests {
         let data = root.join("data");
         let cache = root.join("cache");
 
-        // 1. AMD RX 7800 XT + rt_tier = 2（关闭光追 + 室内补光冲高帧）+ 关闭共享别名池
+        // 1. AMD RX 7800 XT + rt_tier = 2 (RT off) + disable alias share
         let amd_hw = fake_hw(GpuVendor::Amd, "AMD Radeon RX 7800 XT", 16, 8);
         let mut opts = LaunchOptions::default();
         opts.disable_alias_share = true;
         let path = write_larp_switches(root, &data, &cache, &opts, &amd_hw, 2).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("LARP_RT=off"), "rt_tier=2 必须下发 LARP_RT=off");
-        assert!(!text.contains("LARP_NO_RT_AMBIENT="), "v0.8.1 不应下发废弃的 NO_RT_AMBIENT");
-        assert!(text.contains("LARP_HOST_MAX_WAVE=32"), "AMD RDNA 应使用 v0.8.1 已支持的 Wave32 路径");
-        assert!(text.contains("LARP_FSR_PATH="), "必须下发 LARP_FSR_PATH");
-        assert!(text.contains("LARP_XESS_PATH="), "必须下发 LARP_XESS_PATH");
-        assert!(text.contains("LARP_ALIAS_SHARE=0"), "关闭共享别名池必须生效");
-        assert!(!text.contains("LARP_HOST_FLOAT="), "A 卡严禁下发 LARP_HOST_FLOAT");
-        assert!(!text.contains("LARP_DLSS_PRESET="), "A 卡严禁下发 LARP_DLSS_PRESET");
-        assert!(!text.contains("LARP_STREAMLINE_DIR="), "A 卡严禁下发 LARP_STREAMLINE_DIR");
+        assert!(text.contains("LARP_RT=off"), "rt_tier=2 must emit LARP_RT=off");
+        assert!(!text.contains("LARP_NO_RT_AMBIENT="), "v0.8.1 must not emit deprecated NO_RT_AMBIENT");
+        assert!(text.contains("LARP_HOST_MAX_WAVE=32"), "AMD RDNA should use Wave32 path");
+        assert!(text.contains("LARP_FSR_PATH="), "must emit LARP_FSR_PATH");
+        assert!(text.contains("LARP_XESS_PATH="), "must emit LARP_XESS_PATH");
+        assert!(text.contains("LARP_ALIAS_SHARE=0"), "disable_alias_share must take effect");
+        assert!(!text.contains("LARP_HOST_FLOAT="), "AMD must not emit LARP_HOST_FLOAT");
+        assert!(!text.contains("LARP_DLSS_PRESET="), "AMD must not emit LARP_DLSS_PRESET");
+        assert!(!text.contains("LARP_STREAMLINE_DIR="), "AMD must not emit LARP_STREAMLINE_DIR");
 
-        // 2. Intel Arc B580 + rt_tier = 0 (路线A)
+        // 2. Intel Arc B580 + rt_tier = 0 (Route A)
         let intel_hw = fake_hw(GpuVendor::Intel, "Intel Arc B580 Graphics", 12, 8);
         let path = write_larp_switches(root, &data, &cache, &LaunchOptions::default(), &intel_hw, 0).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("LARP_RT=off"), "路线A 不能关闭全部光追");
-        assert!(text.contains("LARP_LEAVE_OUT="), "路线A 必须使用 LARP_LEAVE_OUT");
-        assert!(text.contains("LARP_XESS_PATH="), "I 卡必须下发 LARP_XESS_PATH");
-        assert!(!text.contains("LARP_HOST_FLOAT="), "I 卡严禁下发 LARP_HOST_FLOAT");
+        assert!(!text.contains("LARP_RT=off"), "Route A must not disable all RT");
+        assert!(text.contains("LARP_LEAVE_OUT="), "Route A must use LARP_LEAVE_OUT");
+        assert!(text.contains("LARP_XESS_PATH="), "Intel must emit LARP_XESS_PATH");
+        assert!(!text.contains("LARP_HOST_FLOAT="), "Intel must not emit LARP_HOST_FLOAT");
 
-        // 3. NVIDIA RTX 3070 (8 GB) + rt_tier = 1 (完整光追)
+        // 3. NVIDIA RTX 3070 (8 GB) + rt_tier = 1 (Full RT)
         let nv_hw = fake_hw(GpuVendor::Nvidia, "NVIDIA GeForce RTX 3070", 8, 6);
         let path = write_larp_switches(root, &data, &cache, &LaunchOptions::default(), &nv_hw, 1).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("LARP_HOST_FLOAT="), "N 卡也禁止下发 LARP_HOST_FLOAT=3，避免 bit1 legacy_mul 导致植被/材质闪烁");
-        assert!(!text.contains("LARP_IEEE_MUL=1"), "严禁下发 LARP_IEEE_MUL=1 避免 NaN 闪屏");
-        assert!(text.contains("LARP_DSTORAGE_CACHE_GB=16"), "必须限制 DirectStorage 缓存上限为 16 GB");
-        assert!(!text.contains("LARP_ALIAS_OVERLAP_LIMIT=0"), "保持默认别名重叠保护防花屏");
-        assert!(!text.contains("LARP_OPT_SKIP_UNTOUCHED_LISTS="), "v0.8.1 不应下发废弃的 OPT_SKIP_UNTOUCHED_LISTS");
-        assert!(!text.contains("LARP_DLSS_PRESET="), "switches.ini 严禁写入 LARP_DLSS_PRESET 锁死 F1");
-        assert!(!text.contains("LARP_STREAM_BUDGET="), "stream_budget 应归口到 menu_style.ini，不应锁死 switches.ini");
-        assert!(!text.contains("LARP_COMMUNITY_PERF_OPTS="), "switches.ini 严禁写入 LARP_COMMUNITY_PERF_OPTS 锁死 F1");
-        assert!(!text.contains("LARP_TURBO_MODE="), "switches.ini 严禁写入 LARP_TURBO_MODE 锁死 F1");
-        assert!(text.contains("LARP_DLSS_PATH="), "N 卡必须下发 LARP_DLSS_PATH");
-        assert!(!text.contains("LARP_LEAVE_OUT="), "完整光追不应排除任何 RT 组");
-        assert!(text.contains("LARP_DSP_REVERB=1"), "必须下发 LARP_DSP_REVERB=1");
-        assert!(text.contains("LARP_IME_DETACH=1"), "必须下发 LARP_IME_DETACH=1");
-        assert!(text.contains("LARP_OVERLAY_THEME="), "必须同步下发 LARP_OVERLAY_THEME");
+        assert!(!text.contains("LARP_HOST_FLOAT="), "NVIDIA must not emit LARP_HOST_FLOAT=3 (legacy_mul flicker)");
+        assert!(!text.contains("LARP_IEEE_MUL=1"), "must not emit LARP_IEEE_MUL=1 (NaN flicker)");
+        assert!(text.contains("LARP_DSTORAGE_CACHE_GB=16"), "must cap DirectStorage cache at 16 GB");
+        assert!(!text.contains("LARP_ALIAS_OVERLAP_LIMIT=0"), "keep default alias overlap guard");
+        assert!(!text.contains("LARP_OPT_SKIP_UNTOUCHED_LISTS="), "v0.8.1 must not emit deprecated OPT_SKIP_UNTOUCHED_LISTS");
+        assert!(!text.contains("LARP_DLSS_PRESET="), "switches.ini must not lock LARP_DLSS_PRESET");
+        assert!(!text.contains("LARP_STREAM_BUDGET="), "stream_budget belongs in menu_style.ini");
+        assert!(!text.contains("LARP_COMMUNITY_PERF_OPTS="), "switches.ini must not lock LARP_COMMUNITY_PERF_OPTS");
+        assert!(!text.contains("LARP_TURBO_MODE="), "switches.ini must not lock LARP_TURBO_MODE");
+        assert!(text.contains("LARP_DLSS_PATH="), "NVIDIA must emit LARP_DLSS_PATH");
+        assert!(!text.contains("LARP_LEAVE_OUT="), "Full RT must not exclude RT groups");
+        assert!(text.contains("LARP_DSP_REVERB=1"), "must emit LARP_DSP_REVERB=1");
+        assert!(text.contains("LARP_IME_DETACH=1"), "must emit LARP_IME_DETACH=1");
+        assert!(text.contains("LARP_OVERLAY_THEME="), "must emit LARP_OVERLAY_THEME");
         let theme_line = text
             .lines()
             .find(|l| l.starts_with("LARP_OVERLAY_THEME="))
             .unwrap();
         assert!(!theme_line.contains(';') && !theme_line.contains('#'), "theme switch must not be truncated as comment: {theme_line}");
 
-        // 4. 自定义开关闭环验证：aniso_16 + nvidia_shadow_replace=0 + first_person=false + ime_english=false + skip_bink=true
+        // 4. Custom switch roundtrip: aniso_16 + nvidia_shadow_replace=0 + first_person=false + ime_english=false + skip_bink=true
         let mut custom_opts = LaunchOptions::default();
         custom_opts.aniso_16 = true;
         custom_opts.nvidia_shadow_replace = "0".to_string();
@@ -2642,14 +2598,14 @@ mod tests {
         custom_opts.resolution = Resolution::P1440;
         let path = write_larp_switches(root, &data, &cache, &custom_opts, &nv_hw, 1).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("LARP_RESOLUTION=2560x1440"), "选择 2K 分辨率必须下发 LARP_RESOLUTION=2560x1440:\n{text}");
-        assert!(text.contains("LARP_ANISO_16=1"), "开启 16x 必须下发 LARP_ANISO_16=1");
-        assert!(text.contains("LARP_NVIDIA_SHADOW_REPLACE=0"), "跳过 N 卡阴影替换必须下发 LARP_NVIDIA_SHADOW_REPLACE=0");
-        assert!(text.contains("LARP_FIRST_PERSON_HOTKEY=0"), "关闭第一人称必须下发 LARP_FIRST_PERSON_HOTKEY=0");
-        assert!(text.contains("LARP_IME_DETACH=0"), "关闭强制英文输入法必须下发 LARP_IME_DETACH=0");
-        assert!(text.contains("LARP_SKIP_BINK=1"), "开启跳过开场动画必须下发 LARP_SKIP_BINK=1");
+        assert!(text.contains("LARP_RESOLUTION=2560x1440"), "1440p must emit LARP_RESOLUTION=2560x1440:\n{text}");
+        assert!(text.contains("LARP_ANISO_16=1"), "aniso_16 must emit LARP_ANISO_16=1");
+        assert!(text.contains("LARP_NVIDIA_SHADOW_REPLACE=0"), "must emit LARP_NVIDIA_SHADOW_REPLACE=0");
+        assert!(text.contains("LARP_FIRST_PERSON_HOTKEY=0"), "disabling first_person must emit LARP_FIRST_PERSON_HOTKEY=0");
+        assert!(text.contains("LARP_IME_DETACH=0"), "disabling ime_english must emit LARP_IME_DETACH=0");
+        assert!(text.contains("LARP_SKIP_BINK=1"), "skip_bink must emit LARP_SKIP_BINK=1");
 
-        // 5. AMD 统一路由至主引擎（不再路由到旧 JiangCheVI-AMD.exe）
+        // 5. AMD routes to main engine (no longer routes to legacy JiangCheVI-AMD.exe)
         std::fs::write(root.join("bin").join("JiangCheVI.exe"), b"exe").unwrap();
         std::fs::write(root.join("bin").join("JiangCheVI-AMD.exe"), b"old").unwrap();
         let resolved_amd = find_larp_exe_for_vendor(root, GpuVendor::Amd).unwrap();
@@ -2665,12 +2621,12 @@ mod tests {
         let bin_ini = root.join("bin").join("controls.ini");
         std::fs::write(&bin_ini, "[keys]\njump = Space\n").unwrap();
 
-        // 首次缺失时自动从 bin\controls.ini 播种到 data\7952987A\controls.ini
+        // Seed data\7952987A\controls.ini from bin\controls.ini when missing.
         let active = ensure_editable_controls_ini(root, &data);
         assert!(active.is_file());
         assert_eq!(std::fs::read_to_string(&active).unwrap(), "[keys]\njump = Space\n");
 
-        // 修改 bin\controls.ini 并确保 mtime 晚于 active 后，同步必须生效
+        // Sync when bin\controls.ini mtime is newer than active.
         std::thread::sleep(std::time::Duration::from_millis(30));
         std::fs::write(&bin_ini, "[keys]\njump = E\n").unwrap();
         assert!(sync_controls_ini_from_bin_if_newer(root, &data));
@@ -2682,7 +2638,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let data = dir.path().join("data");
 
-        // Intel Arc：写 Auto + Dlaa + Full + Unlimited + Dlss FG（应被安全回落为 xess / native / full / 1000 / fsr + nvapi_cvv=off）
+        // Intel Arc: Auto + Dlaa + Full + Unlimited + Dlss FG should resolve to xess / native / full / default / fsr + nvapi_cvv=off.
         let mut opts = LaunchOptions::default();
         opts.console = Console::SeriesX;
         opts.resolution = Resolution::P1440;
@@ -2694,15 +2650,15 @@ mod tests {
         push_to_larp_ini(&data, &opts, GpuVendor::Intel, false).unwrap();
 
         let text = std::fs::read_to_string(settings_ini_path(&data)).unwrap();
-        assert!(text.contains("upscaler = xess"), "Intel 卡必须写 upscaler = xess:\n{text}");
-        assert!(text.contains("upscaler_mode = native"), "DLAA/Native 必须写 native:\n{text}");
-        assert!(text.contains("texture_detail = full"), "满纹理必须写 full:\n{text}");
-        assert!(text.contains("frame_rate = default"), "不限帧应由 settings.ini 使用 default，再由 switches.ini 提供 1000:\n{text}");
-        assert!(text.contains("frame_generator = fsr"), "Intel 卡绝不能写 dlss 帧生成器:\n{text}");
-        assert!(text.contains("nvapi_cvv = off"), "Intel 卡必须显式关闭 nvapi_cvv:\n{text}");
-        assert!(text.contains("reflex = off"), "Intel 卡必须显式关闭 reflex:\n{text}");
+        assert!(text.contains("upscaler = xess"), "Intel must write upscaler = xess:\n{text}");
+        assert!(text.contains("upscaler_mode = native"), "DLAA/Native must write native:\n{text}");
+        assert!(text.contains("texture_detail = full"), "Full textures must write full:\n{text}");
+        assert!(text.contains("frame_rate = default"), "Unlimited writes default in settings.ini (1000 in switches.ini):\n{text}");
+        assert!(text.contains("frame_generator = fsr"), "Intel must never write dlss frame_generator:\n{text}");
+        assert!(text.contains("nvapi_cvv = off"), "Intel must explicitly disable nvapi_cvv:\n{text}");
+        assert!(text.contains("reflex = off"), "Intel must explicitly disable reflex:\n{text}");
 
-        // 反向读取回全新 LaunchOptions，必须 100% 还原
+        // Pull back into fresh LaunchOptions; all fields must round-trip cleanly.
         let mut pulled = LaunchOptions::default();
         assert!(pull_from_larp_ini(&data, &mut pulled));
         assert_eq!(pulled.console, Console::SeriesX);
@@ -2713,13 +2669,13 @@ mod tests {
         assert_eq!(pulled.fps_cap, FpsCap::Unlimited);
         assert_eq!(pulled.framegen, FrameGen::Fsr3);
 
-        // AMD 卡自动选 fsr
+        // AMD auto-selects fsr.
         let mut amd_opts = LaunchOptions::default();
         amd_opts.upscaler = UpscalerKind::Auto;
         amd_opts.dlss_mode = DlssMode::Quality;
         push_to_larp_ini(&data, &amd_opts, GpuVendor::Amd, false).unwrap();
         let text = std::fs::read_to_string(settings_ini_path(&data)).unwrap();
-        assert!(text.contains("upscaler = fsr"), "AMD 卡必须写 upscaler = fsr:\n{text}");
+        assert!(text.contains("upscaler = fsr"), "AMD must write upscaler = fsr:\n{text}");
     }
 
     #[test]
@@ -2852,11 +2808,11 @@ mod tests {
         assert_eq!(pulled.stretch, true);
         assert_eq!(pulled.vram_budget_mb, 2550);
         assert_eq!(pulled.dlss_preset, DlssPreset::K);
-        // 回读 menu_style.ini 时不能把默认的「自动」（空串 / Auto）覆写成写死的 dlss/streamline。
+        // Reading back menu_style.ini must not turn default Auto into hardcoded dlss/streamline.
         assert_eq!(pulled.frame_generator_override, "");
         assert_eq!(pulled.fg_backend, crate::options::FgBackend::Auto);
 
-        // 切回 Auto 模式时必须删除 controls/prompts，且 RTX 40/50 开 4x 时自动写 fg_backend = ngx + mfg_unlocker = 1
+        // Switching back to Auto removes controls/prompts; RTX 40/50 4x enables streamline + mfg_unlocker = 1.
         opts.controls_mode = crate::options::ControlsMode::Auto;
         opts.framegen = FrameGen::Dlss4x;
         push_to_larp_ini(&data, &opts, GpuVendor::Nvidia, true).unwrap();

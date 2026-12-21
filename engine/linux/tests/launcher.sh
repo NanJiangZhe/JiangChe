@@ -254,7 +254,7 @@ for mode in prepare-shaders translate; do
     mapfile -d '' -t args < "$RECORD"
     [[ ${#args[@]} == 4 && ${args[1]} == "$mode" && ${args[2]} == "Z:${game_dir//\//\\}" && ${args[3]} == --pipelines ]]
 done
-pack="$scratch/external ' 日本 \$shader"
+pack="$scratch/external ' custom \$shader"
 mkdir "$pack"
 printf shader > "$pack/test.dxil"
 LARP_SHADER_REPLACE="$pack" LARP_MFG_UNLOCKER=/run/media/test/mfg/file.dll \

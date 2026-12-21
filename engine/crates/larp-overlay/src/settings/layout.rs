@@ -29,8 +29,8 @@ pub(super) fn is_zh(view: &SettingsView) -> bool {
         .any(|t| t.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)))
 }
 
-pub(super) fn reset_label(view: &SettingsView) -> &'static str {
-    if is_zh(view) { "恢复默认" } else { RESET }
+pub(super) fn reset_label(_view: &SettingsView) -> &'static str {
+    RESET
 }
 
 pub(super) fn tabs(view: &SettingsView) -> impl Iterator<Item = (usize, Rect)> + '_ {

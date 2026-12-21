@@ -1,6 +1,6 @@
-//! 首页主视觉的帧表（由 assets/hero 里的 JPEG 生成）。
+//! Frame table for the home hero animation (generated from JPEGs in assets/hero).
 //!
-//! 15 fps 丝滑完整 30 秒循环，1440px 高清画质（-q:v 4）。
+//! Smooth 30-second loop at 15 fps, 1440px resolution (-q:v 4).
 
 pub const FRAMES: [&[u8]; 450] = [
     include_bytes!("../assets/hero/001.jpg"),

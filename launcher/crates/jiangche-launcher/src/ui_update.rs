@@ -1,4 +1,4 @@
-//! 首页上的「检查更新」卡片。
+//! Check-for-updates card on the home page.
 
 use eframe::egui::{self, vec2};
 
@@ -14,7 +14,7 @@ fn sum_bytes(entries: &[crate::update::Entry]) -> u64 {
     entries.iter().map(|entry| entry.size).sum()
 }
 
-/// 让 `manifest::format_bytes` 能用 `Display` 直接拼进字符串。
+/// Allows `manifest::format_bytes` to format directly via `Display`.
 struct ByteSize(u64);
 
 impl std::fmt::Display for ByteSize {
@@ -26,9 +26,8 @@ impl std::fmt::Display for ByteSize {
 /// Disabled in the English edition (overwrite upgrades only via Setup).
 pub fn section(_app: &mut App, _ui: &mut egui::Ui) {}
 
-/// 启动时的更新公告：清单版本比本机新、又带了网盘地址（不能自动下载）时弹出来。
-/// 不挡操作：点「稍后」或右上角关掉，本次会话不再出现；「忽略此版本」记进
-/// `update-skipped.txt`，以后也不再为它弹。
+/// Startup release-notes popup: shown when the manifest version is newer and includes a manual download link.
+/// Non-blocking: dismissing hides it for this session; skipping saves to `update-skipped.txt`.
 /// Disabled in the English edition.
 pub fn announcement(_app: &mut App, _ctx: &egui::Context) {}
 
@@ -39,7 +38,7 @@ pub fn release_notes_window(app: &mut App, ctx: &egui::Context) {
     }
     let mut close = false;
     let mut copied = false;
-    // 窗口高度必须跟着屏幕走：矮屏（1366×768 之类）上固定 520 会把底部按钮挤出屏幕，关不掉。
+    // Window height tracks the screen so short displays (e.g. 1366x768) never clip bottom buttons.
     let screen_h = ctx.content_rect().height();
     let avail_h = (screen_h - crate::ui_chrome::TOP_NAV_HEIGHT - 48.0).max(280.0);
     let body_h = (avail_h * 0.65).clamp(160.0, 340.0);

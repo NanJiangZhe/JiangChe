@@ -223,10 +223,8 @@ mod tests {
         assert_eq!(language_tag("ru-RU"), Some("ru"));
         assert_eq!(language_tag("ru_RU.UTF-8"), Some("ru"));
         assert_eq!(language_tag("tr-TR"), Some("tr"));
-        assert_eq!(language_tag("ZH_cn.UTF-8@Hans"), Some("zh-CN"));
-        assert_eq!(language_tag("zh-Hant-TW"), Some("zh-TW"));
-        assert_eq!(language_tag("zh-HK"), Some("zh-TW"));
-        assert_eq!(language_tag("  zh-CN  "), Some("zh-CN"));
+        assert_eq!(language_tag("zh-CN"), None);
+        assert_eq!(language_tag("zh-TW"), None);
         assert_eq!(language_tag(""), None);
         assert_eq!(language_tag("xx-YY"), None);
     }
@@ -235,15 +233,15 @@ mod tests {
     fn explicit_overrides_environment_and_system_while_auto_uses_system() {
         let tag = |idx: usize| CATALOGS[idx].tag;
 
-        assert_eq!(tag(select_index(Some("en"), Some("zh-CN"), ["zh-CN"])), "en");
-        assert_eq!(tag(select_index(Some("   "), Some("zh-CN"), ["en"])), "zh-CN");
+        assert_eq!(tag(select_index(Some("en"), Some("fr"), ["fr"])), "en");
+        assert_eq!(tag(select_index(Some("   "), Some("fr"), ["en"])), "fr");
         assert_eq!(
-            tag(select_index(Some("auto"), Some("en"), ["xx_YY.UTF-8", "zh_CN.UTF-8"])),
-            "zh-CN"
+            tag(select_index(Some("auto"), Some("en"), ["xx_YY.UTF-8", "fr_FR.UTF-8"])),
+            "fr"
         );
         assert_eq!(tag(select_index(None, Some("SYSTEM"), ["de-DE"])), "de");
         // An unknown explicit tag falls back to English rather than picking a different language.
-        assert_eq!(tag(select_index(Some("xx-YY"), Some("zh-CN"), ["zh-CN"])), "en");
+        assert_eq!(tag(select_index(Some("xx-YY"), Some("fr"), ["fr"])), "en");
     }
 
     #[test]
@@ -262,8 +260,8 @@ mod tests {
     fn display_width_counts_cjk_double_and_latin_single() {
         assert_eq!(display_width("Settings"), 8);
         assert_eq!(display_width("Français / Türkçe / Łódź"), 24);
-        assert_eq!(display_width("设置 Settings"), 13);
-        assert_eq!(display_width("繁體中文"), 8);
+        assert_eq!(display_width("\u{8bbe}\u{7f6e} Settings"), 13);
+        assert_eq!(display_width("\u{7e41}\u{9ad4}\u{4e2d}\u{6587}"), 8);
     }
 
     fn placeholders(text: &str) -> BTreeSet<&str> {
@@ -283,7 +281,7 @@ mod tests {
     #[test]
     fn every_catalog_is_sorted_unique_complete_and_keeps_english_placeholders() {
         let english = &CATALOGS[ENGLISH];
-        assert_eq!(CATALOGS.len(), 11, "expected 11 bundled languages");
+        assert_eq!(CATALOGS.len(), 9, "expected 9 bundled languages");
         let mut seen_names = Vec::<&str>::new();
         for locale in CATALOGS {
             for id in std::iter::once(locale.tag).chain(locale.aliases.iter().copied()) {

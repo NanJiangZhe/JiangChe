@@ -57,8 +57,8 @@ impl GpuVendor {
             GpuVendor::Nvidia => "NVIDIA".to_string(),
             GpuVendor::Amd => "AMD".to_string(),
             GpuVendor::Intel => "Intel".to_string(),
-            GpuVendor::Other(id) => format!("厂商 0x{id:04X}"),
-            GpuVendor::Unknown => "未知".to_string(),
+            GpuVendor::Other(id) => format!("Vendor 0x{id:04X}"),
+            GpuVendor::Unknown => "Unknown".to_string(),
         }
     }
 }
@@ -138,10 +138,10 @@ pub fn vendor_of(adapters: &[Adapter]) -> GpuVendor {
     main_adapter(adapters).map_or(GpuVendor::Unknown, |a| GpuVendor::from_pci_id(a.vendor_id))
 }
 
-/// 检测 CPU 集成显卡（核显）：
-/// - 如果存在多块硬件显卡，非主独显且显存 < 2.5 GiB 的 Intel/AMD 适配器即为核显；
-/// - 如果系统只有一块硬件适配器且为 Intel UHD/Iris 或 AMD Radeon(TM) Graphics（显存 < 2.5 GiB），同样识别为核显；
-/// - 无核显处理器（如 i5-12490F / KF / Ryzen 无核显型号）返回 `None`。
+/// Detects a CPU integrated GPU (iGPU):
+/// - If multiple hardware GPUs exist, a non-primary Intel/AMD adapter with < 2.5 GiB VRAM counts as iGPU;
+/// - If only one hardware adapter exists and it is Intel UHD/Iris or AMD Radeon(TM) Graphics (< 2.5 GiB), treat as iGPU;
+/// - CPUs without integrated graphics (e.g. F/KF SKUs) return `None`.
 pub fn integrated_adapter(adapters: &[Adapter]) -> Option<&Adapter> {
     let main = main_adapter(adapters);
     let looks_igpu = |a: &Adapter| -> bool {
@@ -165,7 +165,7 @@ pub fn integrated_adapter(adapters: &[Adapter]) -> Option<&Adapter> {
                 || lower.contains("890m"));
         intel_igpu || amd_igpu
     };
-    // 优先找与主独显不同的核显
+    // Prefer an integrated adapter distinct from the primary discrete GPU.
     if let Some(m) = main {
         if let Some(igpu) = adapters.iter().find(|a| !a.software && a.name != m.name && looks_igpu(a)) {
             return Some(igpu);
@@ -194,7 +194,7 @@ pub fn gpu_upload_heap_supported() -> Result<bool, String> {
         ID3D12Device,
     };
     // The adapter the monitor is on, so the answer is about the card that will run the game.
-    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.map_err(|e| format!("DXGI 工厂创建失败：{e}"))?;
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.map_err(|e| format!("Failed to create DXGI factory: {e}"))?;
     let mut chosen = None;
     for i in 0.. {
         let adapter = match unsafe { factory.EnumAdapters1(i) } {
@@ -211,12 +211,12 @@ pub fn gpu_upload_heap_supported() -> Result<bool, String> {
             chosen = Some((size, adapter));
         }
     }
-    let (_, adapter) = chosen.ok_or_else(|| "找不到可用显卡".to_string())?;
+    let (_, adapter) = chosen.ok_or_else(|| "No usable GPU adapter found".to_string())?;
     // SAFETY: the adapter outlives the call; the device is released at the end of this scope.
     let mut device: Option<ID3D12Device> = None;
     unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device) }
-        .map_err(|e| format!("无法创建 D3D12 设备：{e}"))?;
-    let device = device.ok_or_else(|| "D3D12CreateDevice 没有返回设备".to_string())?;
+        .map_err(|e| format!("Failed to create D3D12 device: {e}"))?;
+    let device = device.ok_or_else(|| "D3D12CreateDevice returned no device".to_string())?;
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
     // SAFETY: `options` is exactly the size passed, and the interface is the one that fills it.
     let ok = unsafe {
@@ -227,7 +227,7 @@ pub fn gpu_upload_heap_supported() -> Result<bool, String> {
         )
     };
     ok.map_err(|e| {
-        format!("这张卡/这个系统回答不了这个问题（通常是 Windows 低于 11 24H2）：{e}")
+        format!("This GPU/OS cannot answer GPUUploadHeapSupported (usually Windows older than 11 24H2): {e}")
     })?;
     // `GPUUploadHeapSupported` is a `BOOL` alias in the bindings; `as_bool` keeps 0/1 honest.
     Ok(options.GPUUploadHeapSupported.as_bool())
@@ -281,18 +281,18 @@ mod tests {
         assert_eq!(vendor_of(&[]), GpuVendor::Unknown);
     }
 
-    /// 真的去问一次 D3D12：这是启动器里唯一能如实回答「这张卡有没有可映射显存」的地方。
-    /// 不断言具体真假（取决于跑测试的机器），只要求它能给出一个答案而不是崩掉。
+    /// Queries D3D12 directly for mappable GPU upload heap support without asserting a specific
+    /// true/false outcome (depends on the test machine's hardware and BIOS).
     #[test]
     fn the_upload_heap_question_is_answered_not_guessed() {
         match gpu_upload_heap_supported() {
             Ok(supported) => {
-                // 有答案就是好：真/假都由硬件和 BIOS 决定。
+                // Any concrete answer is valid (determined by hardware and BIOS).
                 let _ = supported;
             }
             Err(why) => {
-                // 没有答案也要说清原因，不能是空串或 panic。
-                assert!(!why.trim().is_empty(), "失败要给原因");
+                // Errors must include a non-empty explanation instead of panicking.
+                assert!(!why.trim().is_empty(), "failure must explain why");
             }
         }
     }

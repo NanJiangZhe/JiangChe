@@ -409,11 +409,11 @@ pub fn sync(on: bool) -> Result<Option<String>, String> {
     set(on).map(Some)
 }
 
-/// 按显存大小返回推荐的 NVIDIA 着色器堆上限（MiB）：
-/// - ≤ 10 GB（6 GB / 8 GB 显卡，如 3070 / 4060）：`1024` MiB；
-/// - 12 – 20 GB（12 GB / 16 GB 显卡，如 4070 / 4080 / 5080）：`2048` MiB；
-/// - ≥ 22 GB（24 GB / 32 GB 旗舰卡，如 3090 / 4090 / 5090）：`4096` MiB；
-/// - 显存未知（0）：`None`。
+/// Returns the recommended NVIDIA shader heap limit (MiB) based on VRAM size:
+/// - <= 10 GB (6 GB / 8 GB GPUs, e.g. 3070 / 4060): `1024` MiB;
+/// - 12 - 20 GB (12 GB / 16 GB GPUs, e.g. 4070 / 4080 / 5080): `2048` MiB;
+/// - >= 22 GB (24 GB / 32 GB flagships, e.g. 3090 / 4090 / 5090): `4096` MiB;
+/// - Unknown VRAM (0): `None`.
 pub fn recommended_shader_heap_mb(vram_bytes: u64) -> Option<u32> {
     let mb = vram_bytes / (1024 * 1024);
     if mb == 0 {
@@ -427,8 +427,8 @@ pub fn recommended_shader_heap_mb(vram_bytes: u64) -> Option<u32> {
     }
 }
 
-/// 将 MiB 转为 NVIDIA DRS DWORD 字节值：`0x001ABC0F` 是 32 位无符号整数，
-/// 4096 MiB（`2^32`）刚好超出 `u32` 1 字节，因此封顶到 1 MiB 页对齐的 `0xFFF0_0000`（4095 MiB）防溢出归零。
+/// Converts MiB to the NVIDIA DRS DWORD byte value: `0x001ABC0F` is a 32-bit unsigned int,
+/// and 4096 MiB (`2^32`) overflows `u32` by 1 byte, so cap at 1 MiB page-aligned `0xFFF0_0000` (4095 MiB) to prevent wrapping to zero.
 pub fn shader_heap_bytes_of(mb: u32) -> Option<u32> {
     if mb == 0 {
         None
@@ -439,8 +439,8 @@ pub fn shader_heap_bytes_of(mb: u32) -> Option<u32> {
     }
 }
 
-/// 读取当前 `larp.exe`（回退 `victory.exe`）在 NVIDIA 驱动配置中的着色器堆大小（MiB）。
-/// 返回 `Ok(None)` 表示尚未设置（沿用驱动默认 512 MiB）。
+/// Reads the current shader heap size (MiB) in the NVIDIA driver profile for `larp.exe` (falling back to `victory.exe`).
+/// Returns `Ok(None)` when unset (uses the driver default of 512 MiB).
 pub fn get_shader_heap_mb() -> Result<Option<u32>, String> {
     let nvapi = Nvapi::load()?;
     let session = nvapi.open()?;
@@ -460,8 +460,8 @@ pub fn get_shader_heap_mb() -> Result<Option<u32>, String> {
     result
 }
 
-/// 部分系统优化工具或旧版 Profile Inspector 会把 `nvdrsdb0.bin`/`nvdrsdb1.bin` 设为只读，
-/// 导致即便管理员身份调用 `NvAPI_DRS_SaveSettings` 也会返回 `-175`；写入前先自动解除只读属性。
+/// Some tweaking tools or older Profile Inspector builds mark `nvdrsdb0.bin`/`nvdrsdb1.bin` read-only,
+/// causing `NvAPI_DRS_SaveSettings` to return `-175` even when elevated; clear read-only before writing.
 fn clear_nv_drs_readonly() {
     let dir = std::path::Path::new(r"C:\ProgramData\NVIDIA Corporation\Drs");
     for name in ["nvdrsdb0.bin", "nvdrsdb1.bin", "nvdrssel.bin"] {
@@ -476,7 +476,7 @@ fn clear_nv_drs_readonly() {
     }
 }
 
-/// 将 `larp.exe`（以及已存在配置时的 `victory.exe`）的 NVIDIA 着色器堆（`0x001ABC0F`）设为 `mb` MiB。
+/// Sets the NVIDIA shader heap (`0x001ABC0F`) to `mb` MiB for `larp.exe` (and `victory.exe` if its profile exists).
 pub fn set_shader_heap_mb(mb: u32) -> Result<String, String> {
     clear_nv_drs_readonly();
     let bytes = shader_heap_bytes_of(mb)
@@ -492,7 +492,7 @@ pub fn set_shader_heap_mb(mb: u32) -> Result<String, String> {
             unsafe { write(session, profile, &mut *setting, 0, 0) },
             "SetSetting(shader_heap)",
         )?;
-        // 若 `victory.exe` 已有独立驱动配置，同步写入同一上限，兼容两种启动路径。
+        // If `victory.exe` has its own driver profile, mirror the limit to cover both launch paths.
         if let Some(v_profile) = nvapi.profile_of_exe(session, EXE)?
             && v_profile != profile
         {
@@ -504,15 +504,15 @@ pub fn set_shader_heap_mb(mb: u32) -> Result<String, String> {
             unsafe { nvapi.function::<OnSession>(0xFCBC_7E14, 0)?(session) },
             "SaveSettings",
         )?;
-        Ok(format!("{made}NVIDIA 着色器堆已设为 {mb} MiB"))
+        Ok(format!("{made}NVIDIA shader heap set to {mb} MiB"))
     })();
     nvapi.close(session);
     result
 }
 
-/// 按本机显存自动把 NVIDIA 着色器堆设为 1024 MiB（≤8 GB）或 2048 MiB（12–16 GB+）；
-/// 若驱动里已经达到或超过目标值则直接跳过，不重复写入。
-/// 成功后同时写入 `bin\shader-heap.txt`，避免 `victory.exe` shim 再次弹出提权框。
+/// Automatically sets the NVIDIA shader heap based on local VRAM (1024 MiB for <= 8 GB, 2048 MiB for 12-16 GB+);
+/// skips writing if the driver is already at or above the target.
+/// On success, also writes `bin\shader-heap.txt` so the `victory.exe` shim does not re-prompt for elevation.
 pub fn sync_shader_heap(
     vram_bytes: u64,
     bin_dir: Option<&std::path::Path>,
@@ -535,7 +535,7 @@ pub fn sync_shader_heap(
         let _ = std::fs::write(dir.join("shader-heap.txt"), want.to_string());
     }
     Ok(Some(format!(
-        "{msg}（适配本机 {} GB 显存，防 0x887A0005 设备丢失）",
+        "{msg} (tuned for {} GB VRAM to prevent 0x887A0005 device lost)",
         crate::specs::round_gb(vram_bytes)
     )))
 }
@@ -566,7 +566,7 @@ mod tests {
     fn shader_heap_scales_with_vram_tier() {
         assert_eq!(recommended_shader_heap_mb(0), None);
         assert_eq!(recommended_shader_heap_mb(6u64 << 30), Some(1024));
-        // 8 GB 卡在 DXGI 中常报 ~8017 MiB
+        // 8 GB GPUs often report ~8017 MiB via DXGI
         assert_eq!(recommended_shader_heap_mb(8017u64 << 20), Some(1024));
         assert_eq!(recommended_shader_heap_mb(8u64 << 30), Some(1024));
         assert_eq!(recommended_shader_heap_mb(12u64 << 30), Some(2048));

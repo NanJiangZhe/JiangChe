@@ -1,10 +1,10 @@
-//! 启动器里的背景音乐：`music\` 目录下的曲子按文件名顺序循环播放。
+//! Launcher background music: loops tracks inside `music\` sorted by filename.
 //!
-//! 只做三件事：放、停、换下一首。开关由设置决定（默认关），游戏启动时自动暂停、
-//! 退出后接着放——玩家在游戏里听到的永远是游戏自己的声音。
+//! Play, pause, and skip tracks; disabled by default in Settings, automatically paused while
+//! the game runs, and resumed afterward.
 //!
-//! 用 `rodio`（纯 Rust：cpal 走 WASAPI，symphonia 解 mp3 / flac / ogg / wav），
-//! 不依赖系统里的任何播放器。
+//! Uses `rodio` (pure Rust: cpal/WASAPI + symphonia for mp3/flac/ogg/wav), no external player needed.
+/// Supported extensions (m4a/aac excluded because symphonia omits AAC by default).
 
 use std::fs::File;
 use std::io::BufReader;
@@ -14,15 +14,15 @@ use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 
 use crate::lyrics::Lyrics;
 
-/// 认得的扩展名。m4a / aac 不在里面：symphonia 默认不带 AAC 解码器。
+/// Supported extensions (m4a/aac excluded because symphonia omits AAC by default).
 const EXTENSIONS: [&str; 4] = ["mp3", "flac", "ogg", "wav"];
 
-/// 玩家放音乐的目录（软件目录下的 `music\`）。
+/// Folder where users drop background tracks (`<app_root>\music\`).
 pub fn folder(app_root: &Path) -> PathBuf {
     app_root.join("music")
 }
 
-/// 扫一遍目录：只收认得的格式，按文件名排序（01-、02- 这种前缀就是播放顺序）。
+/// Scans `music\` for supported audio files sorted alphabetically by filename.
 pub fn scan(app_root: &Path) -> Vec<PathBuf> {
     let dir = folder(app_root);
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -48,27 +48,27 @@ pub fn scan(app_root: &Path) -> Vec<PathBuf> {
     tracks
 }
 
-/// 一首歌的显示名：文件名去掉扩展名。
+/// Display title derived from filename without extension.
 fn title_of(path: &Path) -> String {
     path.file_stem()
         .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "未知曲目".to_string())
+        .unwrap_or_else(|| "Unknown track".to_string())
 }
 
-/// 一首 MP3 的时长：**没有 Xing/Info 头的 CBR 文件**，`Decoder::total_duration()` 返回 `None`
-/// （symphonia 只从 Xing/VBRI 头取时长），于是进度条画不出来、`seek()` 也会在第一步就返回。
-/// 跳转本身是好的（`try_seek` 照样返回 `Ok`），缺的只是总长度。
+/// Computes MP3 duration by counting MPEG frame headers (works for CBR/VBR without Xing/VBRI tags).
 ///
-/// 这里自己数帧：跳过 ID3v2，按 4 字节帧头累计采样数。CBR/VBR 都成立，几毫秒跑完 8 MB。
+/// Symphonia only reads length from Xing/VBRI headers, so CBR files without one return `None`
+/// from `total_duration()`, breaking progress bars and seeking. Counting frame headers handles
+/// both CBR and VBR quickly.
 fn mp3_duration(path: &Path) -> Option<std::time::Duration> {
     let bytes = std::fs::read(path).ok()?;
     mp3_duration_of(&bytes)
 }
 
-/// [`mp3_duration`] 的纯函数部分（测试用）。
+/// Pure function backing [`mp3_duration`] (used by tests).
 fn mp3_duration_of(bytes: &[u8]) -> Option<std::time::Duration> {
     let mut at = 0usize;
-    // ID3v2：10 字节头 + 同步安全整数长度（有 footer 再加 10）。
+    // Skip ID3v2: 10-byte header + synchsafe size (+10 if footer present).
     if bytes.get(..3) == Some(b"ID3") && bytes.len() >= 10 {
         let size = ((bytes[6] as usize & 0x7f) << 21)
             | ((bytes[7] as usize & 0x7f) << 14)
@@ -76,7 +76,7 @@ fn mp3_duration_of(bytes: &[u8]) -> Option<std::time::Duration> {
             | (bytes[9] as usize & 0x7f);
         at = 10 + size + if bytes[5] & 0x10 != 0 { 10 } else { 0 };
     }
-    // Layer III 的比特率表（kbps），按 MPEG 版本分。
+    // Layer III bitrate tables (kbps) per MPEG version.
     const MPEG1: [u32; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
     const MPEG2: [u32; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
     const RATES: [u32; 3] = [44100, 48000, 32000];
@@ -84,9 +84,9 @@ fn mp3_duration_of(bytes: &[u8]) -> Option<std::time::Duration> {
     let mut rate: u32 = 0;
     while at + 4 <= bytes.len() {
         let h = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        // 同步字 + Layer III（两位 01）。
+        // Sync word + Layer III (01).
         if h & 0xffe0_0000 != 0xffe0_0000 || (h >> 17) & 0b11 != 0b01 {
-            // ID3v1（"TAG"）或填充：到结尾就停。
+            // ID3v1 ("TAG") or padding: stop at end of audio stream.
             break;
         }
         let version = (h >> 19) & 0b11; // 3=MPEG1, 2=MPEG2, 0=MPEG2.5
@@ -124,24 +124,23 @@ fn mp3_duration_of(bytes: &[u8]) -> Option<std::time::Duration> {
     })
 }
 
-/// 播放器。`OutputStream` 必须一直活着，声音才会继续；它不实现 `Send`，
-/// 所以整个结构体留在界面线程里（`eframe::App` 就在主线程跑）。
+/// Background music player. `OutputStream` is `!Send` and stays on the UI thread.
 pub struct Music {
-    /// 设备句柄：扔了声音就断，所以和设备一起存着。
+    /// Output device handle kept alive for the duration of playback.
     stream: Option<(OutputStream, OutputStreamHandle)>,
     sink: Option<Sink>,
     tracks: Vec<PathBuf>,
     index: usize,
-    /// 设置里的开关：关掉就什么都不放。
+    /// Enabled flag from Settings.
     wanted: bool,
-    /// 因为游戏在跑而临时停下来。
+    /// Temporarily paused while the game is running.
     paused_for_game: bool,
     volume: f32,
-    /// 当前曲目的总时长（解不出来就是 `None`，进度条按 0 画）。
+    /// Total duration of the active track (`None` if undecodable).
     duration: Option<std::time::Duration>,
-    /// 同名的 `.lrc`（没有就没有歌词）。
+    /// Optional sidecar `.lrc` lyrics.
     lyrics: Option<Lyrics>,
-    /// 上一次失败的原因，界面上显示一次就行。
+    /// Most recent audio error, displayed once in the UI.
     pub error: Option<String>,
 }
 
@@ -163,7 +162,7 @@ impl Default for Music {
 }
 
 impl Music {
-    /// 打开音频设备（拿不到就记下原因，界面照常能用，只是没声音）。
+    /// Opens the default audio output device; records the error without breaking the UI if unavailable.
     fn ensure_stream(&mut self) -> bool {
         if self.stream.is_some() {
             return true;
@@ -174,13 +173,13 @@ impl Music {
                 true
             }
             Err(error) => {
-                self.error = Some(format!("打不开音频设备：{error}"));
+                self.error = Some(format!("Failed to open audio device: {error}"));
                 false
             }
         }
     }
 
-    /// 重新扫目录（换歌、加歌之后调用）。若音乐开关开着且之前没曲可播，扫到后立即开播。
+    /// Rescans `music\`, starting playback immediately if enabled and previously empty.
     pub fn rescan(&mut self, app_root: &Path) {
         self.tracks = scan(app_root);
         if self.index >= self.tracks.len() {
@@ -203,7 +202,7 @@ impl Music {
         self.sink.as_ref().is_some_and(|sink| !sink.is_paused() && !sink.empty())
     }
 
-    /// 当前曲目的名字（没有就是空）。
+    /// Active track title, or empty string if none.
     pub fn title(&self) -> String {
         self.tracks
             .get(self.index)
@@ -222,7 +221,7 @@ impl Music {
         }
     }
 
-    /// 设置里的开关变了：开就从头放，关就停。
+    /// Applies the Settings toggle (starts playback when enabled, stops when disabled).
     pub fn set_wanted(&mut self, on: bool, app_root: &Path) {
         if self.wanted == on {
             return;
@@ -252,7 +251,7 @@ impl Music {
         }
     }
 
-    /// 从当前曲目开头放（换歌 / 第一次播）。
+    /// Starts playback from the beginning of the current track.
     fn play_current(&mut self) {
         self.stop();
         self.duration = None;
@@ -268,21 +267,21 @@ impl Music {
         let sink = match sink {
             Ok(sink) => sink,
             Err(error) => {
-                self.error = Some(format!("音频输出失败：{error}"));
+                self.error = Some(format!("Audio output failed: {error}"));
                 return;
             }
         };
         let file = match File::open(&path) {
             Ok(file) => file,
             Err(error) => {
-                self.error = Some(format!("{}：{error}", path.display()));
+                self.error = Some(format!("{}: {error}", path.display()));
                 return;
             }
         };
         match Decoder::new(BufReader::new(file)) {
             Ok(source) => {
-                // 时长要在 append 之前取（append 会把 source 移走）。
-                // 没有 Xing 头的 CBR：解码器给不出总长，自己数帧补上（否则进度条没法用）。
+                // Read duration before appending (append consumes `source`).
+                // Fall back to frame counting for CBR MP3s without Xing headers.
                 self.duration = source.total_duration().or_else(|| {
                     path.extension()
                         .and_then(|e| e.to_str())
@@ -300,7 +299,7 @@ impl Music {
                 self.error = None;
             }
             Err(error) => {
-                self.error = Some(format!("{} 解不开：{error}", path.display()));
+                self.error = Some(format!("Failed to decode {}: {error}", path.display()));
             }
         }
     }
@@ -327,7 +326,7 @@ impl Music {
         self.play_current();
     }
 
-    /// 这首歌的封面：同名的 jpg / jpeg / png / webp（没有就没有）。
+    /// Optional cover image sharing the track stem (jpg/jpeg/png/webp).
     pub fn cover(&self) -> Option<PathBuf> {
         let track = self.tracks.get(self.index)?;
         ["jpg", "jpeg", "png", "webp"]
@@ -336,7 +335,7 @@ impl Music {
             .find(|path| path.is_file())
     }
 
-    /// 放到哪儿了。`try_seek` 之后也会立刻反映出来。
+    /// Current playback position (updates immediately after `try_seek`).
     pub fn position(&self) -> std::time::Duration {
         self.sink.as_ref().map(|sink| sink.get_pos()).unwrap_or_default()
     }
@@ -349,7 +348,7 @@ impl Music {
         self.lyrics.as_ref()
     }
 
-    /// 点进度条跳转：`fraction` 是 0..1。
+    /// Seeks to `fraction` (0.0..=1.0) of the track duration.
     pub fn seek(&mut self, fraction: f32) {
         let Some(total) = self.duration else { return };
         let fraction = fraction.clamp(0.0, 1.0);
@@ -359,7 +358,7 @@ impl Music {
         }
     }
 
-    /// 游戏起来了：停下来（玩家要听游戏的声音）。
+    /// Pauses playback when the game starts.
     pub fn pause_for_game(&mut self) {
         self.paused_for_game = true;
         if let Some(sink) = &self.sink {
@@ -367,7 +366,7 @@ impl Music {
         }
     }
 
-    /// 游戏退了：设置还开着就接着放。
+    /// Resumes playback when the game exits (if still enabled).
     pub fn resume_after_game(&mut self) {
         self.paused_for_game = false;
         if !self.wanted {
@@ -379,7 +378,7 @@ impl Music {
         }
     }
 
-    /// 每帧调一次：一首放完了就换下一首（单曲循环的错觉靠它）。
+    /// Called each frame to advance to the next track when the current one finishes.
     pub fn poll(&mut self) {
         if !self.wanted || self.paused_for_game {
             return;
@@ -404,7 +403,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let music = dir.path().join("music");
         std::fs::create_dir_all(&music).expect("dir");
-        for name in ["02-第二首.mp3", "01-第一首.flac", "说明.txt", "10-最后.ogg"] {
+        for name in ["02-second.mp3", "01-first.flac", "readme.txt", "10-last.ogg"] {
             std::fs::write(music.join(name), b"x").expect("write");
         }
         let tracks = scan(dir.path());
@@ -412,8 +411,8 @@ mod tests {
             .iter()
             .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
             .collect();
-        assert_eq!(names, vec!["01-第一首.flac", "02-第二首.mp3", "10-最后.ogg"]);
-        assert_eq!(title_of(&tracks[0]), "01-第一首");
+        assert_eq!(names, vec!["01-first.flac", "02-second.mp3", "10-last.ogg"]);
+        assert_eq!(title_of(&tracks[0]), "01-first");
     }
 
     #[test]
@@ -422,8 +421,8 @@ mod tests {
         assert!(scan(dir.path()).is_empty());
     }
 
-    /// 没有 Xing 头的 CBR：`total_duration()` 给 `None`，得自己数帧。
-    /// 10 帧 MPEG1 Layer III / 320 kbps / 44.1 kHz = 10 × 1152 采样 = 0.261 s。
+    /// CBR MP3 without Xing header: 10 MPEG1 Layer III frames @ 320 kbps / 44.1 kHz = ~0.261 s.
+    /// 10 MPEG1 Layer III frames @ 320 kbps / 44.1 kHz = 10 * 1152 samples = 0.261 s.
     #[test]
     fn a_cbr_mp3_without_a_xing_header_still_has_a_length() {
         let frame_len = 144 * 320_000 / 44_100; // 1044
@@ -433,18 +432,18 @@ mod tests {
             frame[..4].copy_from_slice(&[0xff, 0xfb, 0xe0, 0x00]);
             bytes.extend_from_slice(&frame);
         }
-        let d = mp3_duration_of(&bytes).expect("要能数出时长");
+        let d = mp3_duration_of(&bytes).expect("should compute duration");
         assert!((d.as_secs_f64() - 10.0 * 1152.0 / 44_100.0).abs() < 0.01, "{d:?}");
     }
 
-    /// ID3v2 头要跳过，不能把它当成音频帧。
+    /// ID3v2 header must be skipped instead of parsed as audio frames.
     #[test]
     fn the_id3_tag_is_stepped_over() {
         let frame_len = 144 * 320_000 / 44_100;
         let mut tag = vec![0u8; 10];
         tag[..3].copy_from_slice(b"ID3");
         tag[5] = 0;
-        // 同步安全整数：100 字节
+        // Synchsafe integer: 100 bytes
         tag[6..10].copy_from_slice(&[0, 0, 0, 100]);
         let mut bytes = tag.clone();
         bytes.extend(std::iter::repeat_n(0u8, 100));
@@ -453,7 +452,7 @@ mod tests {
             frame[..4].copy_from_slice(&[0xff, 0xfb, 0xe0, 0x00]);
             bytes.extend_from_slice(&frame);
         }
-        let d = mp3_duration_of(&bytes).expect("跳过 ID3 后仍要有时长");
+        let d = mp3_duration_of(&bytes).expect("should compute duration after skipping ID3v2");
         assert!((d.as_secs_f64() - 4.0 * 1152.0 / 44_100.0).abs() < 0.01, "{d:?}");
     }
 }

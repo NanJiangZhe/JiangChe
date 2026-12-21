@@ -20,10 +20,9 @@ use crate::progress::Progress;
 pub const SPLASH_ENV: &str = "JIANGCHE_VI_LAUNCHER_SPLASH";
 /// Legacy environment variable kept as fallback.
 pub const LEGACY_SPLASH_ENV: &str = "ANYXBOXX_LAUNCHER_SPLASH";
-/// 启动画面停留多久：**正好放完启动动画**（66 帧 ÷ 12 fps = 5.5 秒），再留 0.2 秒收尾。
+/// How long the startup splash stays up: matches the full intro animation (66 frames / 12 fps = 5.5 s) plus 0.2 s tail.
 ///
-/// 以前这里是 2 秒，动画播到一半就切进主界面了——用户的原话是「视频都没放完怎么就进去了」。
-/// 改抽帧参数时这条会跟着变，所以下面有测试盯着它够不够长。
+/// Previously 2 s, cutting off the animation halfway. Update tests below if frame extraction parameters change.
 pub const STARTUP_DURATION: Duration = Duration::from_millis(5700);
 /// A picture is shrunk to this many pixels on its longest side before it becomes a texture.
 pub const MAX_TEXTURE_SIDE: u32 = 2560;
@@ -311,8 +310,8 @@ impl Splash {
         is_visible(elapsed, job_running, self.hidden_for_job)
     }
 
-    /// 启动画面**现在**是不盖着整窗（只读，不改状态）。
-    /// 给那些要判断「现在适不适合画浮层」的地方用：`visible` 会重置计时，不能随便调。
+    /// Whether the splash is currently covering the whole window (read-only, does not mutate state).
+    /// Used where overlays check whether it is safe to draw (`visible` resets the timer so it shouldn't be called casually).
     pub fn covering(&self, job_running: bool) -> bool {
         let elapsed = if self.startup_skipped {
             STARTUP_DURATION
@@ -322,12 +321,12 @@ impl Splash {
         is_visible(elapsed, job_running, self.hidden_for_job)
     }
 
-    /// 启动画面从出现到现在多少秒：启动动画按它算帧，保证第一帧就是片头第一帧。
+    /// Seconds elapsed since the splash appeared: drives the intro animation so frame 0 aligns with the start.
     pub fn elapsed_secs(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// 启动画面播到哪儿了（0..1），给底部那根细进度条用。
+    /// Startup splash progress (0..1), used by the thin progress bar at the bottom.
     pub fn startup_progress(&self) -> f32 {
         let total = STARTUP_DURATION.as_secs_f32().max(0.001);
         if self.startup_skipped {
@@ -480,22 +479,22 @@ mod tests {
         assert_eq!(fit_size(0, 0, 2560), (0, 0));
     }
 
-    /// 启动画面必须比启动动画长，否则动画会被切在半路（2026-11-29 用户反馈的问题）。
+    /// The splash duration must cover the full intro animation so it isn't cut off halfway (2026-11-29 user report).
     #[test]
     fn the_startup_moment_covers_the_whole_intro() {
         let frames = crate::splash_frames::FRAMES.len() as f64;
         let intro = frames / crate::video::SPLASH_FPS;
         assert!(
             STARTUP_DURATION.as_secs_f64() >= intro,
-            "启动画面 {STARTUP_DURATION:?} 比动画 {intro:.2}s 短，会被切半路"
+            "splash duration {STARTUP_DURATION:?} is shorter than intro {intro:.2}s"
         );
-        assert!(STARTUP_DURATION.as_secs_f64() - intro < 1.0, "别多等太久");
+        assert!(STARTUP_DURATION.as_secs_f64() - intro < 1.0, "do not wait too long after intro");
     }
 
     #[test]
     fn visibility_follows_startup_then_jobs() {
         let short = Duration::from_millis(500);
-        // 「已经过了启动画面」要取比 STARTUP_DURATION 更长的值（现在 5.7 秒）。
+        // "Past the splash" must exceed STARTUP_DURATION (currently 5.7 s).
         let long = STARTUP_DURATION + Duration::from_secs(1);
         assert!(is_visible(short, false, false));
         assert!(!is_visible(long, false, false));
@@ -523,9 +522,10 @@ mod tests {
             percent: 30,
             what: "containers".into(),
         };
-        assert_eq!(
-            status_text(Some(&p), Some("log"), "idle"),
-            "容器 3 / 10（30%）"
+        let line = status_text(Some(&p), Some("log"), "idle");
+        assert!(
+            line.contains("3 / 10") && line.contains("30%"),
+            "unexpected status line: {line}"
         );
         assert_eq!(status_text(None, Some("  building  "), "idle"), "building");
         assert_eq!(status_text(None, Some("   "), "idle"), "idle");

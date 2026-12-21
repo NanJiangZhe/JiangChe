@@ -1,33 +1,33 @@
-//! 启动前清一次内存：修剪各进程的工作集、刷文件缓存、清待机列表。
+//! Pre-launch memory cleanup: trims process working sets, flushes the file cache, and purges standby lists.
 //!
-//! 玩法是「进游戏前把别的东西占着的闲置内存还回系统」，不是魔法——它改变的是**待机列表**和
-//! 各进程已映射但长期没碰的页，所以对「显存/内存被浏览器和启动器自己吃满」这种情况最有效。
-//! 移植自作者自己的 MemoryCleaner（`MemoryOptimizer.cs`，逐进程修剪以避免误伤游戏进程）。
+//! Returns idle pages and standby memory back to the OS before the game starts - most helpful when
+//! browsers or background apps hold significant RAM. Ported from the author's MemoryCleaner
+//! (`MemoryOptimizer.cs`, trimming per-process to avoid disrupting the game).
 //!
-//! 全部是尽力而为：拿不到权限、某个进程打不开，都跳过，不报错——清理失败不该挡住进游戏。
+//! Best-effort: processes that cannot be opened or adjusted are silently skipped so cleanup never blocks launch.
 
-/// 一次清理的结果。
+/// Result of a memory cleanup pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Outcome {
-    /// 可用物理内存增加了多少字节（待机列表被还回来的部分）。
+    /// Bytes of physical memory reclaimed (primarily from the standby list).
     pub freed: u64,
-    /// 清理后的可用物理内存。
+    /// Available physical memory after cleanup.
     pub available: u64,
-    /// 修剪了几个进程。
+    /// Number of processes trimmed.
     pub trimmed: u32,
-    /// 物理内存总量。
+    /// Total physical RAM.
     pub total_phys: u64,
-    /// 提交上限（物理内存 + 页面文件）。
+    /// Commit limit (physical RAM + page file).
     pub commit_limit: u64,
-    /// 还能提交多少。
+    /// Remaining commit headroom.
     pub commit_free: u64,
 }
 
 impl Outcome {
-    /// 给人看的一行：`释放 3.2 GB · 现在可用 12.4 GB · 提交可用 30.1 GB（上限 34.2 GB）`。
+    /// Human-readable summary line: e.g. `Freed 3.2 GB - Available 12.4 GB - Commit free 30.1 GB (limit 34.2 GB)`.
     pub fn line(&self) -> String {
         format!(
-            "释放 {} · 现在可用 {} · 提交可用 {}（上限 {}）· 修剪了 {} 个进程",
+            "Freed {} - Available {} - Commit free {} (limit {}) - Trimmed {} processes",
             crate::manifest::format_bytes(self.freed),
             crate::manifest::format_bytes(self.available),
             crate::manifest::format_bytes(self.commit_free),
@@ -36,11 +36,10 @@ impl Outcome {
         )
     }
 
-    /// 页面文件太小（或者干脆关掉）时给一句实话。
+    /// Warns if the page file is too small or disabled.
     ///
-    /// 这个引擎一次会提交好几个 GB（4K 的渲染目标堆就是 8 GB 一次提交）。提交用尽时
-    /// Windows 报的是 `0xc000012d`，连错误报告程序 WerFault 都起不来——玩家看到的
-    /// 就是「应用程序无法正常启动(0xc000012d)」，看起来像程序坏了，其实是虚拟内存不够。
+    /// This engine commits several GB at once (4K render-target heaps alone can take 8 GB).
+    /// Exhausting commit causes `0xc000012d` where even WerFault cannot launch.
     pub fn commit_warning(&self) -> Option<String> {
         if self.commit_limit == 0 || self.total_phys == 0 {
             return None;
@@ -48,18 +47,18 @@ impl Outcome {
         let slack = self.commit_limit.saturating_sub(self.total_phys);
         if slack < 512 << 20 {
             return Some(format!(
-                "页面文件几乎没有：提交上限 {} 只比物理内存多 {}。这款引擎一次要提交几个 GB，\
-                 4K / 光追时会以 0xc000012d（提交限额用尽）退出。\
-                 设置 → 系统 → 系统信息 → 高级系统设置 → 性能「设置」→ 高级 → 虚拟内存「更改」，\
-                 选「系统管理的大小」，重启后再试。",
+                "Page file is nearly disabled: commit limit {} is only {} above physical RAM. \
+                 This engine commits several GB and may exit with 0xc000012d (out of commit) at 4K / RT. \
+                 Open Settings -> System -> About -> Advanced system settings -> Performance Settings -> \
+                 Advanced -> Virtual memory Change, select \"System managed size\", and reboot.",
                 crate::manifest::format_bytes(self.commit_limit),
                 crate::manifest::format_bytes(slack)
             ));
         }
         if self.commit_free < 2 << 30 {
             return Some(format!(
-                "提交内存只剩 {}（4K 一开局就要几个 GB）：先关掉浏览器/其它游戏，\
-                 或者把虚拟内存改大一点，否则会报 0xc000012d。",
+                "Only {} of commit memory remaining (4K needs several GB at startup). \
+                 Close browsers/other games or increase virtual memory to avoid 0xc000012d.",
                 crate::manifest::format_bytes(self.commit_free)
             ));
         }
@@ -67,7 +66,7 @@ impl Outcome {
     }
 }
 
-/// 名字里的这些进程不碰：碰了会闪屏、托盘重画，甚至让桌面卡一下。
+/// System processes skipped to avoid screen flicker, tray redraws, or desktop hiccups.
 const PROTECTED: [&str; 13] = [
     "System",
     "Idle",
@@ -84,27 +83,26 @@ const PROTECTED: [&str; 13] = [
     "dwm",
 ];
 
-/// 清一次内存。失败只可能是「完全没法枚举进程」，那种情况返回 `Err`。
+/// Runs a memory cleanup pass; returns `Err` only if processes cannot be enumerated at all.
 pub fn clean() -> Result<Outcome, String> {
     platform::clean()
 }
 
-/// 物理内存（GB，向下取整）；读不到时 0。
+/// Physical RAM in whole GB (rounded down), or 0 if unavailable.
 #[cfg(windows)]
 pub fn physical_gb() -> u32 {
     (platform::figures().1 / (1 << 30)) as u32
 }
 
-/// 物理内存（GB，向下取整）；读不到时 0。
+/// Physical RAM in whole GB (rounded down), or 0 if unavailable.
 #[cfg(not(windows))]
 pub fn physical_gb() -> u32 {
     0
 }
 
-/// 启动时的一句话：这台机器几乎没有页面文件。
+/// Startup notice when the page file is missing or nearly disabled.
 ///
-/// 8 GB 卡的显存一溢出就落到共享内存，也就是占系统提交。页面文件关掉时提交上限≈物理内存，
-/// 一顶穿就是 `0xc000012d`（连 WerFault 都起不来）。这条挂在启动提示上，玩家不用翻控制台。
+/// VRAM spillover on 8 GB GPUs hits system commit; without a page file that triggers `0xc000012d`.
 #[cfg(windows)]
 pub fn page_file_warning() -> Option<String> {
     let (_, total, limit, _) = platform::figures();
@@ -114,10 +112,10 @@ pub fn page_file_warning() -> Option<String> {
     let slack = limit.saturating_sub(total);
     (slack < 1 << 30).then(|| {
         format!(
-            "这台机器没有（或几乎没有）页面文件，提交上限只比物理内存多 {}：\
-             8 GB 卡显存溢出时会占系统内存，提交用尽就以 0xc000012d 退出。\
-             设置 → 系统 → 系统信息 → 高级系统设置 → 性能「设置」→ 高级 → 虚拟内存，\
-             改成「系统管理的大小」后重启。",
+            "Page file is missing or nearly disabled (commit limit is only {} above physical RAM). \
+             VRAM overflow on 8 GB GPUs consumes system commit and exits with 0xc000012d when exhausted. \
+             Open Settings -> System -> About -> Advanced system settings -> Performance Settings -> \
+             Advanced -> Virtual memory, set \"System managed size\", and reboot.",
             crate::manifest::format_bytes(slack)
         )
     })
@@ -143,7 +141,7 @@ mod platform {
     const TOKEN_QUERY: u32 = 0x0008;
     const SE_PRIVILEGE_ENABLED: u32 = 0x0002;
 
-    /// `SystemInformationClass`：文件缓存工作集 / 内存列表 / 注册表协调 / 合并物理内存。
+    /// `SystemInformationClass` values for file cache, memory list, registry reconcile, and page combining.
     const SYSTEM_FILE_CACHE_INFORMATION_EX: i32 = 81;
     const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
     const SYSTEM_REGISTRY_RECONCILIATION_INFORMATION: i32 = 155;
@@ -244,15 +242,15 @@ mod platform {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// 打开 `SeProfileSingleProcessPrivilege` 和 `SeIncreaseQuotaPrivilege`：清待机列表要它。
-    /// 没有管理员权限时会失败——那就不清待机列表，修剪工作集照样做。
+    /// Enables `SeProfileSingleProcessPrivilege` and `SeIncreaseQuotaPrivilege` (required for standby purge).
+    /// Silently skipped without elevation; working-set trimming still runs.
     fn privileges() {
         for name in [
             "SeProfileSingleProcessPrivilege",
             "SeIncreaseQuotaPrivilege",
         ] {
             let mut token: Handle = std::ptr::null_mut();
-            // SAFETY: 全部是 Win32 调用的常规参数；失败就跳过。
+            // SAFETY: standard Win32 calls; failures are safely skipped.
             unsafe {
                 if OpenProcessToken(
                     GetCurrentProcess(),
@@ -290,7 +288,7 @@ mod platform {
         figures().0
     }
 
-    /// `(可用物理内存, 物理内存总量, 提交上限, 可提交)`。
+    /// Returns `(avail_phys, total_phys, commit_limit, commit_free)`.
     pub(super) fn figures() -> (u64, u64, u64, u64) {
         let mut status = MemoryStatusEx {
             length: std::mem::size_of::<MemoryStatusEx>() as u32,
@@ -303,12 +301,12 @@ mod platform {
             avail_virtual: 0,
             avail_extended_virtual: 0,
         };
-        // SAFETY: 结构体按 Win32 的定义排布，长度字段已填好。
+        // SAFETY: struct layout matches Win32 definition and `length` is initialized.
         unsafe {
             if GlobalMemoryStatusEx(&mut status) == 0 {
                 (0, 0, 0, 0)
             } else {
-                // `total_page_file` 就是提交上限，`avail_page_file` 是还能提交的量。
+                // `total_page_file` is the commit limit; `avail_page_file` is available commit.
                 (
                     status.avail_phys,
                     status.total_phys,
@@ -319,11 +317,11 @@ mod platform {
         }
     }
 
-    /// 进程的映像名（不带 .exe）；打不开就是空。
+    /// Process image name without `.exe`, or empty string if inaccessible.
     fn image_name(process: Handle) -> String {
         let mut buffer = [0u16; 520];
         let mut size = buffer.len() as u32;
-        // SAFETY: 缓冲区在栈上，size 是它的容量。
+        // SAFETY: buffer lives on the stack and `size` holds its capacity.
         let ok = unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut size) };
         if ok == 0 {
             return String::new();
@@ -340,7 +338,7 @@ mod platform {
     fn trim_all() -> u32 {
         let mut pids = vec![0u32; 4096];
         let mut needed = 0u32;
-        // SAFETY: 缓冲区长度按字节给，EnumProcesses 只写这一块。
+        // SAFETY: `bytes` matches the buffer capacity in bytes.
         let ok = unsafe {
             EnumProcesses(
                 pids.as_mut_ptr(),
@@ -358,7 +356,7 @@ mod platform {
             if pid == 0 || pid == me {
                 continue;
             }
-            // SAFETY: 句柄用完即关；打不开（系统进程、别的用户）就跳过。
+            // SAFETY: handle is closed immediately after use; inaccessible processes are skipped.
             unsafe {
                 let process = OpenProcess(
                     PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
@@ -385,7 +383,7 @@ mod platform {
         trimmed
     }
 
-    /// 文件缓存：`MaximumWorkingSet = -1` 让它自己缩回去。
+    /// File cache: setting `MaximumWorkingSet = usize::MAX` triggers trimming.
     fn flush_file_cache() {
         let mut info = FileCacheInformationEx {
             current_size: 0,
@@ -398,7 +396,7 @@ mod platform {
             transition_repurpose_count: 0,
             flags: 0,
         };
-        // SAFETY: 传的是这个结构体的地址和长度，类号按未文档化的约定。
+        // SAFETY: passes valid struct pointer and size matching the undocumented info class.
         unsafe {
             NtSetSystemInformation(
                 SYSTEM_FILE_CACHE_INFORMATION_EX,
@@ -408,11 +406,11 @@ mod platform {
         }
     }
 
-    /// `3` 修改页列表、`4` 待机列表、`5` 低优先级待机列表。
+    /// `3` = modified page list, `4` = standby list, `5` = low-priority standby list.
     fn purge_memory_lists() {
         for value in [3i32, 4, 5] {
             let mut info = value;
-            // SAFETY: 这个类就收一个 int。
+            // SAFETY: this info class takes a single i32 command value.
             unsafe {
                 NtSetSystemInformation(
                     SYSTEM_MEMORY_LIST_INFORMATION,
@@ -424,7 +422,7 @@ mod platform {
     }
 
     fn reconcile_and_combine() {
-        // SAFETY: 这两个类都不收参数（或收一个全零的结构体）。
+        // SAFETY: registry reconciliation takes no payload; combine takes a zeroed struct.
         unsafe {
             NtSetSystemInformation(
                 SYSTEM_REGISTRY_RECONCILIATION_INFORMATION,
@@ -468,7 +466,7 @@ mod platform {
     use super::Outcome;
 
     pub fn clean() -> Result<Outcome, String> {
-        Err("只有 Windows 能清内存".to_string())
+        Err("Memory cleanup is only supported on Windows".to_string())
     }
 }
 
@@ -490,12 +488,12 @@ mod tests {
         assert!(line.contains("3.0 GB"), "{line}");
         assert!(line.contains("12.0 GB"), "{line}");
         assert!(line.contains("87"), "{line}");
-        // 「提交可用 / 上限」必须写在这行里：0xc000012d 的时候只有这组数字能说明问题。
+        // Include commit free/limit so 0xc000012d diagnostics are clear.
         assert!(line.contains("30.0 GB") && line.contains("40.0 GB"), "{line}");
-        assert!(outcome.commit_warning().is_none(), "提交宽裕时不该多嘴");
+        assert!(outcome.commit_warning().is_none(), "no warning when commit headroom is ample");
     }
 
-    /// 页面文件关掉（提交上限 ≈ 物理内存）要直接被点名，并给出改虚拟内存的路径。
+    /// Disabled/tiny page file must be flagged with guidance on enabling virtual memory.
     #[test]
     fn no_page_file_is_called_out() {
         let outcome = Outcome {
@@ -506,12 +504,12 @@ mod tests {
             commit_limit: 16 * 1024 * 1024 * 1024 + (100 << 20),
             commit_free: 3 * 1024 * 1024 * 1024,
         };
-        let warning = outcome.commit_warning().expect("应当提示页面文件不足");
+        let warning = outcome.commit_warning().expect("should warn on missing page file");
         assert!(warning.contains("0xc000012d"), "{warning}");
-        assert!(warning.contains("虚拟内存"), "{warning}");
+        assert!(warning.contains("Virtual memory"), "{warning}");
     }
 
-    /// 提交快用完（还有页面文件，但只剩一点）也要说。
+    /// Low remaining commit should also warn even when a page file exists.
     #[test]
     fn little_commit_left_is_called_out() {
         let outcome = Outcome {
@@ -525,14 +523,14 @@ mod tests {
         assert!(outcome.commit_warning().is_some_and(|text| text.contains("0xc000012d")));
     }
 
-    /// 真清一次：至少不该报错，而且能报出「可用多少」。
+    /// Live cleanup should succeed and report positive memory statistics.
     #[cfg(windows)]
     #[test]
     fn cleaning_reports_the_memory_it_left() {
         let outcome = clean().expect("clean");
-        assert!(outcome.available > 0, "可用内存应当读得到");
-        assert!(outcome.trimmed > 0, "总该修剪到几个进程");
-        assert!(outcome.commit_limit > 0, "提交上限应当读得到");
-        assert!(outcome.commit_limit >= outcome.total_phys, "提交上限不该小于物理内存");
+        assert!(outcome.available > 0, "available memory should be readable");
+        assert!(outcome.trimmed > 0, "should trim at least some processes");
+        assert!(outcome.commit_limit > 0, "commit limit should be readable");
+        assert!(outcome.commit_limit >= outcome.total_phys, "commit limit must be >= physical RAM");
     }
 }

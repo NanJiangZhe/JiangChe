@@ -11,19 +11,19 @@ use serde::{Deserialize, Serialize};
 use crate::options::LaunchOptions;
 use crate::session::Settings;
 
-/// 设置文件的版本。改动默认值时靠它做一次性迁移。
+/// Settings file schema version. Used for one-time migrations when defaults change.
 ///
-/// 2：`mouse_keyboard` 的默认值从「开」改成「关」。旧默认把所有人的手柄吃掉了（引擎只要拿到
-/// 键位文件就不再问 XInput），所以旧文件里那个 `true` 不能当成玩家的选择，要重置一次。
-/// 3（v2.0.0）：`bvh_stub` 默认改开（不开光追时省 320+ 无效派发/帧，零重译）；
-/// `engine_features` 重置回自动（Darner 实测采样标记在 3090 上也慢 10 ms/帧）。
-/// 4（v5.0.4）：Apple 浅色磨砂液态玻璃主题全面上线。
-/// 5（v5.0.4 重构版）：一次性迁移至全新 Apple Studio 浅色磨砂视觉体系（`light_mode = true`，`glass_opacity = 0.80`），之后仍可在右上角自由切换暗黑。
-/// 6（v5.0.5）：默认启用汉化版 TKC 原生动作级键鼠（`tkc_controls = true`，游戏内 F9 呼出菜单；纯手柄/DualSense 自动互斥，自动模式支持键鼠手柄共生）。
-/// 7（v5.0.7）：默认开启 LMB 同款 16× 各向异性过滤（`aniso_16 = true`）并关闭过高锐化（`sharpen = Off`），兼顾高级质感与零闪烁。
+/// 2: `mouse_keyboard` default changed from on to off. The old default hijacked controllers
+///    (once the engine receives a keybind file it stops polling XInput), so old `true` must reset once.
+/// 3 (v2.0.0): `bvh_stub` defaults on (saves 320+ wasted dispatches/frame without RT, zero recompile);
+///    `engine_features` reset to auto (sample-shading flags measured 10 ms/frame slower even on 3090).
+/// 4 (v5.0.4): Apple light frosted liquid-glass theme rolled out.
+/// 5 (v5.0.4 redesign): one-time migration to Apple Studio light frosted look (`light_mode = true`, `glass_opacity = 0.80`); dark mode still toggleable top-right.
+/// 6 (v5.0.5): TKC native action-level keyboard & mouse enabled by default (`tkc_controls = true`, F9 menu in-game; auto-yields to pure gamepad/DualSense).
+/// 7 (v5.0.7): 16x anisotropic filtering enabled (`aniso_16 = true`) and excessive sharpening disabled (`sharpen = Off`) by default.
 pub const SCHEMA: u32 = 7;
 
-/// 背景音乐的默认音量。15%：开机自动响起时柔和不吵耳。
+/// Default background music volume. 15% keeps startup playback gentle.
 fn default_music_volume() -> f32 {
     0.15
 }
@@ -47,72 +47,72 @@ pub struct Stored {
     pub jobs: u32,
     pub skip_process_check: bool,
     /// Keep the launcher open after the game started.
-    /// Darner 数据文件夹（配置/存档/日志，`DARNER_HOME`）；空 = 便携目录 `engine-home`。
+    /// Darner data folder (config/saves/logs, `DARNER_HOME`); empty = portable `engine-home`.
     #[serde(default)]
     pub home_dir: String,
-    /// 着色器缓存目录；空 = 本机默认位置。
+    /// Shader cache directory; empty = local default location.
     #[serde(default)]
     pub cache_dir: String,
-    /// 自定义存档/数据文件夹（`LARP_DATA_DIR`）；空 = 默认 `<整合包>\data`。
+    /// Custom save/data folder (`LARP_DATA_DIR`); empty = default `<modpack>\data`.
     #[serde(default)]
     pub save_dir: String,
     pub keep_open_after_launch: bool,
     pub always_rewarm: bool,
-    /// 启动器背景音乐与音量（老文件没有：默认开、0.20）。
+    /// Launcher background music toggle and volume (missing in older files: default on, 0.15).
     #[serde(default = "default_true")]
     pub music: bool,
     #[serde(default = "default_music_volume")]
     pub music_volume: f32,
-    /// 老文件没有这一项：默认开着（启动游戏后缩起来）。
+    /// Missing in older files: default on (minimize launcher after game starts).
     #[serde(default = "default_true")]
     pub minimize_on_launch: bool,
-    /// 启动时加载内置修改器（兼容旧版 settings.toml；新版以 `trainer_mode` 为准）。
+    /// Load built-in trainer on launch (legacy settings.toml compat; superseded by `trainer_mode`).
     #[serde(default = "default_true")]
     pub mods_enabled: bool,
-    /// 游戏内修改器单选模式（`ghst` / `world_smith` / `off`）。
+    /// In-game trainer mode (`ghst` / `world_smith` / `off`).
     #[serde(default)]
     pub trainer_mode: Option<crate::mods::TrainerMode>,
-    /// 启动游戏时开启原生电台字幕（默认关，需先安装可选组件）。
+    /// Enable native radio subtitles on launch (default off; requires optional component install).
     #[serde(default)]
     pub subtitles_enabled: bool,
-    /// 电台字幕显示位置（默认顶部居中，不挡剧情字幕）。
+    /// Radio subtitle position (default top-center to avoid covering story subtitles).
     #[serde(default = "default_true")]
     pub subtitles_top: bool,
-    /// 电台字幕双语显示（默认中英双语）。
+    /// Bilingual radio subtitles toggle (default on).
     #[serde(default = "default_true")]
     pub subtitles_bilingual: bool,
-    /// 实验性 DLSS 5（藏在「进阶与排错」，默认关）。
+    /// Experimental DLSS 5 (under Advanced & Troubleshooting, default off).
     #[serde(default)]
     pub dlss5_enabled: bool,
-    /// 已看过的版本更新公告（如 `"2.0.0"`）。
+    /// Last seen release announcement version (e.g. `"2.0.0"`).
     #[serde(default)]
     pub seen_release: String,
-    /// 光线追踪模式：`true` = 完整光追，`false` = 路线A去重度光追阴影提帧（兼容旧配置）。
+    /// Ray tracing mode: `true` = full RT, `false` = Path A (no heavy RT shadows) for better FPS (legacy compat).
     #[serde(default)]
     pub full_ray_tracing: bool,
-    /// 3 档光追开关：`0` = 路线A，`1` = 完整光追，`2` = 彻底关闭全部光追（`LARP_NO_RT=1`）。
+    /// 3-tier RT switch: `0` = Path A, `1` = full RT, `2` = RT fully disabled (`LARP_NO_RT=1`).
     #[serde(default)]
     pub rt_tier: Option<u8>,
-    /// 液态玻璃透明度（0.45–0.95）。
+    /// Liquid glass opacity (0.45-0.95).
     #[serde(default = "default_glass_opacity")]
     pub glass_opacity: f32,
-    /// 琉璃液态玻璃主题色序号（0–7）。
+    /// Liquid glass theme palette index (0-7).
     #[serde(default)]
     pub theme_palette: u8,
-    /// 亮白 / 暗黑主题：`true` = Apple 浅色磨砂液态玻璃，`false` = 暗黑液态玻璃。
+    /// Light / dark theme: `true` = Apple light frosted glass, `false` = dark liquid glass.
     #[serde(default = "default_true")]
     pub light_mode: bool,
-    /// CPU/GPU 硬件检测自动调优开关（默认开）。
+    /// Automatic CPU/GPU hardware detection and tuning (default on).
     #[serde(default = "default_true")]
     pub auto_hw_opt: bool,
-    /// 上次自动调优时的硬件指纹。
+    /// Hardware fingerprint from the last auto-tuning run.
     #[serde(default)]
     pub last_hw_fingerprint: String,
-    /// 自定义环境变量覆盖（每行 `KEY=VALUE`）。
+    /// Custom environment variable overrides (one `KEY=VALUE` per line).
     #[serde(default)]
     pub overrides: String,
     pub options: LaunchOptions,
-    /// 版本号；0 表示没写过（老文件）。
+    /// Schema version; 0 means unversioned (legacy file).
     #[serde(default)]
     pub schema: u32,
 }
@@ -157,22 +157,22 @@ impl Stored {
     pub fn into_settings(self) -> Settings {
         let mut options = self.options;
         if self.schema < 2 {
-            // 老文件的 `mouse_keyboard = true` 是旧默认，不是玩家的选择：重置成手柄模式。
+            // Old `mouse_keyboard = true` was a stale default, not a user choice: reset to gamepad mode.
             options.mouse_keyboard = false;
         }
         if self.schema < 3 {
-            // v2.0.0 一次性迁移：开启跳过无用光追构建（零重译纯收益），并撤回老版 16 GB 强开采样标记。
+            // v2.0.0 one-time migration: enable BVH stub (zero-recompile win) and revert forced 16 GB sample-shading flag.
             options.bvh_stub = true;
             if options.engine_features == crate::options::EngineFeatures::On {
                 options.engine_features = crate::options::EngineFeatures::Auto;
             }
         }
         if self.schema < 6 {
-            // v5.0.5 一次性迁移：默认开启汉化版 TKC 原生动作级键鼠（之后玩家仍可在「操控与键鼠」随时自由开关）。
+            // v5.0.5 one-time migration: enable TKC native action-level controls by default (still toggleable under Controls).
             options.tkc_controls = true;
         }
         if self.schema < 7 {
-            // v5.0.7 一次性迁移：默认开启 16× 各向异性过滤并关闭过高锐化（配合头发阴影补丁与 VRS/体积雾优化）。
+            // v5.0.7 one-time migration: enable 16x anisotropic filtering and disable excessive sharpening by default.
             options.aniso_16 = true;
             options.sharpen = crate::options::Sharpen::Off;
         }
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(settings.xg_mode, XgMode::Real);
     }
 
-    /// 背景音乐默认 15%（开机自动响时柔和不吵耳）。玩家自己拖过的音量必须留住，不能被新默认盖掉。
+    /// Background music defaults to 15% (gentle on startup). User-adjusted volume must never be overwritten.
     #[test]
     fn the_music_default_is_quiet_but_a_chosen_volume_stays() {
         assert!((Settings::default().music_volume - 0.15).abs() < 1e-6);
@@ -368,19 +368,19 @@ mod tests {
         let old = dir.path().join("old.toml");
         std::fs::write(&old, "game_dir = \"E:\\\\G\"\n").expect("write");
         let settings = load(&old).expect("load").into_settings();
-        assert!((settings.music_volume - 0.15).abs() < 1e-6, "老文件没写音量：用新的安静默认");
-        assert!(settings.music, "老文件没写开关：仍然默认开");
+        assert!((settings.music_volume - 0.15).abs() < 1e-6, "legacy file without volume uses quiet default");
+        assert!(settings.music, "legacy file without toggle defaults to on");
 
         let mut chosen = sample();
         chosen.music_volume = 0.8;
         let path = dir.path().join("chosen.toml");
         save(&path, &Stored::from_settings(&chosen)).expect("save");
         let settings = load(&path).expect("load").into_settings();
-        assert!((settings.music_volume - 0.8).abs() < 1e-6, "玩家自己拖的音量不能被重置");
+        assert!((settings.music_volume - 0.8).abs() < 1e-6, "user-chosen volume must be preserved");
     }
 
-    /// 旧默认 `mouse_keyboard = true` 把所有人的手柄都吃掉了。老文件没写 schema，
-    /// 读到就把这个开关重置成手柄模式；玩家之后自己改的（schema = 2）要保住。
+    /// Old default `mouse_keyboard = true` hijacked controllers. Legacy files without schema reset it to gamepad mode;
+    /// choices saved at schema >= 2 are preserved.
     #[test]
     fn an_old_file_gets_the_gamepad_default_back_once() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -391,9 +391,9 @@ mod tests {
         )
         .expect("write");
         let settings = load(&old).expect("load").into_settings();
-        assert!(!settings.options.mouse_keyboard, "老默认不该当成玩家的选择");
+        assert!(!settings.options.mouse_keyboard, "old default should not be treated as user choice");
 
-        // 玩家自己选的（新文件）必须留住。
+        // User's own selection in a newer file must be preserved.
         let mut chosen = sample();
         chosen.options.mouse_keyboard = true;
         let path = dir.path().join("chosen.toml");

@@ -177,23 +177,23 @@ fn collect_dual_stats(panel: &larp_gpu::overlay::Panel) -> DualStats {
             low01_text = value;
         } else if low.contains("worst")
             || low.contains("max")
-            || name.contains("最慢")
-            || name.contains("峰值")
+            || low.contains("slowest")
+            || low.contains("peak")
         {
             max_text = value;
-        } else if (low == "vram" || name == "显存") && vram_used_mb == 0 {
+        } else if low == "vram" && vram_used_mb == 0 {
             if let Some((u, b)) = extract_mem_pair_mb(&value) {
                 vram_used_mb = u;
                 vram_budget_mb = b;
             } else if let Some(v) = extract_first_float(&value) {
                 vram_used_mb = (v * 1024.0).round() as u64;
             }
-        } else if (low.contains("budget") || name.contains("预算")) && vram_budget_mb == 0 {
+        } else if low.contains("budget") && vram_budget_mb == 0 {
             if let Some(v) = extract_first_float(&value) {
                 vram_budget_mb = (v * 1024.0).round() as u64;
             }
         } else if let Some(col) = name_rgb {
-            // Colored VRAM pool row (e.g. "显卡图形堆 174 MB") — NEVER confuse with GPU %!
+            // Colored VRAM pool row (e.g. "GPU graphics heap 174 MB") - NEVER confuse with GPU %!
             if pools.len() < 6 {
                 pools.push(PoolItem {
                     name,
@@ -201,7 +201,7 @@ fn collect_dual_stats(panel: &larp_gpu::overlay::Panel) -> DualStats {
                     color: col,
                 });
             }
-        } else if name.contains("驱动") || name.contains("其余") || name.contains("堆空闲") {
+        } else if low.contains("driver") || low.contains("other") || low.contains("heap free") {
             if pools.len() < 6 {
                 pools.push(PoolItem {
                     name,
@@ -209,9 +209,7 @@ fn collect_dual_stats(panel: &larp_gpu::overlay::Panel) -> DualStats {
                     color: (116, 132, 152),
                 });
             }
-        } else if !is_mem_val
-            && (low.contains("gpu") || name == "显卡" || name.contains("显卡负载"))
-        {
+        } else if !is_mem_val && low.contains("gpu") {
             gpu_text = value.clone();
             if let Some(p) = extract_first_float(&value) {
                 gpu_ratio = if val_low.contains('%') {
@@ -220,13 +218,10 @@ fn collect_dual_stats(panel: &larp_gpu::overlay::Panel) -> DualStats {
                     (p / 33.3).clamp(0.0, 1.0)
                 };
             }
-        } else if (name.contains("管线")
-            || name.contains("着色器")
-            || low.contains("pipeline")
+        } else if (low.contains("pipeline")
             || low.contains("shader")
             || low.contains("copy")
-            || name.contains("拷贝")
-            || name.contains("帧"))
+            || low.contains("frame"))
             && extra_config.len() < 3
         {
             extra_config.push((name, value));

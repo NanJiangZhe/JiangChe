@@ -1,12 +1,14 @@
-//! 手柄探测：XInput 的四个槽位里有没有东西。
+//! Controller detection: checks whether any of the four XInput slots is occupied.
 //!
-//! 只用来在设置里说一句话（「已检测到手柄」/「没检测到手柄」）。玩家最常见的疑问就是
-//! 「手柄不能用」——先把「引擎看不看得见你的手柄」这件事直接摆在他面前，比任何文档都管用。
+//! Used only to show a status line in Settings ("Controller detected" / "No controller detected").
+//! One of the most common player questions is "why isn't my controller working?" - showing directly
+//! whether the engine can see the controller helps more than any documentation.
 //!
-//! 引擎读的是同一套 XInput（`victory-hle/src/modules/gameinput.rs`），所以这里的结论和游戏里
-//! 是一致的；不一致只剩一种情况：手柄是 PS4/PS5 那种走 HID 的，XInput 里本来就没有。
+//! The engine reads the same XInput API (`victory-hle/src/modules/gameinput.rs`), so this matches
+//! in-game behavior; the only mismatch is HID-only controllers (such as PS4/PS5) that do not appear
+//! in XInput.
 
-/// 手柄的名字，`None` = 四个槽位都空。
+/// Connected controller label, or `None` if all four slots are empty.
 pub fn connected() -> Option<String> {
     platform::connected()
 }
@@ -28,7 +30,7 @@ mod platform {
                     for slot in 0..4u32 {
                         let mut state = XINPUT_STATE::default();
                         if unsafe { XInputGetState(slot, &mut state) } == 0 {
-                            found = Some(format!("XInput 槽位 {}", slot + 1));
+                            found = Some(format!("XInput Slot {}", slot + 1));
                             break;
                         }
                     }

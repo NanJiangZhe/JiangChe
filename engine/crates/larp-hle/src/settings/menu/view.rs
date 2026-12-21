@@ -121,19 +121,18 @@ fn hints(listening: bool) -> Vec<KeyHint> {
         keys: keys.iter().map(|k| (*k).into()).collect(),
         action: action.into(),
     };
-    let zh = is_zh();
     if listening {
         return vec![
-            hint(&["Esc"], if zh { "取消" } else { "Cancel" }),
-            hint(&["Delete"], if zh { "清除" } else { "Clear" }),
-            hint(&["F1"], if zh { "关闭" } else { "Hide" }),
+            hint(&["Esc"], "Cancel"),
+            hint(&["Delete"], "Clear"),
+            hint(&["F1"], "Hide"),
         ];
     }
     vec![
-        hint(&["↑", "↓"], if zh { "移动" } else { "Move" }),
-        hint(&["←", "→"], if zh { "调整" } else { "Change" }),
-        hint(&["Tab"], if zh { "切换分页" } else { "Next tab" }),
-        hint(&["F1"], if zh { "关闭" } else { "Hide" }),
+        hint(&["↑", "↓"], "Move"),
+        hint(&["←", "→"], "Change"),
+        hint(&["Tab"], "Next tab"),
+        hint(&["F1"], "Hide"),
     ]
 }
 
@@ -205,9 +204,9 @@ fn setting(s: &State, item: Item) -> Setting {
                     warn: true,
                 })
             } else if opt.env.is_some() && !def.at_launch() {
-                Some(if zh { "环境变量锁定" } else { "Environment" }.into())
+                Some("Environment".into())
             } else if matches!(opt.when(s.live), When::Start(_)) && saved != opt.running {
-                Some(if zh { "下次启动生效" } else { "Next start" }.into())
+                Some("Next start".into())
             } else {
                 None
             };
@@ -244,7 +243,7 @@ fn setting(s: &State, item: Item) -> Setting {
                     } else {
                         value.into()
                     }),
-                    tag: Some(if zh { "环境变量锁定" } else { "Environment" }.into()),
+                    tag: Some("Environment".into()),
                     changed: false,
                 };
             }
@@ -254,19 +253,14 @@ fn setting(s: &State, item: Item) -> Setting {
                 .as_ref()
                 .is_some_and(|rb| id == Id::Bind(rb.control_idx));
             let control = if id == Id::ResetDefaults && s.menu.armed {
-                Control::Button(if zh {
-                    "再按一次确认重置"
-                } else {
-                    "Press again to reset"
-                }
-                .into())
+                Control::Button("Press again to reset".into())
             } else {
                 let raw_ctrl = controls::control(id, pending, listening);
                 if zh { zh_control(raw_ctrl) } else { raw_ctrl }
             };
             let changed = !controls::is_default(id);
             let tag = controls::waits_for_start(id, pending)
-                .then(|| if zh { "下次启动生效" } else { "Next start" }.into());
+                .then(|| "Next start".into());
             Setting {
                 label: label.into(),
                 control,
@@ -278,11 +272,7 @@ fn setting(s: &State, item: Item) -> Setting {
 }
 
 fn fixed_info(title: &str, about: &str, var: &str) -> Info {
-    let about = if is_zh() {
-        format!("{about} 此项当前由环境变量 {var} 锁定。")
-    } else {
-        format!("{about} The environment variable {var} fixes this value.")
-    };
+    let about = format!("{about} The environment variable {var} fixes this value.");
     Info {
         title: title.into(),
         about,
@@ -377,9 +367,7 @@ fn info(s: &State, item: Item) -> Info {
                     };
                 }
                 let applies = if controls::next_start(id) {
-                    if zh { "下次启动生效" } else { "Next start" }
-                } else if zh {
-                    "立即生效"
+                    "Next start"
                 } else {
                     "Now"
                 };
@@ -399,8 +387,8 @@ fn info(s: &State, item: Item) -> Info {
                 )
             }
         };
-    facts.insert(0, (if zh { "生效时机" } else { "Applies" }.into(), applies));
-    facts.push((if zh { "默认值" } else { "Default" }.into(), default));
+    facts.insert(0, ("Applies".into(), applies));
+    facts.push(("Default".into(), default));
     Info {
         title,
         notice: if zh {
@@ -417,12 +405,7 @@ fn info(s: &State, item: Item) -> Info {
 fn status(s: &State, item: Item) -> Option<Status> {
     let zh = is_zh();
     let text = match item {
-        Item::Control(_) if s.menu.rebind.is_some() => if zh {
-            "请按下任意键盘按键或鼠标按键 (M1–M5)，按 Esc 取消。"
-        } else {
-            "Press a key or Mouse1 to Mouse5."
-        }
-        .into(),
+        Item::Control(_) if s.menu.rebind.is_some() => "Press a key or Mouse1 to Mouse5.".into(),
         Item::Control(_) => {
             let err = controls::active().err()?;
             if zh { zh_status(err) } else { err.to_owned() }
@@ -431,23 +414,13 @@ fn status(s: &State, item: Item) -> Option<Status> {
             let opt = option(s, key)?;
             if s.manager.is_none() && opt.def.target.in_block() && !opt.def.at_launch() {
                 return Some(Status {
-                    text: if zh {
-                        "当前游戏版本不支持调整此设置。"
-                    } else {
-                        "This game build cannot apply this setting."
-                    }
-                    .into(),
+                    text: "This game build cannot apply this setting.".into(),
                     problem: true,
                 });
             }
             if framegen::report(s, key).blocked && s.menu.frame_gen.running.is_none() {
                 return Some(Status {
-                    text: if zh {
-                        "当前未在运行帧生成。"
-                    } else {
-                        "Frame generation is not running."
-                    }
-                    .into(),
+                    text: "Frame generation is not running.".into(),
                     problem: true,
                 });
             }
@@ -457,14 +430,7 @@ fn status(s: &State, item: Item) -> Option<Status> {
                     .map(|i| opt.def.choices[i].value)
                     .or_else(|| default_value(s, opt));
                 let cur = value(opt, running);
-                if zh {
-                    format!(
-                        "本次运行：{}",
-                        crate::settings::darner::menu_ui::zh_value(&cur)
-                    )
-                } else {
-                    format!("This run: {cur}")
-                }
+                format!("This run: {cur}")
             } else {
                 let raw = crate::settings::ours_status(opt.def);
                 if zh { zh_status(&raw) } else { raw }
@@ -482,114 +448,15 @@ fn is_zh() -> bool {
 }
 
 fn zh_tab(name: &'static str) -> &'static str {
-    match name {
-        "Graphics" => "画面",
-        "Display" => "显示",
-        "Controls" => "操控",
-        "Key bindings" => "键位绑定",
-        "Advanced" => "进阶",
-        _ => name,
-    }
+    name
 }
 
 fn zh_group(title: &'static str, note: Option<&'static str>) -> (&'static str, Option<String>) {
-    let zh_title = match title {
-        "Image quality" => "画质与超分",
-        "Smoothness and response" => "流畅度与延迟",
-        "Detail" => "细节与密度",
-        "Effects" => "画面特效",
-        "Experimental" => "实验性功能",
-        "Screen" => "屏幕",
-        "Brightness and HDR" => "亮度与 HDR",
-        "Camera" => "视角",
-        "Overlays" => "叠加面板",
-        "Mouse" => "鼠标",
-        "Keyboard" => "键盘",
-        "Driving" => "驾驶",
-        "Controller" => "手柄",
-        "On foot" => "步行",
-        "Combat" => "战斗",
-        "Vehicles" => "载具",
-        "Aircraft" => "飞行器",
-        "Phone and menus" => "手机与菜单",
-        "Minigames" => "小游戏",
-        "Defaults" => "恢复默认",
-        "Rendering" => "渲染管线",
-        "Engine overrides" => "引擎高级覆写",
-        "Shadows and ray tracing" => "阴影与光追",
-        "Lighting and fog" => "光照与雾效",
-        "Water and reflections" => "水面与反射",
-        "Textures and distance" => "贴图与视距",
-        "World, vehicles and people" => "世界、载具与人物",
-        _ => title,
-    };
-    let zh_note = note.map(|n| {
-        if title == "Engine overrides" {
-            "主机原版未在 PC 上测试过的底层参数。部分可能无效，部分可能导致画面异常。".to_owned()
-        } else {
-            n.to_owned()
-        }
-    });
-    (zh_title, zh_note)
+    (title, note.map(str::to_owned))
 }
 
-fn zh_control_words(id: Id, en_label: &'static str, en_about: &'static str) -> (&'static str, &'static str) {
-    use crate::modules::gameinput::mnk;
-    match id {
-        Id::AimSensitivity => ("瞄准灵敏度", "游玩时也可直接按 [ 和 ] 键微调。"),
-        Id::StickSensitivity => ("武器轮灵敏度", "打开武器轮盘及鼠标模拟右摇杆时的移动速度。"),
-        Id::InvertY => ("反转 Y 轴", "勾选后鼠标向上移动时视角向下。"),
-        Id::WheelWeaponSwitch => ("滚轮切换武器", "同步控制武器轮盘切换，需开启「额外 PC 快捷键」。"),
-        Id::SprintMode => ("冲刺触发方式", "控制冲刺键的操作模式，请与游戏内手柄设置保持一致。"),
-        Id::NativeActions => ("额外 PC 快捷键", "为原版手柄共用的复合按键（如车灯、潜水、快速投掷）分配独立按键。"),
-        Id::AutoPadLayout => ("自动匹配手柄布局", "让步行键位自动对齐你在游戏内选择的手柄操作布局。"),
-        Id::PromptStyle => ("按键图标提示", "选择游戏界面显示的按键图标风格（自动 / 键鼠 / Xbox / PlayStation）。"),
-        Id::KeyboardDriving => ("键盘驾驶控制", "开启 PC 习惯的载具与飞行按键；游玩时按 F5 可临时切回步行按键。"),
-        Id::VehicleAutoCenter => ("载具视角自动回正", "控制驾驶时镜头回正到车头前方的时机。「自动」会在移动鼠标后等待 1.5 秒。"),
-        Id::ResetDefaults => ("重置所有键鼠设置", "将所有鼠标参数与键位绑定恢复为默认配置。"),
-        Id::Bind(i) => match mnk::CONTROLS.get(i).map(|m| m.key) {
-            Some("MoveUp") => ("向前移动 / 油门", "点击按钮后按新按键绑定，Esc 取消。（兼作载具油门）"),
-            Some("MoveDown") => ("向后移动 / 刹车", "点击按钮后按新按键绑定，Esc 取消。（兼作载具刹车倒车）"),
-            Some("MoveLeft") => ("向左移动 / 左转", "点击按钮后按新按键绑定，Esc 取消。（兼作转向）"),
-            Some("MoveRight") => ("向右移动 / 右转", "点击按钮后按新按键绑定，Esc 取消。（兼作转向）"),
-            Some("Sprint") => ("自动冲刺", "移动时按住即可按所选模式冲刺。点击后按新键绑定，Esc 取消。"),
-            Some("A") => ("冲刺 / 确认", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("X") => ("跳跃 / 攀爬", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LS") => ("下蹲", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("RS") => ("向后看", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("Dive") => ("水下潜水", "需开启「额外 PC 快捷键」。点击后按新键绑定，Esc 取消。"),
-            Some("RT") => ("开火", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LT") => ("瞄准", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("B") => ("换弹 / 取消", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LB") => ("武器轮盘", "按住后用鼠标选择武器。点击后按新键绑定，Esc 取消。"),
-            Some("RB") => ("进入掩体 / 车内射击", "步行进掩体，车内按此键可射击。点击后按新键绑定，Esc 取消。"),
-            Some("QuickThrow") => ("快速投掷 / 引爆", "需开启「额外 PC 快捷键」。点击后按新键绑定，Esc 取消。"),
-            Some("SwitchShoulder") => ("切换左右肩视角", "瞄准时生效，需开启「额外 PC 快捷键」。点击后按新键绑定，Esc 取消。"),
-            Some("Focus") => ("特殊能力", "一键触发双摇杆同时按下的特殊能力。点击后按新键绑定，Esc 取消。"),
-            Some("Y") => ("上下车", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("Handbrake") => ("手刹", "适用于开启「键盘驾驶控制」时的陆地载具。点击后按新键绑定，Esc 取消。"),
-            Some("Horn") => ("喇叭", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("Headlights") => ("车灯", "需开启「额外 PC 快捷键」。点击后按新键绑定，Esc 取消。"),
-            Some("VehicleAim") => ("车内瞄准", "需开启「额外 PC 快捷键」。点击后按新键绑定，Esc 取消。"),
-            Some("AircraftYawLeft") => ("飞机左偏航", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("AircraftYawRight") => ("飞机右偏航", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("AircraftPitchForward") => ("机头下俯", "需同时绑定俯仰两键才会生效。点击后按新键绑定，Esc 取消。"),
-            Some("AircraftPitchBack") => ("机头上仰", "需同时绑定俯仰两键才会生效。点击后按新键绑定，Esc 取消。"),
-            Some("AircraftGear") => ("起落架", "飞行时优先级高于快速投掷。点击后按新键绑定，Esc 取消。"),
-            Some("DpadRight") => ("互动", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("DpadUp") => ("手机", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("DpadLeft") => ("十字键左", "兼作菜单内向左移动。点击后按新键绑定，Esc 取消。"),
-            Some("View") => ("地图", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("Menu") => ("暂停菜单", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("DpadDown") => ("快捷菜单 / 切视角", "按住并按跳跃键可切换视角。点击后按新键绑定，Esc 取消。"),
-            Some("RightStickMouse") => ("鼠标模拟右摇杆", "按住时可用鼠标直接控制右摇杆。点击后按新键绑定，Esc 取消。"),
-            Some("LookUp") => ("右摇杆上", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LookDown") => ("右摇杆下", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LookLeft") => ("右摇杆左", "点击按钮后按新按键绑定，Esc 取消。"),
-            Some("LookRight") => ("右摇杆右", "点击按钮后按新按键绑定，Esc 取消。"),
-            _ => (en_label, en_about),
-        },
-    }
+fn zh_control_words(_id: Id, en_label: &'static str, en_about: &'static str) -> (&'static str, &'static str) {
+    (en_label, en_about)
 }
 
 fn zh_control(ctrl: Control) -> Control {
@@ -611,104 +478,21 @@ fn zh_control(ctrl: Control) -> Control {
 }
 
 fn zh_tag(tag: &str) -> String {
-    match tag {
-        "Not installed" => "未安装".into(),
-        "NVIDIA only" => "仅限 N 卡".into(),
-        "Restart required" => "需重启游戏".into(),
-        "Unavailable" => "暂不可用".into(),
-        "Not running" => "未运行".into(),
-        _ if tag.ends_with("x maximum") => {
-            let n = tag.trim_end_matches("x maximum").trim();
-            format!("最高 {n}x")
-        }
-        _ => tag.to_owned(),
-    }
+    tag.to_owned()
 }
 
 fn zh_applies(s: &str) -> std::borrow::Cow<'_, str> {
-    std::borrow::Cow::Borrowed(match s {
-        "Now" => "立即生效",
-        "Now, the picture resets once" => "立即生效（画面短暂重置）",
-        "Next start" => "下次启动生效",
-        "After a restart" => "重启游戏后生效",
-        "Not in this session" => "当前会话不可用",
-        "With upscaling on" => "开启超分后生效",
-        _ => s,
-    })
+    std::borrow::Cow::Borrowed(s)
 }
 
 fn zh_facts(facts: Vec<(String, String)>) -> Vec<(String, String)> {
     facts
-        .into_iter()
-        .map(|(k, v)| {
-            let zk = match k.as_str() {
-                "Generating now" => "当前运行".into(),
-                "Ready now" => "当前可用后端".into(),
-                _ => k,
-            };
-            let zv = match v.as_str() {
-                "Off" => "关".into(),
-                "None" => "无".into(),
-                _ => v,
-            };
-            (zk, zv)
-        })
-        .collect()
 }
 
 fn zh_notice(s: String) -> String {
-    match s.as_str() {
-        "Turn on DLSS, FSR or XeSS upscaling. Frame generation needs it." => {
-            "请先开启 DLSS、FSR 或 XeSS 超分辨率，帧生成依赖超分运行。".into()
-        }
-        "Turn on DLSS, FSR or XeSS upscaling, then restart the game." => {
-            "请先开启 DLSS、FSR 或 XeSS 超分辨率，然后重启游戏。".into()
-        }
-        "Frame generation does not support this game build." => {
-            "帧生成暂不支持当前游戏版本。".into()
-        }
-        _ if s.contains("loads only when the game starts") => {
-            "所选帧生成后端仅在启动游戏时载入，请重启游戏使其生效。".into()
-        }
-        _ if s.contains("Unlock frame generation") && s.contains("INT8") => {
-            "所选后端或高倍率需要启动器开启「解锁帧生成 / DLSS INT8」并重启游戏。".into()
-        }
-        _ if s.contains("frame generation is not installed") => {
-            "对应帧生成运行库尚未安装，请在启动器「系统与文件」页安装后重启游戏。".into()
-        }
-        _ if s.contains("needs an NVIDIA RTX GPU") => {
-            "DLSS 帧生成需要 NVIDIA RTX 显卡。".into()
-        }
-        _ if s.contains("stopped after repeated errors") => {
-            "该帧生成后端因连续异常已停止工作，请重启游戏重试。".into()
-        }
-        _ if s.contains("XeSS stays on until you restart") => {
-            "XeSS 会在本局游戏结束前继续生效，重启后切换为自动选择。".into()
-        }
-        _ if s.contains("XeSS was chosen when the game started") => {
-            "本次启动时已加载 XeSS，如需切换其它后端请重启游戏。".into()
-        }
-        _ if s.contains("is used until you restart the game") => {
-            "当前会话将继续使用启动时的帧生成后端，重启后切换为新选项。".into()
-        }
-        _ if s.starts_with("Runs at ") || s.starts_with("Active at ") => {
-            "当前帧生成已按此显卡支持的最大倍率运行。".into()
-        }
-        _ => s,
-    }
+    s
 }
 
 fn zh_status(s: &str) -> String {
-    match s {
-        "Keyboard and mouse controls are off." => {
-            "当前处于纯手柄或关闭键鼠状态，F1 内建键鼠修改已禁用。".into()
-        }
-        "No effect while HDR10 is inactive." => {
-            "Windows HDR10 未激活时此项不生效。".into()
-        }
-        _ if s.starts_with("Rain Fix unavailable.") => {
-            "雨滴修复在当前游戏版本中不可用（需要 1.0.2.1 天气 Hook）。".into()
-        }
-        _ => s.to_owned(),
-    }
+    s.to_owned()
 }

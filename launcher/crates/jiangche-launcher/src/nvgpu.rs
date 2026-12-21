@@ -1,51 +1,43 @@
-//! 给 `larp.exe` 打一条 NVIDIA 驱动配置（NVAPI 的 DRS，驱动自己的配置库）。
+//! Applies an NVIDIA driver profile setting for the engine via NVAPI DRS.
 //!
-//! 玩家反馈这个引擎玩几分钟必闪退。社区给的解法是在 NVIDIA Profile Inspector
-//! 里新建一个配置文件，把 **`0x001ABC0F`（Experimental - 着色器堆预留给的 VA 空间）**
-//! 从默认 `0x00000000`（驱动自选：DX12 512 MB）改成 `0x40000000`（1 GB），
-//! 再把这个配置绑到游戏的 exe 上。
+//! Sets `0x001ABC0F` (Experimental shader heap VA reservation) from the driver default
+//! (512 MB on DX12) to 1 GB (`0x40000000`), bound to the engine executable.
+//! Translated console shaders make the shader heap much larger than native PC games, so the
+//! default 512 MB VA quota can trigger device loss and crashes.
 //!
-//! 那个设置就是 `shader heap` 的虚拟地址空间配额。转译层把主机着色器全翻译成 PC 的
-//! DXIL，一个游戏进程里的着色器堆比原生游戏大得多，默认的 512 MB 会不够用，驱动
-//! 那边直接失败、设备丢失，游戏就闪退。
-//!
-//! 这里用同样的 NVAPI 接口把这条设置写进驱动，绑到 **`larp.exe`**（真正调 D3D12 的
-//! 那个进程；NVIDIA 的配置文件是按进程名匹配的，绑 `game_scarlett_master.exe` 在
-//! 转译层上没用），玩家不用装 Profile Inspector，也不用自己点。
+//! `TARGET_EXE` is the process actually calling D3D12 (NVIDIA profiles match by exe name).
 
 use std::ffi::c_void;
 
-/// `NvAPI_Status` 的 `NVAPI_OK`。
+/// `NvAPI_Status::NVAPI_OK`.
 const OK: i32 = 0;
-/// `NVAPI_END_ENUMERATION` 等非 0 值一律当失败处理，除非特别说明。
 
-/// `0x001ABC0F`：着色器堆的 VA 空间（字节，64 KB 的倍数）。
+/// `0x001ABC0F`: shader heap VA space quota (bytes, multiple of 64 KB).
 pub const SETTING_SHADER_HEAP_VA: u32 = 0x001A_BC0F;
-/// 默认：驱动自己选（DX12 512 MB / DX11 256 MB）。
+/// Default: driver-chosen (512 MB on DX12, 256 MB on DX11).
 pub const SHADER_HEAP_DEFAULT: u32 = 0x0000_0000;
-/// 社区解：1 GB。
+/// Community recommended value: 1 GB.
 pub const SHADER_HEAP_1GB: u32 = 0x4000_0000;
-/// 更大的两档，给显存/地址空间特别宽裕的机器。
+/// Larger tier for systems with ample VRAM/VA headroom.
 pub const SHADER_HEAP_2GB: u32 = 0x8000_0000;
-/// DX12 的默认值（512 MB），给界面标出来。
+/// DX12 default (512 MB), shown in the UI for comparison.
 pub const SHADER_HEAP_DX12_DEFAULT: u32 = 0x2000_0000;
 
-/// 目标进程名：NVIDIA 的配置文件按 exe 名匹配，转译层进程是它。
+/// Target process name matched by the NVIDIA driver profile.
 pub const TARGET_EXE: &str = "JiangCheVI.exe";
 
-/// `NVDRS_SETTING_UNION`：三个联合体成员里最大的那个是 `NVDRS_BINARY_SETTING`
-/// （4 字节长度 + 4096 字节数据 = 4100 字节）。写成只有 DWORD 那么大，整个结构会
-/// 少 8 KB，驱动回 -9（结构版本不对）。
+/// `NVDRS_SETTING_UNION`: sized for the largest member (`NVDRS_BINARY_SETTING`, 4100 bytes).
+/// Sizing it to a DWORD causes the driver to reject the struct with -9 (incompatible version).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct SettingValue {
     /// `u32PredefinedValue` / `u32CurrentValue`
     dword: u32,
-    /// `NVDRS_BINARY_SETTING.valueLength` 与其余空间；DWORD 类型用不到。
+    /// Remaining bytes of `NVDRS_BINARY_SETTING` (unused for DWORD settings).
     rest: [u8; BINARY_SETTING_LEN - 4],
 }
 
-/// `NVDRS_BINARY_SETTING` 的大小：`valueLength`(4) + `valueData[4096]`。
+/// Size of `NVDRS_BINARY_SETTING`: `valueLength` (4) + `valueData[4096]`.
 const BINARY_SETTING_LEN: usize = 4 + 4096;
 
 impl Default for SettingValue {
@@ -57,7 +49,7 @@ impl Default for SettingValue {
     }
 }
 
-/// `NVDRS_SETTING`：`nvapi.h` 的 `_NVDRS_SETTING_V1` 布局。
+/// `NVDRS_SETTING`: matches `_NVDRS_SETTING_V1` in `nvapi.h`.
 #[repr(C)]
 struct Setting {
     version: u32,
@@ -71,17 +63,17 @@ struct Setting {
     current_value: SettingValue,
 }
 
-/// `NVAPI_UNICODE_STRING_MAX`：2048 个 `NvU16` 码元。
+/// `NVAPI_UNICODE_STRING_MAX`: 2048 UTF-16 code units.
 const NAME_LEN: usize = 2048;
-/// `NVDRS_SETTING_TYPE` 的 `NVDRS_DWORD_TYPE`。
+/// `NVDRS_SETTING_TYPE::NVDRS_DWORD_TYPE`.
 const DWORD_TYPE: u32 = 0;
-/// `NVDRS_SETTING_LOCATION` 的 `NVDRS_CURRENT_PROFILE_LOCATION`。
+/// `NVDRS_SETTING_LOCATION::NVDRS_CURRENT_PROFILE_LOCATION`.
 const CURRENT_PROFILE_LOCATION: u32 = 0;
 
 impl Setting {
     fn dword(id: u32, value: u32) -> Setting {
         Setting {
-            // MAKE_NVAPI_VERSION(NVDRS_SETTING, 1)：结构体大小 | (1 << 16)。
+            // MAKE_NVAPI_VERSION(NVDRS_SETTING, 1): struct size | (1 << 16).
             version: (std::mem::size_of::<Setting>() as u32) | (1 << 16),
             setting_name: [0; NAME_LEN],
             setting_id: id,
@@ -98,7 +90,7 @@ impl Setting {
     }
 }
 
-/// `NVDRS_PROFILE`：`NvApiDriverSettings.h` 的布局。
+/// `NVDRS_PROFILE`: matches `NvApiDriverSettings.h`.
 #[repr(C)]
 struct ProfileInfo {
     version: u32,
@@ -109,8 +101,7 @@ struct ProfileInfo {
     num_of_settings: u32,
 }
 
-/// `NVDRS_APPLICATION_V4`：`nvapi.h` 的布局。V4 比 V3 多了末尾的 `commandLine`，
-/// 少写它驱动会说结构版本不对（-9）。
+/// `NVDRS_APPLICATION_V4`: matches `nvapi.h` (adds `commandLine` vs V3; omitting it returns -9).
 #[repr(C)]
 struct Application {
     version: u32,
@@ -125,7 +116,7 @@ struct Application {
 }
 
 impl Application {
-    /// `NVDRS_APPLICATION_V4`，名字是 `larp.exe`。
+    /// Constructs an empty `NVDRS_APPLICATION_V4`.
     fn new() -> Application {
         Application {
             version: (std::mem::size_of::<Application>() as u32) | (4 << 16),
@@ -154,17 +145,17 @@ fn wide(name: &str, into: &mut [u16; NAME_LEN]) {
     }
 }
 
-/// NVAPI 的入口：`nvapi_QueryInterface` 按函数编号取地址。
+/// Entry point into NVAPI: resolves function pointers via `nvapi_QueryInterface`.
 struct Nvapi {
     lib: *mut c_void,
     query: unsafe extern "C" fn(u32) -> *mut c_void,
 }
 
-// 函数表是驱动里的静态代码，句柄在进程里共享：这个结构只在启动线程上用。
+// Driver function table is static; handles are used on the calling thread only.
 unsafe impl Send for Nvapi {}
 unsafe impl Sync for Nvapi {}
 
-/// NVAPI 的函数编号（`nvapi.h` 里 `NvAPI_QueryInterface` 的常量）。
+/// NVAPI function IDs for `NvAPI_QueryInterface` (from `nvapi.h`).
 const ID_INITIALIZE: u32 = 0x0150_E828;
 const ID_DRS_CREATE_SESSION: u32 = 0x0694_D52E;
 const ID_DRS_DESTROY_SESSION: u32 = 0xDAD9_CFF8;
@@ -195,7 +186,7 @@ type FnCreateApplication = unsafe extern "C" fn(*mut c_void, *mut c_void, *const
 type FnFindApplication = unsafe extern "C" fn(*mut c_void, *const u16, *mut *mut c_void, *mut Application) -> i32;
 
 impl Nvapi {
-    /// 打开 `nvapi64.dll` 并初始化；N 卡以外返回错误（A 卡没有这个文件）。
+    /// Loads and initializes `nvapi64.dll` (returns an error on non-NVIDIA systems).
     fn open() -> Result<Nvapi, String> {
         use windows::core::PCWSTR;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -203,7 +194,7 @@ impl Nvapi {
         let lib = unsafe { LoadLibraryW(PCWSTR(name.as_ptr())) };
         let lib = match lib {
             Ok(handle) => handle,
-            Err(_) => return Err("没有 nvapi64.dll：这台机器不是 NVIDIA 显卡".to_string()),
+            Err(_) => return Err("nvapi64.dll not found (non-NVIDIA GPU)".to_string()),
         };
         let lib = lib.0 as *mut c_void;
         let entry = b"nvapi_QueryInterface\0";
@@ -211,20 +202,20 @@ impl Nvapi {
         let query = unsafe { GetProcAddress(module, windows::core::PCSTR(entry.as_ptr())) };
         let query = match query {
             Some(f) => f as *mut c_void,
-            None => return Err("nvapi64.dll 里没有 nvapi_QueryInterface".to_string()),
+            None => return Err("nvapi_QueryInterface not found in nvapi64.dll".to_string()),
         };
         if query.is_null() {
-            return Err("nvapi64.dll 里没有 nvapi_QueryInterface".to_string());
+            return Err("nvapi_QueryInterface not found in nvapi64.dll".to_string());
         }
         let query: unsafe extern "C" fn(u32) -> *mut c_void = unsafe { std::mem::transmute(query) };
         let init = unsafe { query(ID_INITIALIZE) };
         if init.is_null() {
-            return Err("NVAPI 取不到 NvAPI_Initialize".to_string());
+            return Err("Failed to resolve NvAPI_Initialize".to_string());
         }
         let init: FnInit = unsafe { std::mem::transmute(init) };
         let status = unsafe { init() };
         if status != OK {
-            return Err(format!("NvAPI_Initialize 返回 {status}"));
+            return Err(format!("NvAPI_Initialize returned {status}"));
         }
         Ok(Nvapi { lib, query })
     }
@@ -232,7 +223,7 @@ impl Nvapi {
     fn get<T>(&self, id: u32) -> Result<T, String> {
         let p = unsafe { (self.query)(id) };
         if p.is_null() {
-            return Err(format!("NVAPI 没有导出 {id:#010x}"));
+            return Err(format!("NVAPI did not export {id:#010x}"));
         }
         Ok(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&p) })
     }
@@ -240,29 +231,28 @@ impl Nvapi {
 
 impl Drop for Nvapi {
     fn drop(&mut self) {
-        // 库不卸载：驱动函数表在会话结束后仍可能被别处引用，卸载没有好处。
+        // Do not unload: driver function pointers may still be referenced after the session.
         let _ = self.lib;
     }
 }
 
-/// 一次写设置的结果，给界面和日志说清楚。
+/// Result of applying the driver setting (for UI and logging).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Applied {
-    /// 写在哪个配置上（`larp.exe` 的名字，或基础配置）。
+    /// Profile modified (`TARGET_EXE` or the base profile).
     pub profile: String,
-    /// 写进去的值。
+    /// Value written.
     pub value: u32,
-    /// 驱动读回来的值，应当与 `value` 相同。
+    /// Value read back from the driver (should match `value`).
     pub read_back: u32,
 }
 
-/// 把着色器堆的 VA 配额写进 `larp.exe` 的驱动配置并落盘。
+/// Writes the shader heap VA quota to the engine's NVIDIA driver profile and saves it.
 ///
-/// 找不到名为 `larp.exe` 的配置就先建一个（与 Profile Inspector 里「新建配置 +
-/// 添加应用程序」等价），先放基础配置上再改建出来，免得驱动库被写坏。
+/// Creates the profile if missing (equivalent to NVIDIA Profile Inspector).
 pub fn set_shader_heap(value: u32) -> Result<Applied, String> {
     if value != 0 && value % 0x1_0000 != 0 {
-        return Err(format!("{value:#x} 不是 64 KB 的倍数"));
+        return Err(format!("{value:#x} is not a multiple of 64 KB"));
     }
     let nv = Nvapi::open()?;
     let create_session: FnCreateSession = nv.get(ID_DRS_CREATE_SESSION)?;
@@ -275,42 +265,39 @@ pub fn set_shader_heap(value: u32) -> Result<Applied, String> {
     let mut session: *mut c_void = std::ptr::null_mut();
     let status = unsafe { create_session(&mut session) };
     if status != OK {
-        return Err(format!("NvAPI_DRS_CreateSession 返回 {status}"));
+        return Err(format!("NvAPI_DRS_CreateSession returned {status}"));
     }
     let result = (|| -> Result<Applied, String> {
         let status = unsafe { load(session) };
         if status != OK {
-            return Err(format!("NvAPI_DRS_LoadSettings 返回 {status}"));
+            return Err(format!("NvAPI_DRS_LoadSettings returned {status}"));
         }
         let (profile_handle, name) = match find_or_make_larp_profile(&nv, session) {
             Ok(pair) => pair,
             Err(_) => {
-                // 建不出来就退到基础配置：全体程序生效，不如指定进程精确，但能用。
+                // Fall back to the base profile if a dedicated profile cannot be created.
                 let mut base: *mut c_void = std::ptr::null_mut();
                 let status = unsafe { get_base(session, &mut base) };
                 if status != OK {
-                    return Err(format!("NvAPI_DRS_GetBaseProfile 返回 {status}"));
+                    return Err(format!("NvAPI_DRS_GetBaseProfile returned {status}"));
                 }
-                (base, "基础配置（全体程序）".to_string())
+                (base, "Base profile (global)".to_string())
             }
         };
-        // `0x001ABC0F` 是 Experimental 级设置：驱动的标准设置表里没有它，
-        // GetSetting 会回 -160（找不到）。所以不读、直接按头文件的结构写，
-        // 驱动认这条 ID 就会收（Profile Inspector 用的也是这条路径）。
+        // `0x001ABC0F` is an experimental setting omitted from the standard table (GetSetting returns -160).
+        // Write it directly using the header layout, matching Profile Inspector.
         let mut setting = Setting::dword(SETTING_SHADER_HEAP_VA, value);
         setting.current_value.dword = value;
         let status = unsafe { set_setting(session, profile_handle, &setting) };
         if status != OK {
-            return Err(format!("NvAPI_DRS_SetSetting 返回 {status}"));
+            return Err(format!("NvAPI_DRS_SetSetting returned {status}"));
         }
         let status = unsafe { save(session) };
         if status != OK {
             return Err(match status {
-                // -175：驱动的配置库只有管理员能写。启动器的清单是
-                // requireAdministrator，正常双击就是提权的；走到这里说明是被
-                // 非提权的进程拉起来的（比如从别的程序里启动）。
-                -175 => "没有管理员权限，驱动库写不进去；请直接双击「江彻 GTA VI.exe」启动".to_string(),
-                other => format!("NvAPI_DRS_SaveSettings 返回 {other}"),
+                // -175: writing the driver profile store requires administrator privileges.
+                -175 => "Administrator privileges required to save NVIDIA driver settings; launch the executable directly".to_string(),
+                other => format!("NvAPI_DRS_SaveSettings returned {other}"),
             });
         }
         let read_back = read_setting(&nv, session, profile_handle).unwrap_or(0);
@@ -324,10 +311,9 @@ pub fn set_shader_heap(value: u32) -> Result<Applied, String> {
     result
 }
 
-/// 找一个名叫 `larp.exe` 的配置，没有就建一个并把这个 exe 加进去。
+/// Finds or creates the driver profile bound to `TARGET_EXE`.
 ///
-/// 与 Profile Inspector 的「新建配置 + 添加应用程序」等价；顺序也照它：先看
-/// 应用是不是已经挂在某个配置上（`DRS_FindApplicationByName`），没有才建。
+/// Matches NVIDIA Profile Inspector order: check `DRS_FindApplicationByName` first, then create.
 fn find_or_make_larp_profile(nv: &Nvapi, session: *mut c_void) -> Result<(*mut c_void, String), String> {
     let find_app: FnFindApplication = nv.get(ID_DRS_FIND_APPLICATION_BY_NAME)?;
     let create_app: FnCreateApplication = nv.get(ID_DRS_CREATE_APPLICATION)?;
@@ -338,7 +324,7 @@ fn find_or_make_larp_profile(nv: &Nvapi, session: *mut c_void) -> Result<(*mut c
     let mut wanted: [u16; NAME_LEN] = [0; NAME_LEN];
     wide(TARGET_EXE, &mut wanted);
 
-    // 1) 已经有 exe 的配置用过就复用：驱动库里 larp.exe 挂在哪个配置上就用哪个。
+    // 1) Reuse any existing profile that already owns `TARGET_EXE`.
     let mut profile: *mut c_void = std::ptr::null_mut();
     let mut found = Application::new();
     let status = unsafe { find_app(session, wanted.as_ptr(), &mut profile, &mut found) };
@@ -346,20 +332,20 @@ fn find_or_make_larp_profile(nv: &Nvapi, session: *mut c_void) -> Result<(*mut c
         return Ok((profile, TARGET_EXE.to_string()));
     }
 
-    // 2) 按名字找同名配置。
+    // 2) Otherwise look up a profile with the same name.
     let status = unsafe { find_profile(session, wanted.as_ptr(), &mut profile) };
     if status == OK && !profile.is_null() {
-        // 配置在，exe 不在里面：补上，不然这条配置匹配不到进程。
+        // Profile exists without the exe attached: add it so the profile matches the process.
         let app = Application::for_exe();
         let status = unsafe { create_app(session, profile, &app) };
-        // 0xFFFFFFFE = 本来就有，算成功。
+        // -2 = already present, treat as success.
         if status != OK && status != -2 {
-            return Err(format!("NvAPI_DRS_CreateApplication 返回 {status}"));
+            return Err(format!("NvAPI_DRS_CreateApplication returned {status}"));
         }
         return Ok((profile, TARGET_EXE.to_string()));
     }
 
-    // 3) 都没有：建配置，再把 exe 挂上。
+    // 3) Neither exists: create the profile and attach `TARGET_EXE`.
     let mut info = ProfileInfo {
         version: (std::mem::size_of::<ProfileInfo>() as u32) | (1 << 16),
         profile_name: [0; NAME_LEN],
@@ -371,14 +357,14 @@ fn find_or_make_larp_profile(nv: &Nvapi, session: *mut c_void) -> Result<(*mut c
     wide(TARGET_EXE, &mut info.profile_name);
     let status = unsafe { create_profile(session, &info, &mut profile) };
     if status != OK || profile.is_null() {
-        return Err(format!("NvAPI_DRS_CreateProfile 返回 {status}"));
+        return Err(format!("NvAPI_DRS_CreateProfile returned {status}"));
     }
     let app = Application::for_exe();
     let status = unsafe { create_app(session, profile, &app) };
     if status != OK {
-        return Err(format!("NvAPI_DRS_CreateApplication 返回 {status}"));
+        return Err(format!("NvAPI_DRS_CreateApplication returned {status}"));
     }
-    // 读一次确认驱动认了这个配置。
+    // Read back once to confirm the driver accepted the profile.
     let mut back = ProfileInfo {
         version: (std::mem::size_of::<ProfileInfo>() as u32) | (1 << 16),
         profile_name: [0; NAME_LEN],
@@ -389,12 +375,12 @@ fn find_or_make_larp_profile(nv: &Nvapi, session: *mut c_void) -> Result<(*mut c
     };
     let status = unsafe { get_info(session, profile, &mut back) };
     if status != OK {
-        return Err(format!("NvAPI_DRS_GetProfileInfo 返回 {status}"));
+        return Err(format!("NvAPI_DRS_GetProfileInfo returned {status}"));
     }
     Ok((profile, TARGET_EXE.to_string()))
 }
 
-/// 读回刚写的设置，确认驱动真的收了。
+/// Reads back the written setting to confirm it took effect.
 fn read_setting(nv: &Nvapi, session: *mut c_void, profile: *mut c_void) -> Option<u32> {
     let get: FnGetSetting = nv.get(ID_DRS_GET_SETTING).ok()?;
     let mut setting = Setting::dword(SETTING_SHADER_HEAP_VA, 0);
@@ -402,20 +388,20 @@ fn read_setting(nv: &Nvapi, session: *mut c_void, profile: *mut c_void) -> Optio
     (status == OK).then_some(setting.current_value.dword)
 }
 
-/// 这台机器有没有 NVIDIA 的驱动库（日志里说明用）。
+/// Checks whether `nvapi64.dll` is present on this machine.
 pub fn present() -> bool {
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     std::path::Path::new(&system).join("System32").join("nvapi64.dll").is_file()
 }
 
-/// 把值写成界面上的一句话。
+/// Human-readable label for a shader heap VA value.
 pub fn label(value: u32) -> &'static str {
     match value {
-        SHADER_HEAP_DEFAULT => "驱动自选（DX12 512 MB）",
-        SHADER_HEAP_DX12_DEFAULT => "512 MB（DX12 默认）",
+        SHADER_HEAP_DEFAULT => "Driver default (DX12 512 MB)",
+        SHADER_HEAP_DX12_DEFAULT => "512 MB (DX12 default)",
         SHADER_HEAP_1GB => "1 GB",
         SHADER_HEAP_2GB => "2 GB",
-        _ => "自定义",
+        _ => "Custom",
     }
 }
 
@@ -433,8 +419,8 @@ mod tests {
 
     #[test]
     fn the_setting_layout_is_the_headers() {
-        // version 4 + 名字 4096 + id/type/location/两个标志 20 + 两个 4100 的联合体。
-        // 联合体不能只按 DWORD 那么大算：那是 -9 的来源。
+        // version (4) + name (4096) + id/type/location/flags (20) + two 4100-byte unions.
+        // The union cannot be sized to a DWORD alone (that causes error -9).
         assert_eq!(std::mem::size_of::<SettingValue>(), 4100);
         assert_eq!(std::mem::size_of::<Setting>(), 4 + 4096 + 20 + 2 * 4100, "12320, as the header's sizeof");
         assert_eq!(std::mem::align_of::<Setting>(), 4);
@@ -448,7 +434,7 @@ mod tests {
 
     #[test]
     fn the_application_layout_is_v4() {
-        // version 4 + isPredefined 4 + 四个 4096 的名字 + 位域 4 + commandLine 4096。
+        // version (4) + isPredefined (4) + four 4096-byte names + flags (4) + commandLine (4096).
         assert_eq!(std::mem::size_of::<Application>(), 4 + 4 + 4 * 4096 + 4 + 4096);
         let a = Application::for_exe();
         assert_eq!(a.version & 0xffff, std::mem::size_of::<Application>() as u32);
@@ -465,7 +451,7 @@ mod tests {
     #[test]
     fn the_labels_say_what_the_values_mean() {
         assert_eq!(label(SHADER_HEAP_1GB), "1 GB");
-        assert_eq!(label(SHADER_HEAP_DEFAULT), "驱动自选（DX12 512 MB）");
+        assert_eq!(label(SHADER_HEAP_DEFAULT), "Driver default (DX12 512 MB)");
     }
 
     #[test]

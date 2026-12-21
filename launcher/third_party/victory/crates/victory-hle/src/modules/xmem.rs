@@ -84,14 +84,15 @@ fn address_range(flags: u64) -> (usize, usize) {
     (1 << 32, (1 << bits) - 1)
 }
 
-/// 开局先把标题窗口里的一段地址留出来（`VICTORY_TITLE_SPARE_MB`，默认 8192 MiB，0 = 不留）。
+/// Reserve a slice of address space in the title window up front (`VICTORY_TITLE_SPARE_MB`,
+/// default 8192 MiB, 0 = disabled).
 ///
-/// 有些机器上标题申请它那块 6.5 GB 堆时，窗口已经被后来的分配占满
-/// （`XMemVirtualAlloc refused size=6538919936 ... os error 8`，随后在 +0x1e6c284 崩）。
-/// 这里在 [4 GiB, 2^37) 里自上而下留一段；标题的申请被拒时先把它还回去、再试一次。
+/// On some machines the window is already full when the title allocates its 6.5 GB heap
+/// (`XMemVirtualAlloc refused size=6538919936 ... os error 8`, crashing later at +0x1e6c284).
+/// Reserve top-down inside [4 GiB, 2^37); if a title allocation is refused, release it and retry.
 static TITLE_SPARE: Mutex<usize> = Mutex::new(0);
 
-/// 预留 [`TITLE_SPARE`]（只是地址空间，不占内存）。要在别的分配之前调用。
+/// Reserve [`TITLE_SPARE`] (address space only, no committed memory). Call before other allocations.
 pub fn reserve_title_spare() {
     const MEM_TOP_DOWN: u32 = 0x10_0000;
     let mb = std::env::var("VICTORY_TITLE_SPARE_MB")
@@ -110,7 +111,7 @@ pub fn reserve_title_spare() {
     let mut parameter = MEM_EXTENDED_PARAMETER::default();
     parameter.Anonymous1._bitfield = MemExtendedParameterAddressRequirements as u64;
     parameter.Anonymous2.Pointer = (&raw mut requirements).cast();
-    // SAFETY: 一块新预留；参数指向的 requirements 活到调用之后。
+    // SAFETY: a fresh reservation; the pointed-to requirements outlive the call.
     let at = unsafe {
         VirtualAlloc2(
             GetCurrentProcess(),
@@ -130,26 +131,26 @@ pub fn reserve_title_spare() {
     tracing::info!(mb, at = format_args!("{at:p}"), "address space kept for the title (VICTORY_TITLE_SPARE_MB)");
 }
 
-/// 把预留还回去；返回「原来确实有一段」。
+/// Release the reservation; returns whether one was held.
 fn release_title_spare() -> bool {
     let mut spare = TITLE_SPARE.lock().unwrap_or_else(|e| e.into_inner());
     if *spare == 0 {
         return false;
     }
-    // SAFETY: 是我们自己的预留，里面没有任何东西。
+    // SAFETY: this is our own reservation and holds nothing.
     let freed = unsafe { VirtualFree(*spare as *mut c_void, 0, MEM_RELEASE) } != 0;
     *spare = 0;
     freed
 }
 
-/// `[lowest, highest)` 里最大的一段空闲地址、以及空闲段的数量：申请被拒时写进日志。
+/// Largest free region and count of free runs inside `[lowest, highest)`, logged on refusal.
 fn largest_free_gap(lowest: usize, highest: usize) -> (usize, usize) {
     const MEM_FREE: u32 = 0x1_0000;
     let (mut at, mut best, mut runs) = (lowest, 0usize, 0usize);
     while at < highest {
-        // SAFETY: 纯数据，由调用填充。
+        // SAFETY: plain data, populated by the call.
         let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-        // SAFETY: info 是出参，大小正确。
+        // SAFETY: `info` is an out-parameter with the matching size.
         let n = unsafe {
             VirtualQueryEx(
                 GetCurrentProcess(),
@@ -244,7 +245,7 @@ pub extern "system" fn XMemVirtualAlloc(
         )
     };
     let mut at = call(kind, protect);
-    // 标题窗口被占满：把开局留的那段还回去，再试一次（见 `reserve_title_spare`）。
+    // Title window is full: release the startup spare reservation and retry (see `reserve_title_spare`).
     if at.is_null() && constrained {
         let error = std::io::Error::last_os_error();
         let (gap, runs) = largest_free_gap(lowest, highest);

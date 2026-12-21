@@ -186,8 +186,9 @@ fn main() -> Result<()> {
         discord::start();
     }
     victory_core::logging::init("info");
-    // 开局先把标题窗口里的一段地址留出来：有些机器上标题申请 6.5 GB 堆时窗口已被占满
-    // （`os error 8`，随后 +0x1e6c284 崩）。补丁来自 VIctory-NVIDIA v2026.11.29.04。
+    // Reserve a slice of address space in the title window up front: on some machines the window
+    // is already full when the title allocates its 6.5 GB heap (`os error 8`, crashing later at
+    // +0x1e6c284). Ported from VIctory-NVIDIA v2026.11.29.04.
     #[cfg(windows)]
     victory_hle::modules::xmem::reserve_title_spare();
     // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE`.

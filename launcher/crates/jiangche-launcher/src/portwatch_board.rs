@@ -1,6 +1,6 @@
-//! PortWatch VI 实时「引擎排行榜」（`data/community.json`）与「帧率测试估算」（`/api/lab/samples`）。
+//! PortWatch VI live engine leaderboard (`data/community.json`) and FPS estimate samples (`/api/lab/samples`).
 //!
-//! 两个接口均支持本地缓存（30 分钟内免重复联网），断网时自动退回上次缓存，不阻塞启动器 UI。
+//! Both endpoints cache locally (no repeat fetch within 30 minutes) and fall back to the last cache when offline so the UI never blocks.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -130,7 +130,7 @@ pub fn load_leaderboard(force: bool) -> Result<LeaderboardData, String> {
                 }
                 return Ok(data);
             }
-            Err("PortWatch 排行榜数据格式解析失败".to_owned())
+            Err("Failed to parse PortWatch leaderboard data format".to_owned())
         }
         Err(err) => {
             if let Some(p) = &path
@@ -140,7 +140,7 @@ pub fn load_leaderboard(force: bool) -> Result<LeaderboardData, String> {
                 data.from_cache = true;
                 return Ok(data);
             }
-            Err(format!("拉取 PortWatch 排行榜失败：{err}"))
+            Err(format!("Failed to fetch PortWatch leaderboard: {err}"))
         }
     }
 }
@@ -169,7 +169,7 @@ pub fn load_samples(force: bool) -> Result<FpsSamplesData, String> {
                 }
                 return Ok(data);
             }
-            Err("PortWatch 帧率样本数据解析失败".to_owned())
+            Err("Failed to parse PortWatch FPS sample data format".to_owned())
         }
         Err(err) => {
             if let Some(p) = &path
@@ -179,7 +179,7 @@ pub fn load_samples(force: bool) -> Result<FpsSamplesData, String> {
                 data.from_cache = true;
                 return Ok(data);
             }
-            Err(format!("拉取 PortWatch 帧率样本失败：{err}"))
+            Err(format!("Failed to fetch PortWatch FPS samples: {err}"))
         }
     }
 }
@@ -402,11 +402,11 @@ pub fn match_gpu_in_list(adapter: &str, gpus: &[String]) -> Option<String> {
     if want.is_empty() {
         return None;
     }
-    // 1. 精确归一化匹配
+    // 1. Exact normalized match
     if let Some(exact) = gpus.iter().find(|g| normalize_gpu_name(g) == want) {
         return Some(exact.clone());
     }
-    // 2. 包含匹配（优先最长匹配，防止 RTX 4070 误匹配 RTX 4070 Ti）
+    // 2. Substring match (prefer longest so RTX 4070 doesn't mistakenly match RTX 4070 Ti)
     gpus.iter()
         .filter(|g| {
             let n = normalize_gpu_name(g);
@@ -443,8 +443,8 @@ fn quantile(sorted: &[f32], q: f32) -> f32 {
     sorted[lo] + (sorted[hi] - sorted[lo]) * t
 }
 
-/// 依据 PortWatch `/api/lab/samples` 的真实测试样本估算各引擎在所选显卡上的表现。
-/// 优先使用同型号显卡实测；若同卡样本为 0，退回同品牌全部样本并标注为「同品牌参考」。
+/// Estimates each engine's performance on the selected GPU using real PortWatch `/api/lab/samples` data.
+/// Prefers exact-GPU samples; if zero, falls back to all samples from the same vendor labeled as brand reference.
 pub fn estimate_all(
     data: &FpsSamplesData,
     selected_gpu: &str,
@@ -527,7 +527,7 @@ pub fn estimate_all(
         });
     }
 
-    // 优先排同卡实测，再按中位帧率从高到低
+    // Sort exact-GPU matches first, then by median FPS descending
     out.sort_by(|a, b| {
         b.exact_gpu
             .cmp(&a.exact_gpu)
@@ -543,12 +543,12 @@ pub fn estimate_all(
 
 pub fn reached_cn(reached: &str) -> &'static str {
     match reached {
-        "playable" => "可游玩",
-        "world" => "可进世界",
-        "menu" => "可进菜单",
-        "boots" => "可启动",
-        "loads" => "可加载",
-        _ => "测试中",
+        "playable" => "Playable",
+        "world" => "World",
+        "menu" => "Menu",
+        "boots" => "Boots",
+        "loads" => "Loads",
+        _ => "Testing",
     }
 }
 

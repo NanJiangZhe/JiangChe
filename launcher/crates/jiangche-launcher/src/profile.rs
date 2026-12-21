@@ -34,8 +34,8 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Measured => "已实测",
-            Self::Unmeasured => "未实测",
+            Self::Measured => "Measured",
+            Self::Unmeasured => "Unmeasured",
         }
     }
 }

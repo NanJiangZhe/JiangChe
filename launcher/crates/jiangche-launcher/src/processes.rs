@@ -8,7 +8,7 @@ use std::process::Command;
 /// Image names of the processes that mean a game is running.
 pub const GAME_PROCESSES: [&str; 2] = ["victory.exe", "game_scarlett_master.exe"];
 
-/// 已知会干扰游戏读取 271 MB 着色器数据库（导致开机几秒 `0x80000003` 断点闪退）的内核级反作弊进程。
+/// Kernel-level anti-cheat processes known to interfere with reading the 271 MB shader database (causing `0x80000003` breakpoint crashes shortly after launch).
 pub const ACE_PROCESSES: &[&str] = &[
     "SGuard64.exe",
     "SGuardSvc64.exe",
@@ -18,15 +18,15 @@ pub const ACE_PROCESSES: &[&str] = &[
     "AntiCheatExpert.exe",
 ];
 
-/// Riot Vanguard（拳头内核反作弊）相关常驻进程。
+/// Riot Vanguard kernel anti-cheat resident processes.
 pub const VANGUARD_PROCESSES: &[&str] = &["vgc.exe", "vgtray.exe"];
 
-/// 对应的内核反作弊服务名（用于 `sc query`，检测即便托盘退出后仍在运行的内核驱动）。
+/// Corresponding kernel anti-cheat service names (for `sc query`, catching drivers still running after tray exit).
 const ACE_SERVICES: &[&str] = &["AntiCheatExpert Service", "ACE-BASE", "ACE-GAME"];
 const VANGUARD_SERVICES: &[&str] = &["vgk", "vgc"];
 
-pub const LABEL_ACE: &str = "腾讯 ACE（SGuard / ACE-Guard）";
-pub const LABEL_VANGUARD: &str = "Riot Vanguard（拳头反作弊）";
+pub const LABEL_ACE: &str = "Tencent ACE (SGuard / ACE-Guard)";
+pub const LABEL_VANGUARD: &str = "Riot Vanguard";
 
 /// Where the running process names come from.
 pub trait ProcessSource {
@@ -122,20 +122,20 @@ pub fn parse_tasklist_csv(text: &str) -> Vec<String> {
 /// Why a launch is refused.
 #[derive(Debug, thiserror::Error)]
 pub enum GuardError {
-    #[error("“{0}”正在运行。请先关闭游戏或 VIctory。")]
+    #[error("\"{0}\" is already running. Please close the game or VIctory first.")]
     GameRunning(String),
-    #[error("无法读取进程列表（{0}），启动已中止。可在高级设置中跳过此检查。")]
+    #[error("Failed to read process list ({0}); launch aborted. You can skip this check in Advanced Settings.")]
     Unknown(String),
 }
 
-/// 这个进程还在不在：游戏是 detached 启动的，启动器要靠它知道「玩家退出了」。
-/// 句柄拿不到（进程已经没了）就是 `false`；查询失败而句柄有效时按「还在」处理，
-/// 免得一次临时的权限错误就误报退出。
+/// Checks whether the process is still alive: since the game is launched detached, the launcher relies on this to detect exit.
+/// Returns `false` if the handle cannot be opened (process gone); treats query failure on a valid handle as still alive
+/// so a transient permission error never reports a false exit.
 #[cfg(windows)]
 pub fn alive(pid: u32) -> bool {
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
-    // SAFETY: 只查状态，拿到句柄立刻关掉。
+    // SAFETY: status query only; handle is closed immediately.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {
             return false;
@@ -174,7 +174,7 @@ pub fn running_game(names: &[String]) -> Option<String> {
         .map(|name| name.trim().to_string())
 }
 
-/// 从 `tasklist` 进程名列表里识别正在运行的冲突内核反作弊（去重、固定顺序）。
+/// Detects conflicting kernel anti-cheat processes from `tasklist` output (deduplicated, stable order).
 pub fn detect_anticheat_in_processes(names: &[String]) -> Vec<&'static str> {
     let has = |targets: &[&str]| {
         names.iter().any(|name| {
@@ -194,7 +194,7 @@ pub fn detect_anticheat_in_processes(names: &[String]) -> Vec<&'static str> {
     hits
 }
 
-/// 判断 `sc query <service>` 的输出是否处于 RUNNING（状态码 4）运行态。
+/// Returns true if `sc query <service>` output indicates the RUNNING state (code 4).
 pub fn sc_query_is_running(output: &str) -> bool {
     output.lines().any(|line| {
         let upper = line.to_ascii_uppercase();
@@ -264,7 +264,7 @@ fn service_running(name: &str) -> bool {
     }
 }
 
-/// 检查内核反作弊驱动/服务是否正在运行（仅查处于 RUNNING 状态者，不误报已停用的残留项）。
+/// Checks whether kernel anti-cheat drivers/services are currently RUNNING (never flags stopped leftovers).
 pub fn detect_anticheat_services() -> Vec<&'static str> {
     let mut hits = Vec::new();
     if ACE_SERVICES.iter().any(|svc| service_running(svc)) {
@@ -276,7 +276,7 @@ pub fn detect_anticheat_services() -> Vec<&'static str> {
     hits
 }
 
-/// 合并给定进程列表与服务查询结果，返回去重后的冲突内核反作弊列表。
+/// Combines process-list hits with service-query results into a deduplicated list of conflicting anti-cheats.
 pub fn detect_anticheat_from_names(names: &[String]) -> Vec<String> {
     let mut hits: Vec<&'static str> = detect_anticheat_in_processes(names);
     for svc in detect_anticheat_services() {
@@ -287,15 +287,15 @@ pub fn detect_anticheat_from_names(names: &[String]) -> Vec<String> {
     hits.into_iter().map(str::to_string).collect()
 }
 
-/// 常见高显存后台进程（动态壁纸 / 录屏软件），仅做温和提醒、绝不强杀用户进程。
+/// Common high-VRAM background apps (live wallpapers / recorders); gentle warning only, never force-killed.
 const VRAM_HOG_GROUPS: &[(&str, &[&str])] = &[
-    ("Wallpaper Engine（动态壁纸）", &["wallpaper32.exe", "wallpaper64.exe", "ui32.exe"]),
-    ("Lively 动态壁纸", &["Lively.exe"]),
-    ("OBS 录屏/推流", &["obs64.exe", "obs32.exe"]),
-    ("Bandicam 录屏", &["bdcam.exe"]),
+    ("Wallpaper Engine", &["wallpaper32.exe", "wallpaper64.exe", "ui32.exe"]),
+    ("Lively Wallpaper", &["Lively.exe"]),
+    ("OBS Studio", &["obs64.exe", "obs32.exe"]),
+    ("Bandicam", &["bdcam.exe"]),
 ];
 
-/// 从给定进程名列表中识别常见高显存后台程序（去重、固定顺序）。
+/// Identifies common high-VRAM background apps from process names (deduplicated, stable order).
 pub fn detect_vram_hogs_in_processes(names: &[String]) -> Vec<String> {
     let mut hits = Vec::new();
     for (label, targets) in VRAM_HOG_GROUPS {
@@ -312,7 +312,7 @@ pub fn detect_vram_hogs_in_processes(names: &[String]) -> Vec<String> {
     hits
 }
 
-/// 一次 `tasklist` 同时检测冲突内核反作弊与常见高显存后台进程，减少重复拉起系统命令。
+/// Runs a single `tasklist` to detect both conflicting kernel anti-cheats and common high-VRAM background apps.
 pub fn detect_environment_processes() -> (Vec<String>, Vec<String>) {
     let names = Tasklist.image_names().unwrap_or_default();
     let anticheat = detect_anticheat_from_names(&names);
@@ -320,7 +320,7 @@ pub fn detect_environment_processes() -> (Vec<String>, Vec<String>) {
     (anticheat, vram_hogs)
 }
 
-/// 完整检测本机当前是否正在运行腾讯 ACE 或 Riot Vanguard 内核反作弊。
+/// Full check for whether Tencent ACE or Riot Vanguard kernel anti-cheat is currently running.
 pub fn detect_running_anticheat() -> Vec<String> {
     let names = Tasklist.image_names().unwrap_or_default();
     detect_anticheat_from_names(&names)

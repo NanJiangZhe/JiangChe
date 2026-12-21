@@ -70,20 +70,20 @@ pub fn banner(app: &mut App, ui: &mut Ui) {
     match &banner {
         Banner::Error(message) => {
             let log = app.log_text();
-            outcome_card(ui, Status::Bad, "启动已停止", message, |ui| {
-                if widgets::secondary_button(ui, !log.is_empty(), "复制日志").clicked() {
+            outcome_card(ui, Status::Bad, "Launch Stopped", message, |ui| {
+                if widgets::secondary_button(ui, !log.is_empty(), "Copy Log").clicked() {
                     ui.ctx().copy_text(log);
-                    app.notice = Some("日志已复制到剪贴板。".to_string());
+                    app.notice = Some("Log copied to clipboard.".to_string());
                 }
-                if widgets::secondary_button(ui, true, "显示控制台").clicked() {
+                if widgets::secondary_button(ui, true, "Show Console").clicked() {
                     app.drawer_open = true;
                 }
-                dismiss = widgets::secondary_button(ui, true, "关闭").clicked();
+                dismiss = widgets::secondary_button(ui, true, "Close").clicked();
             });
         }
         Banner::Success(message) => {
-            outcome_card(ui, Status::Good, "已完成", message, |ui| {
-                dismiss = widgets::secondary_button(ui, true, "关闭").clicked();
+            outcome_card(ui, Status::Good, "Done", message, |ui| {
+                dismiss = widgets::secondary_button(ui, true, "Close").clicked();
             });
         }
     }
@@ -99,14 +99,14 @@ pub fn empty_folder(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::L);
         folder_glyph(ui);
         ui.add_space(tokens::M);
-        ui.label(tokens::title("选择游戏目录"));
+        ui.label(tokens::title("Select Game Folder"));
         ui.add_space(tokens::XS);
         ui.label(tokens::muted(
-            "选择包含 game_scarlett_master.exe 的目录，或将目录拖到此窗口。",
+            "Select the folder containing game_scarlett_master.exe, or drag it onto this window.",
         ));
-        ui.label(tokens::muted("启动器只读取目录中的文件。"));
+        ui.label(tokens::muted("The launcher only reads files from this folder."));
         ui.add_space(tokens::L);
-        if widgets::glow_button(ui, true, "浏览目录", vec2(260.0, 48.0), false).clicked() {
+        if widgets::glow_button(ui, true, "Browse Folder", vec2(260.0, 48.0), false).clicked() {
             app.pick_game_folder();
         }
         ui.add_space(tokens::L);

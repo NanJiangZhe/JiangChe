@@ -9,7 +9,7 @@ use crate::manifest::manifest_text;
 use crate::{bar, theme, tokens, widgets};
 
 pub fn section(app: &mut App, ui: &mut Ui) {
-    ui.label(tokens::subtitle("文件校验清单（可选）"));
+    ui.label(tokens::subtitle("File Verification Manifest (Optional)"));
     ui.add_space(tokens::XS);
     ui.label(tokens::muted(
         "SHA-256 of the required files and the .rpf archives. It reads every byte (minutes for \
@@ -20,13 +20,13 @@ pub fn section(app: &mut App, ui: &mut Ui) {
         ManifestState::Running(progress) => {
             bar::gradient_bar(ui, Some(progress.fraction()), &progress.describe());
             ui.add_space(tokens::S);
-            if widgets::secondary_button(ui, true, "取消").clicked() {
+            if widgets::secondary_button(ui, true, "Cancel").clicked() {
                 app.cancel_manifest();
             }
         }
         ManifestState::Done(entries) => {
             let text = manifest_text(&entries);
-            ui.collapsing("显示清单", |ui| {
+            ui.collapsing("Show Manifest", |ui| {
                 let mut shown = text.clone();
                 ui.add(
                     egui::TextEdit::multiline(&mut shown)
@@ -34,21 +34,21 @@ pub fn section(app: &mut App, ui: &mut Ui) {
                         .desired_width(f32::INFINITY)
                         .font(egui::TextStyle::Monospace),
                 );
-                if ui.button("复制清单").clicked() {
+                if ui.button("Copy Manifest").clicked() {
                     ui.ctx().copy_text(text.clone());
                 }
             });
-            start_button(app, ui, "重新计算");
+            start_button(app, ui, "Recompute");
         }
         ManifestState::Failed(error) => {
-            ui.label(tokens::body(format!("清单生成失败：{error}")).color(theme::bad()));
-            start_button(app, ui, "重试");
+            ui.label(tokens::body(format!("Manifest generation failed: {error}")).color(theme::bad()));
+            start_button(app, ui, "Retry");
         }
         ManifestState::Cancelled => {
-            ui.label("已取消。已计算的文件哈希值将保留。");
-            start_button(app, ui, "生成文件校验清单");
+            ui.label("Cancelled. Previously hashed files are preserved.");
+            start_button(app, ui, "Generate Manifest");
         }
-        ManifestState::NotRun => start_button(app, ui, "生成文件校验清单"),
+        ManifestState::NotRun => start_button(app, ui, "Generate Manifest"),
     }
 }
 

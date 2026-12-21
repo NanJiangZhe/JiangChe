@@ -14,8 +14,9 @@ pub mod audio;
 pub mod d3d12x;
 pub mod display;
 pub mod dsp;
-// (移植自 VIctory-NVIDIA，GPL-3.0-or-later) 标题的 FidelityFX 超分调用：接住它，把相机与
-// 缩放尺寸交给 `victory_gpu::streamline`，帧生成（FSR 3 / DLSS FG）才有插帧所需的输入。
+// (Ported from VIctory-NVIDIA, GPL-3.0-or-later) Intercept the title's FidelityFX upscaling calls
+// and hand camera and scale dimensions to `victory_gpu::streamline` so frame generation
+// (FSR 3 / DLSS FG) receives the inputs it needs.
 #[cfg(windows)]
 pub mod fidelityfx;
 #[cfg(windows)]

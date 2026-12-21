@@ -1,16 +1,17 @@
-//! PortWatch Lab 的公开统计：实时拉取 `victory-nvidia` 的测试数据，缓存 12 小时；
-//! 没网、被墙、接口改了就退回随包的快照（2026-11-30 抓的那一份），建议页永远有数可看。
+//! Public statistics from PortWatch Lab: fetches live `victory-nvidia` test data and caches it for 12 hours;
+//! falls back to the bundled snapshot (captured 2026-11-30) when offline, blocked, or if the API changes,
+//! so the recommendations page always has data to display.
 //!
-//! 数据是**社区实测**，不是我们的实测：条件是 1440p 渲染 → 4K 输出、不开任何插帧，
-//! 所以同档显存的帧率中位数比本启动器默认的 720p/1080p + 插帧低，属于正常。
+//! Data is **community-measured**, not our own benchmarks: tested at 1440p render -> 4K output with no frame generation,
+//! so median FPS per VRAM tier is lower than this launcher's default 720p/1080p + frame generation, which is expected.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// 拉取地址（PortWatch Lab 的公开接口，`lab-stats.js` 里用的就是它）。
+/// Fetch URL (PortWatch Lab's public endpoint, same as used in `lab-stats.js`).
 pub const URL: &str = "https://portwatch-vi.xyz/api/lab/stats/victory-nvidia";
 
-/// 缓存多久算新鲜：12 小时。
+/// Cache freshness duration: 12 hours.
 pub const TTL_SECS: u64 = 12 * 3600;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,28 +26,28 @@ pub struct Row {
     pub vram_gb: u32,
     pub reports: u32,
     pub median_fps: f32,
-    /// 报告「显存不足」的份数。
+    /// Number of reports flagged as "out of VRAM".
     pub out_of_vram: u32,
 }
 
-/// 一次统计快照：什么时候的、从哪来的、各显存档的数字。
+/// A stats snapshot: timestamp, provenance, and numbers per VRAM tier.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
-    /// 抓取时间（Unix 秒）。
+    /// Capture timestamp (Unix seconds).
     pub at: u64,
-    /// 这份是刚刚联网拉的（false = 缓存或内置）。
+    /// True if freshly fetched over the network (false = cached or bundled).
     pub fresh: bool,
-    /// 联网失败、退回内置快照。
+    /// True if fetching failed and fell back to the bundled snapshot.
     pub bundled: bool,
     pub testers: u32,
     pub reports: u32,
     pub rows: Vec<Row>,
-    /// 各张显卡的数字（`byCard`），按名字匹配本机显卡。
+    /// Per-GPU stats (`byCard`), matched against the local GPU by name.
     pub cards: Vec<Card>,
 }
 
 impl Snapshot {
-    /// 显存这一档：取不超过本机显存的最大一档（8/12/16/24）。
+    /// VRAM tier: largest bucket not exceeding local VRAM (8/12/16/24).
     pub fn row_for(&self, vram_gb: u32) -> Option<&Row> {
         let vram = vram_gb.max(8);
         self.rows
@@ -56,7 +57,7 @@ impl Snapshot {
             .or_else(|| self.rows.iter().min_by_key(|row| row.vram_gb))
     }
 
-    /// 同一张卡的数据（名字能对上才算）。
+    /// Exact-GPU stats (only if the name matches).
     pub fn card_for(&self, gpu: &str) -> Option<&Card> {
         let want = normalize(gpu);
         if want.is_empty() {
@@ -81,8 +82,8 @@ impl Snapshot {
     }
 }
 
-/// `NVIDIA GeForce RTX 3070` / `RTX 3060 12GB` → `RTX3070` / `RTX306012GB`：
-/// 只留字母数字，去掉厂商与系列前缀，好让两边的写法对上。
+/// `NVIDIA GeForce RTX 3070` / `RTX 3060 12GB` -> `RTX3070` / `RTX306012GB`:
+/// keep only alphanumerics and strip vendor/series prefixes so both formats align.
 fn normalize(name: &str) -> String {
     let upper = name.to_ascii_uppercase();
     let mut out = String::new();
@@ -95,7 +96,7 @@ fn normalize(name: &str) -> String {
     out
 }
 
-/// 缓存文件：`%LOCALAPPDATA%\JiangChe VI\launcher\portwatch.json`。
+/// Cache file: `%LOCALAPPDATA%\JiangChe VI\launcher\portwatch.json`.
 pub fn cache_path() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|local| {
         PathBuf::from(local)
@@ -105,7 +106,7 @@ pub fn cache_path() -> Option<PathBuf> {
     })
 }
 
-/// 建议页打开时调用：先看缓存（12 小时内直接用），过期就联网；失败再用缓存/内置。
+/// Called when opening the recommendations page: uses cache if < 12h old, otherwise fetches; falls back to cache/bundled on failure.
 pub fn load() -> Snapshot {
     let cached = cache_path().and_then(|path| std::fs::read_to_string(path).ok());
     let parsed = cached.as_deref().and_then(parse);
@@ -122,7 +123,7 @@ pub fn load() -> Snapshot {
     parsed.unwrap_or_else(bundled)
 }
 
-/// 强制联网（「刷新」按钮）：成功就写缓存；失败保留现有数据。
+/// Force network refresh (Refresh button): writes cache on success, keeps existing data on failure.
 pub fn refresh() -> Option<Snapshot> {
     let snapshot = fetch()?;
     if let Some(path) = cache_path() {
@@ -134,7 +135,7 @@ pub fn refresh() -> Option<Snapshot> {
     Some(snapshot)
 }
 
-/// 联网拉一次；成功则写缓存。
+/// Fetch once from the network; writes cache on success.
 fn fetch() -> Option<Snapshot> {
     let body = crate::update::get(URL).ok()?;
     let text = String::from_utf8_lossy(&body);
@@ -149,13 +150,13 @@ fn fetch() -> Option<Snapshot> {
     Some(snapshot)
 }
 
-/// 「12 小时前」这种给人看的时间：缓存和联网数据都标上，免得把旧数字当新的。
+/// Human-readable relative age like "12 hr ago": shown for both cached and live data so old numbers aren't mistaken for fresh ones.
 pub fn age_text(at: u64) -> String {
     let secs = unix_now().saturating_sub(at);
     match secs {
-        0..=3600 => "1 小时内".to_string(),
-        3601..=86_400 => format!("{} 小时前", secs / 3600),
-        _ => format!("{} 天前", secs / 86_400),
+        0..=3600 => "Within 1 hr".to_string(),
+        3601..=86_400 => format!("{} hr ago", secs / 3600),
+        _ => format!("{} d ago", secs / 86_400),
     }
 }
 
@@ -165,10 +166,10 @@ fn unix_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// 把接口返回的 JSON 变成快照。字段对不上就返回 `None`（调用方退回缓存/内置）。
+/// Parses API JSON into a snapshot. Returns `None` if fields don't match (caller falls back to cache/bundled).
 fn parse(text: &str) -> Option<Snapshot> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    // 我们自己缓存的文件是 `{"at": ..., "data": {...}}`；接口原始返回也可以直接解析。
+    // Our cached file wraps `{"at": ..., "data": {...}}`; raw API responses parse directly as well.
     let (root, at) = match value.get("data") {
         Some(data) => (
             data,
@@ -207,7 +208,7 @@ fn parse(text: &str) -> Option<Snapshot> {
         .iter()
         .filter_map(|cap| {
             let vram_gb = cap.get("gb")?.as_u64()? as u32;
-            // 只留 8 GB 以上、有中位数的档：4/6 GB 的样本太少，也没有参考意义。
+            // Keep only tiers >= 8 GB with a median: 4/6 GB have too few samples to be meaningful.
             let median = cap.get("median")?.as_f64()?;
             if vram_gb < 8 {
                 return None;
@@ -275,7 +276,7 @@ fn to_json(snapshot: &Snapshot) -> serde_json::Value {
     })
 }
 
-/// 随包的那一份（2026-11-30 抓取：30 天、248 名测试者、254 份报告）。没网时用它。
+/// Bundled snapshot (captured 2026-11-30: 30 days, 248 testers, 254 reports). Used when offline.
 pub fn bundled() -> Snapshot {
     const ROWS: [(u32, u32, f32, u32); 4] = [
         (8, 43, 7.0, 34),
@@ -347,7 +348,7 @@ mod tests {
         let snapshot = parse(SAMPLE).expect("parse");
         assert_eq!(snapshot.testers, 248);
         assert_eq!(snapshot.at, 1_796_006_198);
-        // 4 GB 样本被丢掉，8/12/16 留下。
+        // The 4 GB sample is dropped; 8/12/16 remain.
         assert_eq!(snapshot.rows.len(), 3);
         assert_eq!(snapshot.rows[0].vram_gb, 8);
         assert_eq!(snapshot.row_for(8).unwrap().out_of_vram, 34);
@@ -372,8 +373,8 @@ mod tests {
         assert_eq!(snapshot.row_for(24).unwrap().median_fps, 19.7);
     }
 
-    /// 手动跑：`cargo test -p anyxboxx-launcher the_live_api_parses -- --ignored`
-    /// 验证真实接口和 WinHTTP 都通（平时不联网，CI 上也能过）。
+    /// Run manually: `cargo test -p anyxboxx-launcher the_live_api_parses -- --ignored`
+    /// Verifies the live API and WinHTTP (skipped in normal CI runs).
     #[test]
     #[ignore = "needs the network"]
     fn the_live_api_parses() {

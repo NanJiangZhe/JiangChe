@@ -15,7 +15,7 @@ fn verify_launcher_handshake() -> Result<()> {
     let launch_tok = std::env::var("DXGI_ADAPTER_EPOCH").unwrap_or_default();
     let sync_tok = std::env::var("D3D12_SYNC_EPOCH").unwrap_or_default();
     if !verify_dual_tokens(&launch_tok, &sync_tok, now) {
-        anyhow::bail!("请通过官方「江彻 GTA VI.exe」启动器启动游戏（启动握手校验未通过）。");
+        anyhow::bail!("Please launch the game through the official \"JiangChe.exe\" launcher (launch handshake verification failed).");
     }
     Ok(())
 }

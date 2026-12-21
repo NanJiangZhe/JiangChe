@@ -1,4 +1,4 @@
-//! 启动器内置原生面板：「引擎排行榜」（PortWatch 同款）与「帧率测试」（PortWatch FPS 估算同款）。
+//! Built-in native panels: Engine Leaderboard (PortWatch) and FPS Benchmark Estimator.
 
 use eframe::egui::{self, Color32, Rect, RichText, Stroke, Ui, vec2};
 
@@ -7,15 +7,15 @@ use crate::portwatch_board::{self, BuildEstimate};
 use crate::{theme, tokens, ui_pages, widgets};
 
 pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
-    // 顶部双榜切换胶囊：玩家游玩时长榜（Cloudflare 免费全服榜） ↔ 引擎性能天梯榜（PortWatch）
+    // Top switcher: Player Playtime Leaderboard (Cloudflare Workers + D1) <-> Engine Performance Leaderboard (PortWatch)
     ui.horizontal_wrapped(|ui| {
-        if widgets::pill(ui, app.player_board.tab_playtime, "玩家游玩时长榜") {
+        if widgets::pill(ui, app.player_board.tab_playtime, "Playtime Leaderboard") {
             app.player_board.tab_playtime = true;
             if app.player_board.snapshot.is_none() && !app.player_board.is_loading() {
                 app.player_board.refresh_board();
             }
         }
-        if widgets::pill(ui, !app.player_board.tab_playtime, "引擎性能天梯榜") {
+        if widgets::pill(ui, !app.player_board.tab_playtime, "Engine Leaderboard") {
             app.player_board.tab_playtime = false;
         }
     });
@@ -29,31 +29,31 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
     app.poll_board();
     ui_pages::header(
         ui,
-        "引擎排行榜（PortWatch 实时社区天梯）",
-        "实时拉取 portwatch-vi.xyz 社区实测数据（测试标准：1440p 上采样至 4K、无插帧）。本整合包基于 VODKA v0.8.1 统一内核，原生支持 N / A / I 全系显卡。",
+        "Engine Leaderboard (PortWatch Live Community Ladder)",
+        "Live data from portwatch-vi.xyz (1440p upscaled to 4K, no frame generation). This build uses the VODKA v0.8.1 core with native N/A/I GPU support.",
     );
 
-    // 顶栏操作区：筛选 + 刷新 + 打开原网页
+    // Toolbar: filters + refresh + open website
     ui.horizontal_wrapped(|ui| {
-        if widgets::pill(ui, !app.board_playable_only, "全部引擎") {
+        if widgets::pill(ui, !app.board_playable_only, "All Engines") {
             app.board_playable_only = false;
         }
-        if widgets::pill(ui, app.board_playable_only, "仅看可游玩") {
+        if widgets::pill(ui, app.board_playable_only, "Playable Only") {
             app.board_playable_only = true;
         }
         ui.add_space(tokens::S);
-        ui.label(tokens::caption("搜索："));
+        ui.label(tokens::caption("Search: "));
         ui.add(
             egui::TextEdit::singleline(&mut app.board_filter)
                 .desired_width(160.0)
-                .hint_text("输入引擎名，如 larp"),
+                .hint_text("e.g. larp"),
         );
         ui.add_space(tokens::S);
         let loading = app.board_rx.is_some();
-        if widgets::secondary_button(ui, !loading, if loading { "刷新中…" } else { "刷新榜单" }).clicked() {
+        if widgets::secondary_button(ui, !loading, if loading { "Refreshing..." } else { "Refresh" }).clicked() {
             app.refresh_board();
         }
-        if widgets::pill(ui, false, "浏览器打开原网页") {
+        if widgets::pill(ui, false, "Open Website") {
             crate::app_update::open_url("https://portwatch-vi.xyz/");
         }
     });
@@ -63,38 +63,38 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
         theme::card(ui, |ui| {
             ui.label(RichText::new(err).color(theme::bad()).size(tokens::BODY));
             ui.add_space(tokens::XS);
-            ui.label(tokens::caption("提示：如网络受限，可稍后点「刷新榜单」或点击「浏览器打开原网页」。"));
+            ui.label(tokens::caption("Tip: if the network is restricted, retry Refresh later or click Open Website."));
         });
         ui.add_space(tokens::M);
     }
 
     let Some(data) = app.board.clone() else {
         theme::card(ui, |ui| {
-            ui.label(tokens::muted("正在后台拉取 PortWatch 实时引擎排行榜…"));
+            ui.label(tokens::muted("Fetching live PortWatch engine leaderboard in the background..."));
         });
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
         return;
     };
 
-    // 概览统计条
+    // Summary stats bar
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new(format!("已收录 {} 个引擎", data.entries.len()))
+                RichText::new(format!("{} engines listed", data.entries.len()))
                     .color(theme::text())
                     .size(tokens::BODY)
                     .strong(),
             );
             ui.label(tokens::muted(" · "));
-            ui.label(tokens::body(format!("累计测试者：{} 人", data.total_testers)));
+            ui.label(tokens::body(format!("Testers: {}", data.total_testers)));
             ui.label(tokens::muted(" · "));
-            ui.label(tokens::body(format!("实测报告：{} 份", data.total_reports)));
+            ui.label(tokens::body(format!("Reports: {}", data.total_reports)));
             if !data.updated_text.is_empty() {
                 ui.label(tokens::muted(" · "));
                 let short = data.updated_text.get(..16).unwrap_or(&data.updated_text).replace('T', " ");
                 ui.label(tokens::caption(format!(
-                    "数据时间：{short} UTC{}",
-                    if data.from_cache { "（本地缓存）" } else { "（实时）" }
+                    "Updated: {short} UTC{}",
+                    if data.from_cache { " (cached)" } else { " (live)" }
                 )));
             }
         });
@@ -145,7 +145,7 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
                         .strong(),
                 );
                 if ours {
-                    badge(ui, "本整合包引擎", theme::good());
+                    badge(ui, "This Launcher's Engine", theme::good());
                 }
                 badge(
                     ui,
@@ -159,10 +159,10 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
 
             ui.add_space(tokens::XS);
 
-            // 综合评分进度条
+            // Overall score bar
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("综合评分 {:>4.1}", entry.score))
+                    RichText::new(format!("Score {:>4.1}", entry.score))
                         .color(theme::text())
                         .size(tokens::BODY)
                         .strong(),
@@ -184,30 +184,30 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
 
             ui.horizontal_wrapped(|ui| {
                 let fps_txt = match (entry.fps, entry.fps_low, entry.fps_high) {
-                    (Some(f), Some(lo), Some(hi)) => format!("中位帧率：{f:.1} FPS（区间 {lo:.1}–{hi:.1}）"),
-                    (Some(f), _, _) => format!("中位帧率：{f:.1} FPS"),
-                    _ => "中位帧率：暂无".to_owned(),
+                    (Some(f), Some(lo), Some(hi)) => format!("Median FPS: {f:.1} ({lo:.1}-{hi:.1})"),
+                    (Some(f), _, _) => format!("Median FPS: {f:.1}"),
+                    _ => "Median FPS: N/A".to_owned(),
                 };
                 ui.label(tokens::body(fps_txt));
                 if let Some(v) = entry.vram_gb {
                     ui.label(tokens::muted(" · "));
-                    ui.label(tokens::caption(format!("显存：{v:.1} GB")));
+                    ui.label(tokens::caption(format!("VRAM: {v:.1} GB")));
                 }
                 if let Some(r) = entry.ram_gb {
                     ui.label(tokens::muted(" · "));
-                    ui.label(tokens::caption(format!("内存：{r:.0} GB")));
+                    ui.label(tokens::caption(format!("RAM: {r:.0} GB")));
                 }
                 if let Some(p) = entry.render_pct {
                     ui.label(tokens::muted(" · "));
-                    ui.label(tokens::caption(format!("画面完成度：{p:.0}%")));
+                    ui.label(tokens::caption(format!("Render: {p:.0}%")));
                 }
                 ui.label(tokens::muted(" · "));
                 ui.label(tokens::caption(format!(
-                    "测试者 {} 人 / {} 份报告（{} 份含佐证）",
+                    "{} testers / {} reports ({} verified)",
                     entry.testers, entry.reports, entry.with_evidence
                 )));
                 ui.add_space(tokens::S);
-                if widgets::pill(ui, false, "去测算本机帧率") {
+                if widgets::pill(ui, false, "Estimate My FPS") {
                     app.tab = Tab::FpsTest;
                 }
             });
@@ -217,7 +217,7 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
 
     if shown == 0 {
         theme::card(ui, |ui| {
-            ui.label(tokens::muted("没有符合筛选条件的引擎。"));
+            ui.label(tokens::muted("No engines match your filter."));
         });
     }
     ui.add_space(64.0);
@@ -227,27 +227,27 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
     app.poll_fps_samples();
     ui_pages::header(
         ui,
-        "帧率测试（PortWatch 社区实测估算器）",
-        "基于近 30 天全球玩家的真实测试样本，估算各 GTA VI 兼容层引擎在你显卡上的原生帧率（PortWatch 标准为 1440p → 4K 无插帧；使用本整合包 1080p + 超分 + 2x/4x 插帧时实际帧率通常高 1.5–3 倍）。",
+        "FPS Benchmark (PortWatch Community Estimator)",
+        "Estimates native FPS on your GPU using community reports from the past 30 days (PortWatch baseline is 1440p -> 4K without FG; 1080p + upscaling + 2x/4x FG typically yields 1.5-3x more).",
     );
 
     let loading = app.fps_samples_rx.is_some();
     ui.horizontal_wrapped(|ui| {
-        if widgets::pill(ui, !app.fps_rt_on, "关闭光追（推荐）") {
+        if widgets::pill(ui, !app.fps_rt_on, "Ray Tracing Off (Rec)") {
             app.fps_rt_on = false;
         }
-        if widgets::pill(ui, app.fps_rt_on, "开启光追") {
+        if widgets::pill(ui, app.fps_rt_on, "Ray Tracing On") {
             app.fps_rt_on = true;
         }
         ui.add_space(tokens::S);
-        if widgets::pill(ui, app.fps_proof_only, "仅统计带截图/日志报告") {
+        if widgets::pill(ui, app.fps_proof_only, "Verified Proof Only") {
             app.fps_proof_only = !app.fps_proof_only;
         }
         ui.add_space(tokens::S);
-        if widgets::secondary_button(ui, !loading, if loading { "刷新中…" } else { "刷新样本" }).clicked() {
+        if widgets::secondary_button(ui, !loading, if loading { "Refreshing..." } else { "Refresh Samples" }).clicked() {
             app.refresh_fps_samples();
         }
-        if widgets::pill(ui, false, "浏览器打开原网页") {
+        if widgets::pill(ui, false, "Open Website") {
             crate::app_update::open_url("https://portwatch-vi.xyz/fps/");
         }
     });
@@ -262,13 +262,13 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
 
     let Some(data) = app.fps_samples.clone() else {
         theme::card(ui, |ui| {
-            ui.label(tokens::muted("正在后台拉取 PortWatch 社区帧率样本…"));
+            ui.label(tokens::muted("Fetching PortWatch community FPS samples in the background..."));
         });
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
         return;
     };
 
-    // 首次加载完成后自动匹配本机显卡
+    // Auto-select the local GPU after initial load
     if app.fps_selected_gpu.is_empty() {
         if let Some(adapter) = app.adapter_name.as_deref()
             && let Some(matched) = portwatch_board::match_gpu_in_list(adapter, &data.gpus)
@@ -279,16 +279,16 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    // 显卡选择卡片
+    // GPU selector card
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::subtitle("选择测试显卡"));
+            ui.label(tokens::subtitle("Select GPU"));
             if let Some(adapter) = app.adapter_name.as_deref() {
                 ui.add_space(tokens::S);
-                ui.label(tokens::caption(format!("本机探测：{adapter}")));
+                ui.label(tokens::caption(format!("Detected: {adapter}")));
                 if let Some(matched) = portwatch_board::match_gpu_in_list(adapter, &data.gpus)
                     && app.fps_selected_gpu != matched
-                    && widgets::pill(ui, false, "一键恢复本机显卡")
+                    && widgets::pill(ui, false, "Use My GPU")
                 {
                     app.fps_selected_gpu = matched;
                     app.fps_gpu_query.clear();
@@ -298,11 +298,11 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::S);
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("筛选型号："));
+            ui.label(tokens::caption("Filter model: "));
             ui.add(
                 egui::TextEdit::singleline(&mut app.fps_gpu_query)
                     .desired_width(180.0)
-                    .hint_text("如 3070 / 4060 / 9070"),
+                    .hint_text("e.g. 3070 / 4060 / 9070"),
             );
             ui.add_space(tokens::S);
             egui::ComboBox::from_id_salt("fps_gpu_combo")
@@ -319,11 +319,11 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
                 });
             ui.add_space(tokens::S);
             ui.label(tokens::caption(format!(
-                "共 {} 款显卡 / {} 个引擎 / 近 {} 天{}",
+                "{} GPUs / {} engines / {} days{}",
                 data.gpus.len(),
                 data.builds.len(),
                 data.days,
-                if data.from_cache { "（缓存）" } else { "（实时）" }
+                if data.from_cache { " (cached)" } else { " (live)" }
             )));
         });
     });
@@ -338,7 +338,7 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
 
     if estimates.is_empty() {
         theme::card(ui, |ui| {
-            ui.label(tokens::muted("当前筛选条件下暂无匹配样本，请尝试关闭「仅统计带截图/日志报告」或切换光追模式。"));
+            ui.label(tokens::muted("No matching samples for this filter. Try disabling \"Verified Proof Only\" or toggling ray tracing."));
         });
         return;
     }
@@ -359,16 +359,16 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
                         .strong(),
                 );
                 if ours {
-                    badge(ui, "本整合包引擎", theme::good());
+                    badge(ui, "This Launcher's Engine", theme::good());
                 }
                 if est.exact_gpu {
-                    badge(ui, &format!("同卡实测 {} 份", est.sample_count), theme::accent());
+                    badge(ui, &format!("Exact GPU ({})", est.sample_count), theme::accent());
                 } else {
-                    badge(ui, &format!("同品牌参考 {} 份", est.sample_count), theme::text_muted());
+                    badge(ui, &format!("Same Brand Ref ({})", est.sample_count), theme::text_muted());
                 }
                 if est.vram_out_count > 0 && est.total_attempts > 0 {
                     let pct = (est.vram_out_count as f32 * 100.0 / est.total_attempts as f32).round() as u32;
-                    badge(ui, &format!("显存溢出率 {pct}%"), theme::warn());
+                    badge(ui, &format!("OOM Rate {pct}%"), theme::warn());
                 }
             });
 
@@ -400,16 +400,16 @@ pub fn fps_test_page(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
                 ui.label(tokens::caption(format!(
-                    "常见区间（P10–P90）：{:.1} – {:.1} FPS",
+                    "Range (P10-P90): {:.1} - {:.1} FPS",
                     est.p10_fps, est.p90_fps
                 )));
                 if let Some(low) = est.low_1pct {
                     ui.label(tokens::muted(" · "));
-                    ui.label(tokens::caption(format!("1% Low 中位数：{low:.1} FPS")));
+                    ui.label(tokens::caption(format!("1% Low Median: {low:.1} FPS")));
                 }
                 ui.label(tokens::muted(" · "));
                 ui.label(tokens::caption(format!(
-                    "开启 2x 插帧参考：约 {:.0} FPS",
+                    "Est. w/ 2x FG: ~{:.0} FPS",
                     est.median_fps * 1.85
                 )));
             });
@@ -424,7 +424,7 @@ fn badge(ui: &mut Ui, text: &str, color: Color32) {
     widgets::soft_badge(ui, text, color);
 }
 
-/// 玩家游玩时长排行榜（Cloudflare Workers + D1 免费全服榜 + 自定义圆角头像与昵称名片）。
+/// Player playtime leaderboard (Cloudflare Workers + D1, custom rounded avatar & nickname).
 fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
     if app.player_board.snapshot.is_none()
         && !app.player_board.is_loading()
@@ -435,11 +435,11 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
 
     ui_pages::header(
         ui,
-        "玩家游玩时长排行榜",
-        "基于你的 Cloudflare Workers + D1 全服实时榜单。启动器仅在游戏真实运行期间累计时长，账号凭证与累计记录存在系统「文档\\JiangChe GTA VI\\data」，删除整合包更新永不丢档。",
+        "Playtime Leaderboard",
+        "Powered by Cloudflare Workers + D1. Time only accrues while the game is actually running; profile data is stored in Documents\\JiangChe GTA VI\\data.",
     );
 
-    // 1. 顶部个人名片 Bento 卡（自定义圆角头像 + 昵称编辑 + 累计时长与排名）
+    // 1. Personal profile card (custom rounded avatar + nickname + total playtime & rank)
     let my_id = app.player_board.profile.player_id.clone();
     let my_b64 = app.player_board.profile.avatar_b64.clone();
     let my_secs = app.player_board.profile.total_seconds;
@@ -453,12 +453,12 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
         widgets::bento_header(
             ui,
-            "我的玩家名片",
-            "点击更换头像（自动裁圆压缩为 64×64）或修改昵称并同步到全服榜单",
+            "My Player Card",
+            "Click your avatar to replace it (auto-cropped to 64x64) or update your nickname to sync globally",
         );
         theme::bento_tile(ui, theme::BentoTint::Lavender, |ui| {
             ui.horizontal_wrapped(|ui| {
-                // 圆角头像
+                // Rounded avatar
                 let (av_rect, av_resp) =
                     ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::click());
                 if let Some(tex) = &my_tex {
@@ -480,7 +480,7 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
                 );
                 if av_resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("点击更换自定义头像（PNG / JPG）")
+                    .on_hover_text("Click to choose a custom avatar (PNG / JPG)")
                     .clicked()
                 {
                     app.player_board.pick_avatar_async();
@@ -490,31 +490,31 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     ui.horizontal(|ui| {
-                        ui.label(tokens::caption("玩家昵称："));
+                        ui.label(tokens::caption("Nickname: "));
                         ui.add(
                             egui::TextEdit::singleline(&mut app.player_board.nickname_draft)
                                 .desired_width(180.0)
                                 .char_limit(24)
-                                .hint_text("输入你的昵称"),
+                                .hint_text("Enter nickname"),
                         );
                         let syncing = app.player_board.is_syncing();
                         if widgets::secondary_button(
                             ui,
                             !syncing,
-                            if syncing { "同步中…" } else { "保存并上榜" },
+                            if syncing { "Syncing..." } else { "Save & Submit" },
                         )
                         .clicked()
                         {
                             app.player_board.save_nickname_and_sync(&gpu_name);
                         }
-                        if widgets::pill(ui, false, "更换头像") {
+                        if widgets::pill(ui, false, "Change Avatar") {
                             app.player_board.pick_avatar_async();
                         }
                     });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new(format!(
-                                "累计游玩：{}",
+                                "Total Playtime: {}",
                                 crate::player_board::format_playtime(my_secs)
                             ))
                             .size(tokens::BODY)
@@ -523,9 +523,9 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
                         );
                         ui.label(tokens::muted(" · "));
                         if let Some(r) = my_rank {
-                            badge(ui, &format!("全服第 #{r} 名"), theme::accent());
+                            badge(ui, &format!("Global Rank #{r}"), theme::accent());
                         } else {
-                            badge(ui, "本机已开启自动计时", theme::good());
+                            badge(ui, "Local timer active", theme::good());
                         }
                         if let Some(msg) = &app.player_board.status_msg {
                             ui.label(tokens::caption(msg));
@@ -537,14 +537,14 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
     });
     ui.add_space(tokens::M);
 
-    // 2. 全服游玩时长榜单 Bento 卡片（参考图 Friends Score 风格）
+    // 2. Global Top 100 playtime leaderboard card
     theme::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 widgets::bento_header(
                     ui,
-                    "全服时长天梯 Top 100",
-                    "与江彻玩家实时比拼洛圣都 / 罪恶都市探索时长",
+                    "Global Playtime Top 100",
+                    "Compare exploration time across the JiangChe community",
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -552,7 +552,7 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
                 if widgets::secondary_button(
                     ui,
                     !loading,
-                    if loading { "刷新中…" } else { "刷新榜单" },
+                    if loading { "Refreshing..." } else { "Refresh" },
                 )
                 .clicked()
                 {
@@ -567,13 +567,13 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
         }
 
         let Some(snap) = app.player_board.snapshot.clone() else {
-            ui.label(tokens::muted("正在拉取全服玩家游玩时长榜单…"));
+            ui.label(tokens::muted("Loading global playtime leaderboard..."));
             return;
         };
 
         if snap.players.is_empty() {
             ui.label(tokens::muted(
-                "榜单目前还没有玩家记录——点击上方「保存并上榜」成为全服第 #1 名！",
+                "No entries yet - click \"Save & Submit\" above to claim #1!",
             ));
             return;
         }
@@ -640,7 +640,7 @@ fn playtime_leaderboard_view(app: &mut App, ui: &mut Ui) {
                                     .color(theme::text()),
                             );
                             if is_me {
-                                badge(ui, "我", theme::accent());
+                                badge(ui, "You", theme::accent());
                             }
                         });
                         if !row.gpu_name.is_empty() {

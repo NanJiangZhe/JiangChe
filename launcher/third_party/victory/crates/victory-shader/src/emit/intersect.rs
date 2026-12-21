@@ -59,10 +59,11 @@ struct Ray {
     inverse: [V; 3],
 }
 
-/// `VICTORY_BVH_MISS=1`：节点测试一律当没命中。标题自己的结构构建器在 NVIDIA 上不跑
-/// （wave64 程序不执行），结构从来没建过，遍历那块内存只会读回垃圾光——室外植被发紫/发品红。
-/// 开启后每个节点直接返回 miss，遍历在第一个节点就结束。`VICTORY_BVH_BUILDER=1`（F1 光追）时
-/// 结构是真的，这个开关自动失效。移植自 VIctory-NVIDIA 0721b910。
+/// `VICTORY_BVH_MISS=1`: treat every node test as a miss. The title's own BVH builder does not run
+/// on NVIDIA (wave64 program never executes), so the structure is never built and traversing that
+/// memory reads garbage lighting (purple/magenta outdoor foliage). When enabled, every node returns
+/// miss immediately so traversal ends at the first node. Automatically disabled when
+/// `VICTORY_BVH_BUILDER=1` (F1 ray tracing) produces a real structure. Ported from VIctory-NVIDIA 0721b910.
 fn bvh_miss() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {

@@ -1,8 +1,8 @@
-//! 「工具箱」页：运行库、锁帧、电源计划与系统自检。
+//! Toolbox page: runtimes, frame limiter, power plans, and system checks.
 //!
-//! 这一页的每一条要么是**读**（版本、运行库、RTSS、电源计划），要么是**可逆的一步**
-//! （切电源计划、拉起 RTSS、打开官方安装页）。不写注册表、不改固件——那些要么回不去，
-//! 要么必须玩家自己在 BIOS 里点，这里只负责告诉他去哪点、点完有什么变化。
+//! Every item on this page either **reads** state (OS version, runtimes, RTSS, power plan) or
+//! performs a **reversible** action (switching power plan, launching RTSS, opening official download
+//! pages). It never edits BIOS or firmware settings.
 
 use eframe::egui::{self, RichText, Ui};
 
@@ -16,7 +16,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     notice(app, ui);
     if app.toolbox.is_none() {
         ui.add_space(tokens::L);
-        ui.label(tokens::muted("正在后台检测运行库、电源计划与着色器堆状态…"));
+        ui.label(tokens::muted("Checking runtimes, power plans, and shader heap status in the background..."));
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
         return;
     }
@@ -48,8 +48,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 fn header(ui: &mut Ui) {
     crate::ui_pages::header(
         ui,
-        "工具箱",
-        "把影响帧时间、但和画质设置无关的几件事放在一页：运行库、锁帧、电源计划与系统版本。",
+        "Toolbox",
+        "Everything outside graphics settings that affects frame pacing: runtimes, frame limiter, power plan, and OS version.",
     );
 }
 
@@ -76,7 +76,7 @@ fn line(ui: &mut Ui, ok: bool, label: &str, detail: &str) {
     });
 }
 
-/// 可选的一项：装了打勾，没装只是一个点，不是「错」。
+/// Optional item: checkmark if present, subtle dot otherwise (not treated as an error).
 fn optional_line(ui: &mut Ui, ok: bool, label: &str, detail: &str) {
     ui.horizontal(|ui| {
         ui.label(
@@ -100,54 +100,54 @@ fn overview(app: &mut App, ui: &mut Ui) {
         return;
     };
     theme::card(ui, |ui| {
-        card_title(ui, "系统概览");
-        line(ui, true, "系统", &checks.os);
+        card_title(ui, "System Overview");
+        line(ui, true, "OS", &checks.os);
         line(
             ui,
             !checks.plan.is_empty(),
-            "电源计划",
+            "Power Plan",
             if checks.plan.is_empty() {
-                "读不到"
+                "Unavailable"
             } else {
                 &checks.plan
             },
         );
         if let Some(pid) = app.game_pid {
-            line(ui, true, "游戏", &format!("正在运行（PID {pid}）"));
+            line(ui, true, "Game", &format!("Running (PID {pid})"));
         } else {
-            line(ui, false, "游戏", "未运行");
+            line(ui, false, "Game", "Not running");
         }
         if checks.anticheat.is_empty() {
-            line(ui, true, "内核反作弊", "未检测到腾讯 ACE / Riot Vanguard 运行");
+            line(ui, true, "Kernel Anti-Cheat", "No Tencent ACE / Riot Vanguard detected");
         } else {
             line(
                 ui,
                 false,
-                "内核反作弊",
+                "Kernel Anti-Cheat",
                 &format!(
-                    "检测到 {}：若开局几秒 0x80000003 闪退，请退出内核反作弊并重启电脑后再启动游戏",
-                    checks.anticheat.join("、")
+                    "Detected {}: if the game crashes with 0x80000003 after a few seconds, exit anti-cheat and reboot before launching",
+                    checks.anticheat.join(", ")
                 ),
             );
         }
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::secondary_button(ui, true, "重新检测").clicked() {
+            if widgets::secondary_button(ui, true, "Recheck").clicked() {
                 app.toolbox = None;
                 app.ensure_toolbox_async();
-                app.toolbox_notice = Some(("正在后台重新检测运行库与系统配置…".to_string(), true));
+                app.toolbox_notice = Some(("Rechecking runtimes and system settings in the background...".to_string(), true));
             }
-            if widgets::secondary_button(ui, true, "打开游戏日志文件夹").clicked() {
+            if widgets::secondary_button(ui, true, "Open Game Logs").clicked() {
                 app.open_game_log_dir();
             }
-            if widgets::secondary_button(ui, true, "打开启动器日志文件夹").clicked() {
+            if widgets::secondary_button(ui, true, "Open Launcher Logs").clicked() {
                 app.open_launcher_log_dir();
             }
-            if widgets::secondary_button(ui, true, "创建桌面快捷方式").clicked() {
+            if widgets::secondary_button(ui, true, "Create Desktop Shortcut").clicked() {
                 match toolbox::create_desktop_shortcut() {
                     Ok(p) => {
                         app.toolbox_notice = Some((
-                            format!("已在桌面创建快捷方式：{}", p.display()),
+                            format!("Created desktop shortcut: {}", p.display()),
                             true,
                         ));
                     }
@@ -174,53 +174,53 @@ fn notice(app: &App, ui: &mut Ui) {
 fn runtimes(app: &mut App, ui: &mut Ui) {
     let checks = app.toolbox.clone().unwrap_or_default();
     theme::card(ui, |ui| {
-        card_title(ui, "运行库");
+        card_title(ui, "Runtimes");
         line(
             ui,
             checks.vc_x64,
-            "VC++ 2015–2022（64 位）",
-            if checks.vc_x64 { "已安装" } else { "缺失，部分游戏/模组会闪退" },
+            "VC++ 2015-2022 (64-bit)",
+            if checks.vc_x64 { "Installed" } else { "Missing - games or mods may crash" },
         );
         line(
             ui,
             checks.vc_x86,
-            "VC++ 2015–2022（32 位）",
-            if checks.vc_x86 { "已安装" } else { "缺失，启动器自带的工具可能起不来" },
+            "VC++ 2015-2022 (32-bit)",
+            if checks.vc_x86 { "Installed" } else { "Missing - bundled helper tools may fail to start" },
         );
         line(
             ui,
             checks.dotnet8,
-            ".NET 8 桌面运行时",
-            if checks.dotnet8 { "已安装" } else { "缺失，部分工具（如 DeltaNFD）装不上" },
+            ".NET 8 Desktop Runtime",
+            if checks.dotnet8 { "Installed" } else { "Missing - required by tools like DeltaNFD" },
         );
         line(
             ui,
             checks.webview2,
-            "Edge WebView2 运行时（系统可选组件）",
+            "Edge WebView2 Runtime (Optional)",
             if checks.webview2 {
-                "已安装"
+                "Installed"
             } else {
-                "未安装（当前 GHST 修改器不依赖 WebView2，可忽略）"
+                "Not installed (GHST Trainer does not require WebView2)"
             },
         );
         ui.add_space(tokens::S);
         ui.label(
-            RichText::new("缺哪一项就点哪一项，装完不用重启启动器；装的时候会弹 UAC，允许即可。")
+            RichText::new("Install any missing runtime below (no launcher restart required; accept the UAC prompt).")
                 .color(theme::text_muted())
                 .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::secondary_button(ui, !checks.vc_x64, "装 64 位 VC++").clicked() {
+            if widgets::secondary_button(ui, !checks.vc_x64, "Install VC++ x64").clicked() {
                 crate::app_update::open_url(toolbox::VC_X64);
             }
-            if widgets::secondary_button(ui, !checks.vc_x86, "装 32 位 VC++").clicked() {
+            if widgets::secondary_button(ui, !checks.vc_x86, "Install VC++ x86").clicked() {
                 crate::app_update::open_url(toolbox::VC_X86);
             }
-            if widgets::secondary_button(ui, !checks.dotnet8, "装 .NET 8").clicked() {
+            if widgets::secondary_button(ui, !checks.dotnet8, "Install .NET 8").clicked() {
                 crate::app_update::open_url(toolbox::DOTNET8);
             }
-            if widgets::secondary_button(ui, !checks.webview2, "装 WebView2").clicked() {
+            if widgets::secondary_button(ui, !checks.webview2, "Install WebView2").clicked() {
                 crate::app_update::open_url(toolbox::WEBVIEW2_URL);
             }
         });
@@ -230,10 +230,10 @@ fn runtimes(app: &mut App, ui: &mut Ui) {
 fn system(app: &mut App, ui: &mut Ui) {
     let checks = app.toolbox.clone().unwrap_or_default();
     theme::card(ui, |ui| {
-        card_title(ui, "系统优化");
+        card_title(ui, "System Optimization");
         ui.label(
             RichText::new(
-                "这三项都写注册表，都能再点回来；改完不重启也能生效的会立刻生效。",
+                "These three toggles write reversible Windows registry values. Some apply immediately; others need a reboot.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
@@ -242,24 +242,24 @@ fn system(app: &mut App, ui: &mut Ui) {
         toggle(
             app,
             ui,
-            "硬件加速 GPU 计划",
-            "把显存的调度交给显卡自己（HwSchMode）。12 GB 以上的卡一般建议开；改完要重启。",
+            "Hardware-Accelerated GPU Scheduling",
+            "Offloads VRAM scheduling to the GPU (HwSchMode). Recommended on 12 GB+ GPUs; requires a reboot.",
             checks.hw_sched.map(|v| v == 2),
             toolbox::set_hw_sched,
         );
         toggle(
             app,
             ui,
-            "Windows 游戏模式",
-            "游戏在前台时让系统少给后台派活。",
+            "Windows Game Mode",
+            "Reduces background OS activity while the game is in the foreground.",
             checks.game_mode.map(|v| v == 1),
             toolbox::set_game_mode,
         );
         toggle(
             app,
             ui,
-            "后台录制（Game DVR）",
-            "开着会一直占着编码器；不用录屏就关掉。",
+            "Background Capture (Game DVR)",
+            "Keeps the video encoder active when enabled; turn off if you do not record gameplay.",
             checks.game_dvr.map(|v| v == 1),
             toolbox::set_game_dvr,
         );
@@ -269,18 +269,18 @@ fn system(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::S);
             let recommended = crate::smooth_motion::recommended_shader_heap_mb(app.vram_bytes);
             let current_text = match checks.nv_shader_heap_mb {
-                Some(mb) => format!("当前 {mb} MiB（已扩容）"),
-                None => "默认 512 MiB（建议按显存扩容防 0x887A0005 掉设备）".to_string(),
+                Some(mb) => format!("Current {mb} MiB (expanded)"),
+                None => "Default 512 MiB (expanding helps prevent 0x887A0005 device removal)".to_string(),
             };
             line(
                 ui,
                 checks.nv_shader_heap_mb.is_some_and(|cur| recommended.is_none_or(|r| cur >= r)),
-                "NVIDIA 着色器堆（0x001ABC0F）",
+                "NVIDIA Shader Heap (0x001ABC0F)",
                 &current_text,
             );
             ui.label(
                 RichText::new(
-                    "启动器会在打开与启动游戏时按本机显存自动设置（≤8 GB → 1024 MiB，12–16 GB → 2048 MiB，24 GB+ → 4096 MiB），也可在下方手动切换。",
+                    "Auto-configured based on VRAM (<=8 GB -> 1024 MiB, 12-16 GB -> 2048 MiB, 24 GB+ -> 4096 MiB). You can also override it below.",
                 )
                 .color(theme::text_muted())
                 .size(tokens::CAPTION),
@@ -294,8 +294,8 @@ fn system(app: &mut App, ui: &mut Ui) {
                     .map(std::path::Path::to_path_buf)
                     .or_else(|| crate::picker::launcher_dir().map(|d| d.join("bin")));
                 let auto_label = match recommended {
-                    Some(mb) => format!("按本机显存自动设置（{mb} MiB）"),
-                    None => "按本机显存自动设置".to_string(),
+                    Some(mb) => format!("Auto for VRAM ({mb} MiB)"),
+                    None => "Auto for VRAM".to_string(),
                 };
                 if widgets::secondary_button(ui, recommended.is_some(), &auto_label).clicked()
                     && let Some(mb) = recommended
@@ -306,23 +306,23 @@ fn system(app: &mut App, ui: &mut Ui) {
                                 let _ = std::fs::write(dir.join("shader-heap.txt"), mb.to_string());
                             }
                             app.toolbox = Some(toolbox::read());
-                            app.toolbox_notice = Some((format!("{msg}（下次启动游戏生效）"), true));
+                            app.toolbox_notice = Some((format!("{msg} (takes effect next launch)"), true));
                         }
-                        Err(error) => app.toolbox_notice = Some((format!("设置失败：{error}"), false)),
+                        Err(error) => app.toolbox_notice = Some((format!("Failed to apply: {error}"), false)),
                     }
                 }
                 for mb in [1024u32, 2048u32, 4096u32] {
-                    if widgets::secondary_button(ui, true, &format!("设为 {mb} MiB")).clicked() {
+                    if widgets::secondary_button(ui, true, &format!("Set {mb} MiB")).clicked() {
                         match crate::smooth_motion::set_shader_heap_mb(mb) {
                             Ok(msg) => {
                                 if let Some(dir) = &bin_dir {
                                     let _ = std::fs::write(dir.join("shader-heap.txt"), mb.to_string());
                                 }
                                 app.toolbox = Some(toolbox::read());
-                                app.toolbox_notice = Some((format!("{msg}（下次启动游戏生效）"), true));
+                                app.toolbox_notice = Some((format!("{msg} (takes effect next launch)"), true));
                             }
                             Err(error) => {
-                                app.toolbox_notice = Some((format!("设置失败：{error}"), false));
+                                app.toolbox_notice = Some((format!("Failed to apply: {error}"), false));
                             }
                         }
                     }
@@ -335,15 +335,15 @@ fn system(app: &mut App, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             match &checks.delta {
                 Some(exe) => {
-                    if widgets::secondary_button(ui, true, "打开 DeltaNFD（显卡设置 / ReBar / 系统工具）").clicked() {
+                    if widgets::secondary_button(ui, true, "Open DeltaNFD (GPU / ReBar / System Tools)").clicked() {
                         match toolbox::start_delta(exe) {
-                            Ok(()) => app.toolbox_notice = Some(("DeltaNFD 已启动。".to_string(), true)),
+                            Ok(()) => app.toolbox_notice = Some(("DeltaNFD started.".to_string(), true)),
                             Err(error) => app.toolbox_notice = Some((error, false)),
                         }
                     }
                 }
                 None => {
-                    if widgets::secondary_button(ui, true, "下载 DeltaNFD").clicked() {
+                    if widgets::secondary_button(ui, true, "Download DeltaNFD").clicked() {
                         crate::app_update::open_url("https://github.com/DRXiaoXi/DeltaNFD/releases");
                     }
                 }
@@ -352,7 +352,7 @@ fn system(app: &mut App, ui: &mut Ui) {
     });
 }
 
-/// 一个「当前值 + 打开/关闭」的行。写失败就把原因写在下面。
+/// Toggle row displaying current state and an Enable/Disable button.
 fn toggle(
     app: &mut App,
     ui: &mut Ui,
@@ -371,12 +371,12 @@ fn toggle(
         );
         ui.label(RichText::new(name).color(theme::text()).size(tokens::BODY));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if on { "关闭" } else { "打开" };
+            let label = if on { "Disable" } else { "Enable" };
             if widgets::secondary_button(ui, true, label).clicked() {
                 match set(!on) {
                     Ok(()) => {
                         app.toolbox = Some(toolbox::read());
-                        app.toolbox_notice = Some((format!("{name}：已{}。", if on { "关闭" } else { "打开" }), true));
+                        app.toolbox_notice = Some((format!("{name}: {}.", if on { "disabled" } else { "enabled" }), true));
                     }
                     Err(error) => app.toolbox_notice = Some((error, false)),
                 }
@@ -393,25 +393,24 @@ fn toggle(
 fn frame_limit(app: &mut App, ui: &mut Ui) {
     let checks = app.toolbox.clone().unwrap_or_default();
     theme::card(ui, |ui| {
-        card_title(ui, "锁帧与延迟");
+        card_title(ui, "Frame Limiter & Latency");
         line(
             ui,
             checks.rtss.is_some(),
-            "RTSS（RivaTuner Statistics Server）",
+            "RTSS (RivaTuner Statistics Server)",
             if checks.rtss.is_some() {
                 if checks.rtss_running {
-                    "已安装，正在运行"
+                    "Installed and running"
                 } else {
-                    "已安装，未运行"
+                    "Installed, not running"
                 }
             } else {
-                "未安装"
+                "Not installed"
             },
         );
         ui.label(
             RichText::new(
-                "锁帧的目的不是省性能，是把帧时间压平：帧率上限设成「刷新率 − 3」，\
-                 显卡不会为了多跑两帧把功耗墙顶满，帧时间抖动会小很多。RTSS 要在游戏启动前就开着。",
+                "Capping FPS flattens frame times: set the cap to (refresh rate - 3) so the GPU stays off its power limit and jitter drops noticeably. Start RTSS before launching the game.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
@@ -419,16 +418,16 @@ fn frame_limit(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
             if let Some(path) = &checks.rtss {
-                if widgets::secondary_button(ui, !checks.rtss_running, "启动 RTSS").clicked() {
+                if widgets::secondary_button(ui, !checks.rtss_running, "Launch RTSS").clicked() {
                     match toolbox::start_rtss(path) {
                         Ok(()) => {
-                            app.toolbox_notice = Some(("RTSS 已启动，托盘里能看到它。".to_string(), true));
+                            app.toolbox_notice = Some(("RTSS started (check your system tray).".to_string(), true));
                             app.toolbox = Some(toolbox::read());
                         }
                         Err(error) => app.toolbox_notice = Some((error, false)),
                     }
                 }
-            } else if widgets::secondary_button(ui, true, "打开 RTSS 下载页").clicked() {
+            } else if widgets::secondary_button(ui, true, "Open RTSS Download Page").clicked() {
                 crate::app_update::open_url("https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/");
             }
         });
@@ -438,17 +437,16 @@ fn frame_limit(app: &mut App, ui: &mut Ui) {
 fn power(app: &mut App, ui: &mut Ui) {
     let checks = app.toolbox.clone().unwrap_or_default();
     theme::card(ui, |ui| {
-        card_title(ui, "电源与调度");
+        card_title(ui, "Power & Scheduling");
         line(
             ui,
             !checks.plan.is_empty(),
-            "当前计划",
-            if checks.plan.is_empty() { "读不到" } else { &checks.plan },
+            "Active Plan",
+            if checks.plan.is_empty() { "Unavailable" } else { &checks.plan },
         );
         ui.label(
             RichText::new(
-                "「平衡」会把 CPU 降频当成常态，帧时间会一段一段地抖。台式机建议「高性能」，\
-                 笔记本插电时也一样；用电池时切回去，不然续航掉得很快。",
+                "Balanced aggressively downclocks the CPU, causing uneven frame times. Desktops (and plugged-in laptops) should use High Performance; switch back when on battery.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
@@ -466,14 +464,14 @@ fn power(app: &mut App, ui: &mut Ui) {
                 switch(app, guid, name);
             }
             if let Some(before) = app.toolbox_plan_before.clone()
-                && widgets::secondary_button(ui, true, "恢复原来的计划").clicked()
+                && widgets::secondary_button(ui, true, "Restore Previous Plan").clicked()
             {
                 if toolbox::set_plan(&before).is_ok() {
                     app.toolbox = Some(toolbox::read());
                     app.toolbox_plan_before = None;
-                    app.toolbox_notice = Some(("已恢复原来的电源计划。".to_string(), true));
+                    app.toolbox_notice = Some(("Restored previous power plan.".to_string(), true));
                 } else {
-                    app.toolbox_notice = Some(("恢复失败：可能已被手动改过。".to_string(), false));
+                    app.toolbox_notice = Some(("Restore failed: plan may have been modified manually.".to_string(), false));
                 }
             }
         });
@@ -482,10 +480,9 @@ fn power(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::S);
         ui.label(
             RichText::new(
-                "ReBar / 显卡设置：这两项开关在主板固件和显卡驱动里，启动器改不了也不该改。\
-                 要开 ReBar，进 BIOS 找 Above 4G Decoding 与 Resizable BAR（部分主板叫 Smart Access Memory），\
-                 两个都开；进系统后用 GPU-Z 的「Resizable BAR」一行确认是 Yes。\
-                 驱动里的电源管理模式选「最高性能优先」，垂直同步交给 RTSS，不要两处同时限。",
+                "ReBar / Driver Settings: these live in BIOS and your GPU control panel. \
+                 To enable ReBar, turn on Above 4G Decoding and Resizable BAR (or Smart Access Memory on AMD) in BIOS, \
+                 then verify \"Resizable BAR: Yes\" in GPU-Z. Set driver power management to \"Prefer maximum performance\" and let RTSS handle the frame cap.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
@@ -504,38 +501,37 @@ fn switch(app: &mut App, guid: &str, name: &str) {
     match toolbox::set_plan(guid) {
         Ok(()) => {
             app.toolbox = Some(toolbox::read());
-            app.toolbox_notice = Some((format!("已切到「{name}」。"), true));
+            app.toolbox_notice = Some((format!("Switched to \"{name}\"."), true));
         }
         Err(error) => app.toolbox_notice = Some((error, false)),
     }
 }
 
-/// 建议页上的一小块：把工具箱里真正影响帧率的三条挑出来说。
+/// Compact summary card shown on the Recommended page.
 pub fn advice_card(app: &mut App, ui: &mut Ui) {
-    // 只读一次：`toolbox::read()` 要起一个 cmd 进程问系统版本、翻注册表、扫 C–H 盘找 DeltaNFD，
-    // 每帧跑一次会把「画质建议」页拖到个位数帧（2026-12-01 实测）。工具箱页也是这么缓存的。
+    // Cache once: toolbox::read() invokes cmd, reads registry, and scans drives C-H.
     if app.toolbox.is_none() {
         app.toolbox = Some(toolbox::read());
     }
     let checks: Checks = app.toolbox.clone().unwrap_or_default();
     theme::card(ui, |ui| {
-        card_title(ui, "系统自检");
+        card_title(ui, "System Self-Check");
         line(
             ui,
             checks.vc_x64 && checks.vc_x86,
-            "运行库",
+            "Runtimes",
             if checks.vc_x64 && checks.vc_x86 {
-                "齐全"
+                "Complete"
             } else {
-                "缺 VC++，先补再谈帧率"
+                "Missing VC++ runtimes - install them first"
             },
         );
         line(
             ui,
-            checks.plan.contains("高性能") || checks.plan.contains("卓越") || checks.plan.contains("High"),
-            "电源计划",
+            checks.plan.contains("High") || checks.plan.contains("Ultimate"),
+            "Power Plan",
             if checks.plan.is_empty() {
-                "读不到"
+                "Unavailable"
             } else {
                 &checks.plan
             },
@@ -543,26 +539,26 @@ pub fn advice_card(app: &mut App, ui: &mut Ui) {
         optional_line(
             ui,
             checks.rtss.is_some(),
-            "锁帧工具",
+            "Frame Limiter",
             if checks.rtss.is_some() {
-                "RTSS 已装，可用来压平帧时间"
+                "RTSS installed (helps flatten frame times)"
             } else {
-                "没装 RTSS"
+                "RTSS not installed"
             },
         );
         ui.label(
-            RichText::new("这一项是可选的：不装照样能玩，只是帧时间抖的时候少一件能压平它的工具。")
+            RichText::new("Optional: the game runs fine without RTSS, though it helps smooth out frame-time spikes.")
                 .color(theme::text_faint())
                 .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
-        if widgets::secondary_button(ui, true, "去工具箱处理").clicked() {
+        if widgets::secondary_button(ui, true, "Open Toolbox").clicked() {
             app.tab = crate::app::Tab::Toolbox;
         }
     });
 }
 
-/// 让编译器知道 `egui` 在这页里用到了（按钮尺寸走默认）。
+/// Keep `egui` explicitly referenced.
 const _: fn() = || {
     let _ = egui::vec2(0.0, 0.0);
 };

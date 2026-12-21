@@ -1,4 +1,4 @@
-//! 更新功能的窗口这一侧：地址从哪来、检查、下载、以及那些状态怎么显示。
+//! Window-side state and actions for the updater: source discovery, checking, downloading, and status labels.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, TryRecvError};
@@ -7,46 +7,45 @@ use crate::app::App;
 use crate::picker;
 use crate::update::{self, Entry, Manifest};
 
-/// 更新这件事现在的状态。
+/// Current status of the updater.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Update {
-    /// 还没查过（或者没有配置地址）。
+    /// Not checked yet (or no update URL configured).
     #[default]
     Idle,
     Checking,
-    /// 已经是最新（版本号给出来）。
+    /// Already up to date (carries the reported version).
     Latest(String),
-    /// 有得更新：清单 + 要下的文件。
+    /// Update available: manifest and files to download.
     Available(Box<Manifest>, Vec<Entry>),
-    /// 有公告：清单里的版本比本机新，但文件放在网盘（不能自动下载）。
+    /// Announcement only: remote version is newer, but files are hosted externally (manual download).
     Announced(Box<Manifest>),
-    /// 正在下载 `done / total`。
+    /// Downloading `done / total`.
     Applying { done: usize, total: usize },
-    /// 下完了，下一次启动时换成新版。
+    /// Download finished; takes effect on next launch.
     Applied(String),
     Failed(String),
 }
 
 impl Update {
-    /// 卡片右上角那个状态字。
+    /// Status badge text shown in the top-right corner of the card.
     pub fn summary(&self) -> String {
         match self {
-            Update::Idle => "未检查".to_string(),
-            Update::Checking => "正在检查…".to_string(),
-            // 显示**本机**的版本，不是服务器上那一串：服务器那条是给「有没有新版」用的，
-            // 摆在界面上会让人以为自己装的还是旧包。
+            Update::Idle => "Not checked".to_string(),
+            Update::Checking => "Checking...".to_string(),
+            // Show the local version rather than the server string so users aren't misled.
             Update::Latest(_) => format!(
-                "已是最新（本机 v{} · {}）",
+                "Up to date (local v{} - {})",
                 crate::about::VERSION,
                 crate::about::BUILD
             ),
             Update::Available(manifest, stale) => {
-                format!("有新版本 {}（{} 个文件）", manifest.version, stale.len())
+                format!("Update available {} ({} files)", manifest.version, stale.len())
             }
-            Update::Announced(manifest) => format!("有新版本 {}（网盘下载）", manifest.version),
-            Update::Applying { done, total } => format!("正在下载 {done}/{total}"),
+            Update::Announced(manifest) => format!("Update available {} (manual download)", manifest.version),
+            Update::Applying { done, total } => format!("Downloading {done}/{total}"),
             Update::Applied(text) => text.clone(),
-            Update::Failed(error) => format!("检查失败：{error}"),
+            Update::Failed(error) => format!("Check failed: {error}"),
         }
     }
 
@@ -55,7 +54,7 @@ impl Update {
     }
 }
 
-/// 被「忽略此版本」记下的版本号：存在软件目录里，换电脑就重新提示。
+/// Version dismissed via "Skip this version", stored in the launcher directory.
 fn skipped_version() -> Option<String> {
     let path = picker::launcher_dir()?.join("update-skipped.txt");
     let text = std::fs::read_to_string(path).ok()?;
@@ -64,7 +63,7 @@ fn skipped_version() -> Option<String> {
 }
 
 impl App {
-    /// 「忽略此版本」：记下版本号，下一次检查不再为它弹公告。
+    /// "Skip this version": save the version so future checks do not pop up this announcement again.
     pub fn ignore_announcement(&mut self) {
         let Update::Announced(manifest) = &self.update else { return };
         if let Some(dir) = picker::launcher_dir() {
@@ -73,7 +72,7 @@ impl App {
         self.update = Update::Latest(manifest.version.clone());
     }
 
-    /// 「去下载」：用系统浏览器打开网盘地址。
+    /// "Download": open the download URL in the default browser.
     pub fn open_announcement(&mut self) {
         let Update::Announced(manifest) = &self.update else { return };
         let Some(url) = manifest.effective_download_url() else { return };
@@ -81,7 +80,7 @@ impl App {
     }
 }
 
-/// 用系统默认浏览器打开一个地址（ShellExecuteW；不经过 cmd，`&` 之类的字符不会被吃掉）。
+/// Opens a URL in the default system browser via `ShellExecuteW` (avoids `cmd` mangling `&`).
 pub fn open_url(url: &str) {
     #[cfg(windows)]
     {
@@ -90,7 +89,7 @@ pub fn open_url(url: &str) {
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         let operation = HSTRING::from("open");
         let file = HSTRING::from(url);
-        // SAFETY: 只把两个以 NUL 结尾的字符串交给系统，不保留返回值。
+        // SAFETY: passes two NUL-terminated wide strings to ShellExecuteW without retaining the handle.
         unsafe {
             ShellExecuteW(
                 None,
@@ -108,7 +107,7 @@ pub fn open_url(url: &str) {
     }
 }
 
-/// 后台任务的回话。
+/// Messages sent back from the background updater thread.
 pub enum Word {
     Line(String),
     Checked(Box<Manifest>, Vec<Entry>, String),
@@ -118,8 +117,8 @@ pub enum Word {
 }
 
 impl App {
-    /// 更新地址：`<exe 目录>/update.txt` 写的 + 内置的；一个都没有就是空。
-    /// 大文件走网盘时只有一个源，多写几行就是一串备源，前一个挂了自动试后一个。
+    /// Update sources: entries from `<exe dir>/update.txt` plus built-in defaults.
+    /// Multiple lines act as ordered fallbacks when an earlier source fails.
     pub fn find_update_url(&mut self) {
         if !self.update_sources.is_empty() {
             return;
@@ -130,7 +129,7 @@ impl App {
             self.update_url = self.update_sources.first().cloned();
         }
         if self.update_url_text.is_empty() {
-            // 文本框里显示的是**本地文件**写的那些（内置源不该被保存回文件）。
+            // Show only URLs written in the local file (built-in defaults should not be saved back).
             let local = update::urls_from_dir(&dir);
             if !local.is_empty() {
                 self.update_url_text = local.join("\n");
@@ -138,11 +137,11 @@ impl App {
         }
     }
 
-    /// 把卡片里填的地址写回 `<exe 目录>/update.txt`：分发者换地址不用开记事本。
-    /// 一行一个，前一个连不上就试下一个；全部清空则只留内置源。
+    /// Writes the configured URLs back to `<exe dir>/update.txt`, one per line.
+    /// Clearing all lines falls back to the built-in sources.
     pub fn save_update_url(&mut self) {
         let Some(root) = picker::launcher_dir() else {
-            self.update = Update::Failed("找不到软件目录".into());
+            self.update = Update::Failed("Launcher directory not found".into());
             return;
         };
         let mut urls = Vec::new();
@@ -151,7 +150,7 @@ impl App {
                 continue;
             }
             if !(line.starts_with("http://") || line.starts_with("https://")) {
-                self.update = Update::Failed(format!("地址要以 http:// 或 https:// 开头：{line}"));
+                self.update = Update::Failed(format!("URL must start with http:// or https://: {line}"));
                 return;
             }
             if !urls.iter().any(|seen: &String| seen.eq_ignore_ascii_case(line)) {
@@ -159,8 +158,8 @@ impl App {
             }
         }
         let mut text = String::from(
-            "# 更新地址：清单（update.json）的完整地址，一行一个。\r\n\
-             # 前一个连不上会自动试下一个；全部清空则只用启动器内置的源。\r\n",
+            "# Update sources: full URL to update.json, one per line.\r\n\
+             # Falls back to the next URL on failure; leave empty to use built-in sources.\r\n",
         );
         for url in &urls {
             text.push_str(url);
@@ -177,7 +176,7 @@ impl App {
                 }
                 self.update_url = self.update_sources.first().cloned();
                 self.update = Update::Idle;
-                self.notice = Some(format!("更新地址已写入 {}", path.display()));
+                self.notice = Some(format!("Update URLs saved to {}", path.display()));
             }
             Err(error) => self.update = Update::Failed(format!("{}: {error}", path.display())),
         }
@@ -187,13 +186,13 @@ impl App {
         self.find_update_url();
         if self.update_sources.is_empty() {
             self.update = Update::Failed(format!(
-                "没有更新地址：在软件目录放一个 {} 写上地址",
+                "No update URL configured: place a {} file in the launcher directory",
                 update::URL_FILE
             ));
             return;
         }
         let Some(root) = picker::launcher_dir() else {
-            self.update = Update::Failed("找不到软件目录".into());
+            self.update = Update::Failed("Launcher directory not found".into());
             return;
         };
         if self.update.busy() {
@@ -204,7 +203,7 @@ impl App {
         self.update = Update::Checking;
         self.update_rx = Some(rx);
         std::thread::spawn(move || {
-            // 逐个试：第一个读出清单的源就是「这次用的源」，下载也走它。
+            // Try sources in order; the first one that serves a manifest is used for downloads too.
             match update::fetch_first(&sources) {
                 Ok((manifest, url)) => {
                     let stale = manifest.stale(&root);
@@ -222,10 +221,10 @@ impl App {
             return;
         };
         let (Some(url), Some(root)) = (self.update_url.clone(), picker::launcher_dir()) else {
-            self.update = Update::Failed("没有更新地址或软件目录".into());
+            self.update = Update::Failed("Missing update URL or launcher directory".into());
             return;
         };
-        // 清单地址的目录才是基址（`.../update.json` 不能直接拼文件名）。
+        // Base URL is the directory containing the manifest (cannot append filenames directly to `.../update.json`).
         let base = update::base_of(&url);
         let total = stale.len();
         let (tx, rx) = mpsc::channel();
@@ -235,7 +234,7 @@ impl App {
             let me = std::env::current_exe().ok();
             let mut done = 0;
             for entry in &stale {
-                // 安全路径校验：拦截绝对路径、驱动器盘符与 `..` 路径穿越，防止恶意清单覆写软件目录外文件。
+                // Path safety check: reject absolute paths, drive letters, and `..` traversal.
                 let rel = entry.path.trim();
                 let bad_path = rel.is_empty()
                     || rel.starts_with('/')
@@ -243,11 +242,11 @@ impl App {
                     || rel.contains(':')
                     || rel.split(['/', '\\']).any(|seg| seg == "..");
                 if bad_path {
-                    let _ = tx.send(Word::Failed(format!("安全拦截：更新清单包含非法路径（{rel}）")));
+                    let _ = tx.send(Word::Failed(format!("Security check failed: illegal path in manifest ({rel})")));
                     return;
                 }
                 let mut target = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-                // 启动器自己：写 `.new`，下一次启动换上去（现在这个文件正被占用）。
+                // Stage the running launcher executable as `.new` so it is swapped on next launch.
                 let is_me = me.as_deref().is_some_and(|exe| {
                     entry
                         .path
@@ -258,7 +257,7 @@ impl App {
                 if is_me && let Some(exe) = me.as_deref() {
                     target = update::staged_name(exe);
                 }
-                let _ = tx.send(Word::Line(format!("更新：{}", entry.path)));
+                let _ = tx.send(Word::Line(format!("Updating: {}", entry.path)));
                 match update::download_file(&base, entry, &target) {
                     Ok(_) => {
                         done += 1;
@@ -271,12 +270,12 @@ impl App {
                 }
             }
             let _ = tx.send(Word::Applied(format!(
-                "已更新 {done} 个文件，重启启动器生效"
+                "Updated {done} files. Restart the launcher to apply."
             )));
         });
     }
 
-    /// 收下后台任务的消息。
+    /// Polls messages from the background updater task.
     pub(crate) fn poll_update(&mut self) {
         let Some(rx) = self.update_rx.take() else {
             return;
@@ -286,7 +285,7 @@ impl App {
             match rx.try_recv() {
                 Ok(Word::Line(line)) => self.log_line(format!("== {line} ==")),
                 Ok(Word::Checked(manifest, stale, url)) => {
-                    // 记住这个能用的源：后面的下载、下次检查都先试它。
+                    // Promote the working source to the front for future downloads and checks.
                     if let Some(at) = self
                         .update_sources
                         .iter()
@@ -296,9 +295,8 @@ impl App {
                         self.update_sources.insert(0, used);
                     }
                     self.update_url = Some(url);
-                    // 公告：版本比本机新，并且这一份**不能自动装**——
-                    // 要么只给了网盘地址，要么压根没有文件列表（纯公告）。
-                    // 有 files 又没 url 的才是老的「自动下载」清单，走 Available。
+                    // Announcement-only when newer and either hosted externally or missing a file list.
+                    // Manifests with `files` and no external `url` use automatic download (`Available`).
                     let newer = update::is_newer(&manifest.version, crate::about::BUILD);
                     let announce_only = manifest.url.is_some() || manifest.files.is_empty();
                     let skipped = skipped_version();
@@ -340,17 +338,17 @@ impl App {
     }
 }
 
-/// 测试用：`Update` 的说明文字要能说人话。
+/// Tests that `Update::summary()` produces clear, human-readable text.
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_summary_says_what_is_going_on() {
-        assert_eq!(Update::Idle.summary(), "未检查");
-        assert!(Update::Latest("v1".into()).summary().contains("已是最新"));
+        assert_eq!(Update::Idle.summary(), "Not checked");
+        assert!(Update::Latest("v1".into()).summary().contains("Up to date"));
         assert!(Update::Applying { done: 2, total: 5 }.summary().contains("2/5"));
-        assert!(Update::Failed("连不上".into()).summary().contains("连不上"));
+        assert!(Update::Failed("unreachable".into()).summary().contains("unreachable"));
         assert!(Update::Checking.busy());
         assert!(!Update::Latest("v1".into()).busy());
     }

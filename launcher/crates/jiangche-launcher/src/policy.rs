@@ -1,27 +1,29 @@
-//! 引擎的「源码树」标记（`.victory-root`）会挡住它自己写游戏数据。
+//! The engine's "source tree" marker (`.victory-root`) prevents it from writing game data.
 //!
-//! 引擎有一条规矩：游戏数据（存档、转换后的资源、崩溃转储）不许落进它自己的源码树。
-//! 判断办法是往数据目录的上层找 `.victory-root` 这个标记文件——只要找到，就拒绝启动并报
-//! `refusing to use ... it is inside the VIctory source tree`，游戏随即以退出代码 1 退出。
+//! The engine enforces a rule: game data (saves, converted assets, crash dumps) must not live
+//! inside its own source tree. It checks parent directories of the data folder for a `.victory-root`
+//! marker file; if found, it refuses to start with `refusing to use ... it is inside the VIctory source tree`
+//! and exits with code 1.
 //!
-//! 真实案例（2026-11-29，群里一位 RTX 5090 用户）：解压时把源码树的标记一起带进了包根目录，
-//! 结果「点启动 → 立刻退出」，日志里只有一句英文拒绝。普通玩家不可能知道要找隐藏文件，
-//! 所以启动器在每次启动前把它挪走，并在日志里说清做了什么。
+//! Real incident (2026-11-29, RTX 5090 user report): extracting the package accidentally included
+//! the source-tree marker at the root, causing an immediate exit on launch with only a terse
+//! refusal message in the log. Normal players wouldn't know to look for a hidden file, so the
+//! launcher moves it aside before each launch and logs what it did.
 
 use std::path::{Path, PathBuf};
 
-/// 标记文件名。
+/// Marker file name.
 pub const MARKER: &str = ".victory-root";
-/// 挪走后的名字：留着现场，也方便玩家自己挪回去。
+/// Renamed target: preserves evidence and lets users move it back if desired.
 pub const MOVED: &str = ".victory-root.moved-by-launcher";
 
-/// 启动器自己所在目录里有没有这个标记。
+/// Checks whether the marker exists in the launcher's own directory.
 pub fn stray(dir: &Path) -> Option<PathBuf> {
     let marker = dir.join(MARKER);
     marker.is_file().then_some(marker)
 }
 
-/// 把标记挪到同目录的 [`MOVED`]；没有标记时返回 `Ok(None)`。
+/// Moves the marker to [`MOVED`] in the same directory; returns `Ok(None)` if absent.
 pub fn move_marker(dir: &Path) -> std::io::Result<Option<PathBuf>> {
     let Some(marker) = stray(dir) else {
         return Ok(None);
@@ -31,7 +33,7 @@ pub fn move_marker(dir: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(Some(target))
 }
 
-/// 目标重名时加 `-2`、`-3`。
+/// Appends `-2`, `-3`, etc. when the target name already exists.
 fn free_name(dir: &Path, base: &str) -> PathBuf {
     let first = dir.join(base);
     if !first.exists() {

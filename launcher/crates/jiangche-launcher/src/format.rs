@@ -19,30 +19,30 @@ const RPF7_ENTRY_BYTES: u64 = 16;
 /// the file. `head` is the file's first bytes, `len` its full length.
 pub fn check_pe(head: &[u8], len: u64) -> Result<(), String> {
     if head.get(..2) != Some(DOS_MAGIC) {
-        return Err("PE 文件无效（缺少 MZ 文件头）".to_string());
+        return Err("Invalid PE file (missing MZ header)".to_string());
     }
-    let e_lfanew = read_u32(head, 0x3C).ok_or("DOS 文件头不完整")? as usize;
+    let e_lfanew = read_u32(head, 0x3C).ok_or("Incomplete DOS header")? as usize;
     if head.get(e_lfanew..e_lfanew + 4) != Some(PE_SIGNATURE) {
-        return Err("DOS 文件头指向的位置没有 PE 签名".to_string());
+        return Err("No PE signature found at the offset specified by the DOS header".to_string());
     }
     let coff = e_lfanew + 4;
-    let section_count = read_u16(head, coff + 2).ok_or("COFF 文件头不完整")? as usize;
-    let optional_size = read_u16(head, coff + 16).ok_or("COFF 文件头不完整")? as usize;
+    let section_count = read_u16(head, coff + 2).ok_or("Incomplete COFF header")? as usize;
+    let optional_size = read_u16(head, coff + 16).ok_or("Incomplete COFF header")? as usize;
     let table = coff + 20 + optional_size;
     let table_end = table + section_count * SECTION_HEADER_BYTES;
     if table_end > head.len() {
         return Err(format!(
-            "节表结束于第 {table_end} 字节，超出已读取的 {} 字节",
+            "Section table ends at byte {table_end}, exceeding the {} bytes read",
             head.len()
         ));
     }
     for index in 0..section_count {
         let at = table + index * SECTION_HEADER_BYTES;
-        let raw_size = read_u32(head, at + 16).ok_or("节头不完整")? as u64;
-        let raw_at = read_u32(head, at + 20).ok_or("节头不完整")? as u64;
+        let raw_size = read_u32(head, at + 16).ok_or("Incomplete section header")? as u64;
+        let raw_at = read_u32(head, at + 20).ok_or("Incomplete section header")? as u64;
         if raw_size > 0 && raw_at + raw_size > len {
             return Err(format!(
-                "第 {index} 节结束于第 {} 字节，但文件只有 {len} 字节（文件被截断）",
+                "Section {index} ends at byte {}, but the file is only {len} bytes (file truncated)",
                 raw_at + raw_size
             ));
         }
@@ -57,18 +57,18 @@ pub fn check_rpf7(head: &[u8], len: u64) -> Result<(), String> {
         return if len >= RPF7_HEADER_BYTES {
             Ok(())
         } else {
-            Err(format!("RPF9 存档的文件头不完整（{len} 字节）"))
+            Err(format!("Incomplete RPF9 archive header ({len} bytes)"))
         };
     }
     if head.get(..4) != Some(RPF7_MAGIC) {
-        return Err("RPF 存档无效（文件标识错误）".to_string());
+        return Err("Invalid RPF archive (bad file signature)".to_string());
     }
-    let entries = read_u32(head, 4).ok_or("RPF7 文件头不完整")? as u64;
-    let names = read_u32(head, 8).ok_or("RPF7 文件头不完整")? as u64;
+    let entries = read_u32(head, 4).ok_or("Incomplete RPF7 header")? as u64;
+    let names = read_u32(head, 8).ok_or("Incomplete RPF7 header")? as u64;
     let tables_end = RPF7_HEADER_BYTES + entries * RPF7_ENTRY_BYTES + names;
     if tables_end > len {
         return Err(format!(
-            "文件头表格结束于第 {tables_end} 字节，但文件只有 {len} 字节（文件被截断）"
+            "Header tables end at byte {tables_end}, but the file is only {len} bytes (file truncated)"
         ));
     }
     Ok(())
@@ -116,7 +116,7 @@ mod tests {
     fn truncated_pe_fails_on_its_section() {
         let bytes = pe(0x200, 0x100);
         let error = check_pe(&bytes, 0x250).expect_err("section runs past the end");
-        assert!(error.contains("文件被截断"), "{error}");
+        assert!(error.contains("file truncated"), "{error}");
     }
 
     #[test]
@@ -144,7 +144,7 @@ mod tests {
         head.extend_from_slice(&10u32.to_le_bytes());
         head.extend_from_slice(&0u32.to_le_bytes());
         let error = check_rpf7(&head, 40).expect_err("tables run past the end");
-        assert!(error.contains("文件被截断"), "{error}");
+        assert!(error.contains("file truncated"), "{error}");
     }
 
     #[test]

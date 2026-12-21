@@ -1,7 +1,7 @@
-//! 启动器的手绘控件：主按钮（近白胶囊 + 近黑的字）、玻璃次按钮、胶囊选择器、开关和状态胶囊。
+//! Custom-drawn controls: primary pill button, glass secondary button, pills, toggle switch, and status chips.
 //!
-//! 这一版全部走黑白灰：强调靠明度和细边，不靠色相。每个控件都回答指针（悬停提亮、
-//! 按下轻微下沉），键盘到达时给一圈白色焦点环。
+//! Built in monochrome: emphasis comes from luminance and hairline borders rather than hue.
+//! Every control responds to hover/press and draws a crisp white keyboard focus ring.
 
 use eframe::egui::{
     self, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
@@ -45,9 +45,7 @@ fn pill_radius(rect: Rect) -> CornerRadius {
     CornerRadius::same((rect.height() / 2.0).min(255.0) as u8)
 }
 
-/// 主按钮：近白的实心胶囊，字近黑；悬停时外面泛一圈白光，按下略沉。
-///
-/// 这一套里「强调」就等于「最亮」——没有彩色。
+/// Primary button: near-white solid capsule with near-black label; soft glow on hover, slight press sink.
 pub fn glow_button(
     ui: &mut Ui,
     enabled: bool,
@@ -57,7 +55,7 @@ pub fn glow_button(
 ) -> Response {
     let big = min_size.y > 48.0;
     let font = egui::FontId::proportional(if big { 22.0 } else { tokens::BODY });
-    // 布局时用占位色，真正上色在 paint 的 fallback 参数里——否则禁用态的浅色字改不过来。
+    // Placeholder color during layout; actual tint is applied in paint() so disabled state updates properly.
     let text = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
@@ -70,8 +68,7 @@ pub fn glow_button(
     } else {
         Sense::hover()
     };
-    // 光晕最多外扩 `HALO`：分配尺寸时就把这一圈留出来，否则它会画到隔壁按钮和文字上
-    // （并排的两个按钮、右边那行说明都因此被照亮过）。裁剪也收到这一圈，双保险。
+    // Reserve `HALO` pixels around the button so the outer glow never bleeds onto neighbors; clip to match.
     const HALO: f32 = 12.0;
     let (outer, response) = ui.allocate_exact_size(size + vec2(HALO, HALO) * 2.0, sense);
     let rect = Rect::from_center_size(outer.center(), size);
@@ -99,7 +96,7 @@ pub fn glow_button(
     let radius = pill_radius(body);
     let painter = ui.painter().with_clip_rect(outer);
     if enabled && !theme::is_light() {
-        // 暗黑模式柔和的液态玻璃透镜外发光；亮白浅色磨砂模式克制无廉价白光晕
+        // Subtle outer lens glow in dark mode; kept clean without white halo in light frosted mode.
         let idle = 0.02 * (ui.input(|i| i.time) as f32 * 1.1).sin() + 0.02;
         let strength = 0.08 + idle + 0.22 * hover + 0.30 * pulse - 0.06 * press;
         for layer in 1..=2_u8 {
@@ -112,7 +109,7 @@ pub fn glow_button(
         }
     }
     if enabled {
-        // 真实 3D 曲率菲涅尔液态玻璃主按钮：亮白模式用参考图高对比黑曜石液态胶囊，暗黑模式用主题微染高透液态玻璃
+        // 3D Fresnel liquid glass primary button: high-contrast obsidian pill in light mode, tinted glass in dark mode.
         let glass_intensity = 1.12 + 0.34 * hover + 0.14 * jelly.pressure;
         let bevel = if big { 9.5 } else { 7.5 };
         painter.extend(theme::liquid_glass_shapes(
@@ -154,7 +151,7 @@ pub fn glow_button(
     }
 }
 
-/// 电影级 Hero 专用纯白 Apple 胶囊主按钮（`#FFFFFF` 实心 + `#111114` 深墨字，悬停轻抬柔和投影）。
+/// Cinematic hero pure-white Apple pill CTA (`#FFFFFF` fill + `#111114` ink, subtle hover lift).
 pub fn hero_play_button(
     ui: &mut Ui,
     enabled: bool,
@@ -186,7 +183,7 @@ pub fn hero_play_button(
     let painter = ui.painter();
 
     if enabled {
-        // 柔和电影级接触阴影
+        // Soft cinematic contact shadow
         painter.rect_filled(
             body.translate(vec2(0.0, 4.0 + 2.0 * hover)).expand(1.0),
             CornerRadius::same(radius.nw.saturating_add(1)),
@@ -230,7 +227,7 @@ pub fn hero_play_button(
     }
 }
 
-/// 电影级 Hero 专用暗底磨砂液态玻璃次按钮（半透白玻璃 + 1px 亮高光边 + 纯白字）。
+/// Cinematic hero dark frosted liquid-glass secondary button.
 pub fn hero_glass_button(ui: &mut Ui, enabled: bool, label: &str) -> Response {
     let font = egui::FontId::proportional(14.0);
     let text = ui
@@ -278,7 +275,7 @@ pub fn hero_glass_button(ui: &mut Ui, enabled: bool, label: &str) -> Response {
     }
 }
 
-/// 电影级 Hero 顶部悬浮磨砂玻璃状态胶囊（暗底高通透 + 亮细边 + 净白字）。
+/// Cinematic hero top frosted glass status chip.
 pub fn hero_chip(ui: &mut Ui, status: Status, text: &str, tooltip: &str) -> Response {
     let font = egui::FontId::proportional(12.5);
     let galley = ui
@@ -313,7 +310,7 @@ pub fn hero_chip(ui: &mut Ui, status: Status, text: &str, tooltip: &str) -> Resp
     response.on_hover_text(tooltip)
 }
 
-/// Apple Studio 次级胶囊按钮：干净纯平白瓷 / 深石墨半透 + 1px 极细边，悬停轻提亮（彻底去除旧厚重玻璃发光框）。
+/// Apple Studio secondary pill button: crisp white ceramic / dark graphite with 1 px hairline border.
 pub fn secondary_button(ui: &mut Ui, enabled: bool, label: &str) -> Response {
     let font = egui::FontId::proportional(tokens::BODY);
     let color = if enabled {
@@ -370,7 +367,7 @@ pub fn secondary_button(ui: &mut Ui, enabled: bool, label: &str) -> Response {
     }
 }
 
-/// Apple 风格无硬边框柔彩状态胶囊标签（替代旧版带生硬方框的 `[新手必看]` / `[常用]`）。
+/// Borderless soft-tinted Apple-style status badge pill.
 pub fn soft_badge(ui: &mut Ui, text: &str, color: Color32) {
     let font = egui::FontId::proportional(11.5);
     let galley = ui
@@ -385,7 +382,7 @@ pub fn soft_badge(ui: &mut Ui, text: &str, color: Color32) {
         .galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
-/// Apple Tahoe 风格分段胶囊控制器（单条柔和底槽 + 悬浮纯白/石墨选中滑块，用于全站二级导航与分页切换）。
+/// Apple Tahoe segmented pill controller (shared track + sliding white/graphite active thumb).
 pub fn segmented_tabs<T: Copy + PartialEq>(
     ui: &mut Ui,
     items: &[(T, &str)],
@@ -478,7 +475,7 @@ pub fn segmented_tabs<T: Copy + PartialEq>(
     picked
 }
 
-/// 一道从左到右扫过的液态光带，严格沿按钮圆角胶囊弧线裁剪，两端绝不突出方角。
+/// Liquid sheen sweeping left-to-right, clipped tightly to the capsule silhouette.
 fn sheen(ui: &Ui, body: Rect, strength: f32) {
     let time = ui.input(|i| i.time) as f32;
     let phase = (time * 0.55) % 1.0;
@@ -487,7 +484,7 @@ fn sheen(ui: &Ui, body: Rect, strength: f32) {
     let x1 = x0 + width;
     let max_alpha = 36.0 * strength;
     if let Some(mesh) = theme::pill_band_mesh(body.shrink(0.5), x0, x1, |t| {
-        // 平滑正弦拱形光带：两端为 0、中间最亮
+        // Smooth sine arch: 0 at both edges, brightest in the center
         let bell = (t * std::f32::consts::PI).sin().max(0.0);
         Color32::from_white_alpha((max_alpha * bell) as u8)
     }) {
@@ -497,7 +494,7 @@ fn sheen(ui: &Ui, body: Rect, strength: f32) {
 
 /// A choice or tab as a pill; returns true when clicked.
 ///
-/// 选中 = 近白实心 + 近黑的字；未选中 = 一块玻璃。
+/// Selected = solid near-white with near-black text; unselected = glass.
 pub fn pill(ui: &mut Ui, selected: bool, label: &str) -> bool {
     let font = egui::FontId::proportional(tokens::BODY);
     let text = ui
@@ -517,7 +514,7 @@ pub fn pill(ui: &mut Ui, selected: bool, label: &str) -> bool {
             ..Default::default()
         },
     );
-    // 选中平滑弹出 + PJapp 果冻弹簧回弹。
+    // Smooth selection pop + spring rebound.
     let on = ui
         .ctx()
         .animate_bool_with_time(response.id.with("selected"), selected, 0.16);
@@ -528,7 +525,7 @@ pub fn pill(ui: &mut Ui, selected: bool, label: &str) -> bool {
     let painter = ui.painter();
     let light = theme::is_light();
     if light {
-        // 柔雾钛白护眼分段胶囊：未选中柔和石质灰槽，选中柔白瓷胶囊 + Apple 蓝细边 + 深石墨字
+        // Soft mist titanium light segmented pill: subtle stone track, white ceramic active pill with Apple blue border.
         if on > 0.05 {
             painter.rect_filled(
                 body.translate(vec2(0.0, 2.0)),
@@ -570,7 +567,7 @@ pub fn pill(ui: &mut Ui, selected: bool, label: &str) -> bool {
         );
         painter.galley(body.center() - text.size() / 2.0, text, ink);
     } else {
-        // 午夜钛金 Apple Pro 选中胶囊：深邃蓝宝石玻璃填充 + 亮蓝细边 + 净白字（彻底区别于旧版单调灰黑）
+        // Midnight titanium Apple Pro active pill: deep sapphire glass with crisp blue border and white ink.
         if on > 0.05 {
             painter.rect_filled(
                 body,
@@ -609,7 +606,7 @@ pub fn pill(ui: &mut Ui, selected: bool, label: &str) -> bool {
         .clicked()
 }
 
-/// 灰显锁定的胶囊选项：不可点击，悬停展示禁用原因（用于 Smooth Motion ↔ DLSS 互斥、非 N 卡等）。
+/// Disabled locked pill: non-interactive, shows lock reason on hover (e.g. Smooth Motion vs DLSS mutual exclusion).
 pub fn pill_locked(ui: &mut Ui, label: &str, tooltip: &str) {
     let font = egui::FontId::proportional(tokens::BODY);
     let text = ui
@@ -719,7 +716,7 @@ pub fn chip(ui: &mut Ui, status: Status, text: &str, tooltip: &str) -> Response 
         0.52 + 0.28 * hover,
         false,
     ));
-    // 一颗小圆点代替原来的彩色圆盘图标：更安静，也更像玻璃。
+    // Quiet status dot instead of a heavy colored disc.
     painter.circle_filled(pos2(body.left() + 16.0, body.center().y), 3.5, status.color());
     painter.galley(
         pos2(body.left() + 28.0, body.center().y - galley.size().y / 2.0),
@@ -729,11 +726,8 @@ pub fn chip(ui: &mut Ui, status: Status, text: &str, tooltip: &str) -> Response 
     response.on_hover_text(tooltip)
 }
 
-/// 一把「锁住的」开关：样子是关，灰色，点不动。
-///
-/// 用于「这一项被别的设置接管、写了也不生效」的场合（例：开硬件光追后，
-/// 间接光的相机/法线由游戏自己的光线决定，见 `options.rs` 里 `AMBIENT_CAMERA` 那段）。
-/// 灰掉而不是藏掉，是为了让玩家看见这一项还在、只是当前不参与，而不是以为它丢了。
+/// Disabled grayed-out toggle explaining why another setting currently overrides this one
+/// (e.g. hardware RT overrides ambient camera/normal mode) instead of hiding the control.
 pub fn toggle_locked(ui: &mut Ui, tooltip: &str) {
     let size = vec2(46.0, 26.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
@@ -750,7 +744,7 @@ pub fn toggle_locked(ui: &mut Ui, tooltip: &str) {
     response.on_hover_text(tooltip);
 }
 
-/// 液态玻璃规范开关：静置时为清晰哑光控件，按住/悬停拖动瞬间圆钮化作放大折射液态玻璃滴，松手即恢复。
+/// Liquid glass toggle switch: crisp matte at rest, morphs into a refracting droplet while pressed/dragged.
 pub fn toggle(ui: &mut Ui, value: &mut bool) -> bool {
     let size = vec2(48.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
@@ -772,7 +766,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> bool {
     );
     let radius = CornerRadius::same(13);
     let painter = ui.painter();
-    // Apple 原生浅色/暗黑开关槽：关闭态柔和半透，开启态原生系统绿 #28CD41
+    // Native Apple toggle track: soft translucent off, system green #28CD41 on
     let active_fill = if theme::is_light() {
         Color32::from_rgb(0x28, 0xcd, 0x41)
     } else {
@@ -817,7 +811,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> bool {
     let center = pos2(x, rect.center().y);
     let glass_morph = (active * 1.0).max(hover * 0.65);
     if glass_morph > 0.05 {
-        // 交互瞬间化作轻透液态玻璃折射滴
+        // Morph into a translucent liquid glass droplet during interaction
         let lens_r = 9.5 + 2.5 * glass_morph;
         let lens_rect = Rect::from_center_size(center, vec2(lens_r * 2.15, lens_r * 1.9));
         let lens_radius = CornerRadius::same((lens_r * 0.95) as u8);
@@ -850,7 +844,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> bool {
     flipped
 }
 
-/// 参考图风格的圆形图标徽章（亮白模式：黑曜石圆底+白字 或 白玻璃圆底+深字；暗黑模式：高亮玻璃圆底）。
+/// Circular icon badge (obsidian dark / frosted glass light).
 pub fn icon_badge(ui: &mut Ui, glyph: &str, dark_fill: bool, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     let r = size * 0.5;
@@ -874,7 +868,7 @@ pub fn icon_badge(ui: &mut Ui, glyph: &str, dark_fill: bool, size: f32) -> Respo
     response
 }
 
-/// 参考图风格的 Bento 卡片标题头（粗体主标题 + 柔和副标题）。
+/// Bento card header (bold title + muted subtitle).
 pub fn bento_header(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.label(egui::RichText::new(title).size(18.0).strong().color(theme::text()));
     if !subtitle.is_empty() {
@@ -883,7 +877,7 @@ pub fn bento_header(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.add_space(tokens::S);
 }
 
-/// 参考图 Homework 风格的指标进度行（左侧圆形图标徽章 + 中间标题与胶囊渐变进度条 + 右侧粗体数值）。
+/// Bento metric progress row (circular icon badge + title & gradient bar + bold value).
 pub fn bento_metric_row(
     ui: &mut Ui,
     glyph: &str,

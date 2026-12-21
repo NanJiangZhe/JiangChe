@@ -76,13 +76,13 @@ mod tests {
     fn menu_painter_renders_a_picture_at_the_overlay_size() {
         let view = larp_overlay::SettingsView {
             version: "test".into(),
-            tabs: vec!["显示".into(), "控制".into()],
+            tabs: vec!["Display".into(), "Controls".into()],
             tab: 0,
             limiter: None,
             fps: Some(60.0),
             vram: None,
             rows: vec![Row::Setting(Setting {
-                label: "测试开关".into(),
+                label: "Test switch".into(),
                 control: Control::Switch(true),
                 changed: false,
                 tag: None,

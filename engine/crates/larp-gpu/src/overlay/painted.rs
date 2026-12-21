@@ -136,9 +136,9 @@ pub(crate) fn small_pill_painter(
             &ms_str,
         );
 
-        // 3) Row 2: 1% 最低帧 + sky-blue value
+        // 3) Row 2: 1% low + sky-blue value
         let y_low = y_top + px(35.0);
-        bg.text_clean(pad, y_low, px(11.5), 400, Face::Ui, MUTED, 1.0, false, "1% 最低帧");
+        bg.text_clean(pad, y_low, px(11.5), 400, Face::Ui, MUTED, 1.0, false, "1% low");
         let low_str = if counted && low1_fps > 0.1 {
             format!("{:.0} fps · {:.1} ms", low1_fps, 1000.0 / low1_fps.max(0.1))
         } else {
@@ -235,7 +235,7 @@ pub(crate) fn small_pill_painter(
         {
             let vy = gy1 + px(10.0);
             let over = used > budget;
-            bg.text_clean(pad, vy, px(11.5), 400, Face::Ui, MUTED, 1.0, false, "显存占用");
+            bg.text_clean(pad, vy, px(11.5), 400, Face::Ui, MUTED, 1.0, false, "VRAM used");
             let vram_str = format!("{:.1} / {:.1} GB", used as f64 / 1024.0, budget as f64 / 1024.0);
             bg.text_clean(
                 card_w as f32 - pad,

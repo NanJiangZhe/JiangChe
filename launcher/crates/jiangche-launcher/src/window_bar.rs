@@ -1,12 +1,10 @@
-//! 内部窗口栏：无系统边框时，标题、拖动、最小化/最大化/关闭都由自己画。
+//! Custom window bar: draws title, dragging, and min/max/close controls for the borderless window.
 //!
-//! 为什么去掉系统标题栏：系统那一条是浅色/深色跟着系统走、字体和按钮都不受控，夹在我们这套
-//! 黑白灰的玻璃界面顶上永远像两个人做的。改成自绘之后，整块窗口只有一个视觉体系。
-//!
-//! 代价（都在这一个文件里兜住）：
-//! * 拖动靠 `ViewportCommand::StartDrag`（走系统 HTCAPTION，所以贴边吸附、双击最大化还在）；
-//! * 四边八向的缩放靠 `BeginResize`，因为无边框窗口自己只剩 1 像素的命中区；
-//! * Windows 11 的圆角与阴影属于 DWM，无边框窗口默认没有，要显式打开。
+//! Replacing the OS titlebar keeps the entire window in one unified visual system.
+//! Tradeoffs handled in this file:
+//! * Dragging uses `ViewportCommand::StartDrag` (native HTCAPTION, keeping snap and double-click maximize);
+//! * Eight-way edge/corner resizing uses `BeginResize`;
+//! * Windows 11 rounded corners and shadow are requested explicitly via DWM.
 
 use eframe::egui::{
     self, Color32, CornerRadius, CursorIcon, FontId, Rect, Sense, Stroke, Ui, vec2,
@@ -15,17 +13,17 @@ use eframe::egui::{
 use crate::app::App;
 use crate::theme;
 
-/// 窗口栏的高度（点），与一体化顶部导航栏保持完全一致。
+/// Window bar height (pt), matching the unified top navigation bar.
 pub const HEIGHT: f32 = crate::ui_chrome::TOP_NAV_HEIGHT;
-/// 一个窗口按钮的宽度。
+/// Width of one window control button.
 const BUTTON_WIDTH: f32 = 46.0;
-/// 四边缩放热区厚度。
+/// Thickness of edge resize hit zones.
 const EDGE: f32 = 4.0;
-/// 四角缩放热区边长。
+/// Side length of corner resize hit zones.
 const CORNER: f32 = 14.0;
-/// 窗口栏文字的字号：比正文小一号，它是「这是哪个程序 + 找谁」，不该抢页面标题。
+/// Font size for window bar text (smaller than body so it never competes with page titles).
 const TITLE_SIZE: f32 = 12.5;
-/// 标题里每一段之间的空隙。
+/// Spacing between title segments.
 const TITLE_GAP: f32 = 9.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,7 +34,7 @@ enum Glyph {
     Close,
 }
 
-/// 画窗口栏：名字 + 版本 + 联系 QQ 在左，三个按钮在右，其余空白处可拖动、双击最大化。
+/// Draws the window bar: name + version + contact QQ on the left, three buttons on the right, draggable background.
 pub fn title_bar(app: &mut App, ui: &mut Ui) {
     let full = ui.max_rect();
     let buttons = BUTTON_WIDTH * 3.0;
@@ -55,8 +53,7 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
             .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
     }
 
-    // 名字压得很轻：它是「这是哪个程序」，不该和页面标题抢注意力。
-    // 版本号跟在同一行后面，小一号——用户问「我这是哪个版本」时不用翻关于页。
+    // Subtle title + inline version so users can read their build version immediately.
     let name = format!("{}  v{}", crate::about::BRAND_TITLE, crate::about::VERSION);
     let name_rect = paint_title(ui, full.left(), full.center().y, name, theme::text_faint());
     let dot = paint_title(
@@ -67,8 +64,7 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
         theme::text_faint(),
     );
 
-    // 联系方式：发出去的是整合包，玩家遇到问题第一眼要在窗口上看到找谁。
-    // 点一下把号复制走，省得手抄错一位。
+    // Contact info: click to copy the support number without mistyping.
     let qq = format!("QQ {}", crate::about::QQ);
     let galley = ui.painter().layout_no_wrap(
         qq,
@@ -79,7 +75,7 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
         eframe::egui::pos2(dot.right() + TITLE_GAP, full.center().y - galley.size().y / 2.0),
         galley.size(),
     );
-    // 这一小段也要能拖动窗口：用户习惯抓着标题上的字拖，抓不动会以为窗口卡了。
+    // Allow dragging the window directly from the title text as well.
     let response = ui.interact(
         qq_rect,
         egui::Id::new("title-bar-qq"),
@@ -98,11 +94,11 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
     );
     if response.clicked() {
         ui.ctx().copy_text(crate::about::QQ.to_owned());
-        app.notice = Some(format!("QQ {} 已复制，加好友请说明来意", crate::about::QQ));
+        app.notice = Some(format!("QQ {} copied to clipboard", crate::about::QQ));
     }
     response
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("点一下复制 QQ 号");
+        .on_hover_text("Click to copy QQ number");
 
     let glyphs = [
         Glyph::Minimize,
@@ -151,7 +147,7 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// 供统一顶部导航栏复用的背景拖动热区（支持拖动窗口与双击最大化/还原）。
+/// Reusable drag hit zone for the unified top nav bar (supports drag and double-click maximize/restore).
 pub fn drag_background(ui: &mut Ui, rect: Rect) {
     let drag = ui.interact(
         rect,
@@ -168,13 +164,13 @@ pub fn drag_background(ui: &mut Ui, rect: Rect) {
     }
 }
 
-/// 供统一顶部导航栏右侧复用的紧凑极简窗口控制按钮（最小化 / 最大化 / 关闭）。
-/// 当 `busy_closing` 为真时，首次点击关闭会弹出防误触提示，4 秒内再次点击才真正退出。
+/// Compact window control buttons (min / max / close) for the unified top nav bar.
+/// When `busy_closing` is true, the first close click warns and a second click within 4 s exits.
 pub fn window_controls(ui: &mut Ui, busy_closing: bool) -> Option<&'static str> {
     window_controls_inner(ui, busy_closing, false)
 }
 
-/// 供全屏深色遮罩（如启动/预加载画面）右上角使用的纯浅色窗口控制按钮，不受浅色主题反色影响。
+/// Light-on-dark window control buttons for full-screen dark overlays (splash / preload screen).
 pub fn window_controls_on_dark(ui: &mut Ui, busy_closing: bool) -> Option<&'static str> {
     window_controls_inner(ui, busy_closing, true)
 }
@@ -191,7 +187,7 @@ fn window_controls_inner(ui: &mut Ui, busy_closing: bool, force_dark: bool) -> O
         Glyph::Close,
     ];
     let mut warn_msg = None;
-    // 固定 94px 宽度并强制从左到右排列（− □ ×），防止外层 right_to_left 布局反转或撑满整行。
+    // Fixed 94 px width forced left-to-right (- [] x) so outer right_to_left layouts never reverse or stretch it.
     ui.allocate_ui_with_layout(
         vec2(94.0, 28.0),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -243,7 +239,7 @@ fn window_controls_inner(ui: &mut Ui, busy_closing: bool, force_dark: bool) -> O
                                 } else {
                                     ui.ctx().data_mut(|d| d.insert_temp(id, now));
                                     warn_msg = Some(
-                                        "当前有下载或预编译任务正在运行，4 秒内再次点击关闭按钮可强制退出。",
+                                        "A download or precompile job is running; click close again within 4 seconds to force quit.",
                                     );
                                 }
                             } else {
@@ -258,7 +254,7 @@ fn window_controls_inner(ui: &mut Ui, busy_closing: bool, force_dark: bool) -> O
     warn_msg
 }
 
-/// 在窗口栏里画一段文字，返回它占的矩形（用来把下一段接着排下去）。
+/// Paints one text segment in the window bar and returns its rect for sequential layout.
 fn paint_title(ui: &Ui, left: f32, center_y: f32, text: String, color: Color32) -> Rect {
     let galley = ui
         .painter()
@@ -271,7 +267,7 @@ fn paint_title(ui: &Ui, left: f32, center_y: f32, text: String, color: Color32) 
     rect
 }
 
-/// 三个按钮的图形都用 1 像素直线画，比字体里的符号更锐利，也不受字体覆盖影响。
+/// Draws the three glyphs with 1 px strokes so they stay crisp regardless of font coverage.
 fn paint_glyph(painter: &egui::Painter, center: eframe::egui::Pos2, glyph: Glyph, ink: Color32) {
     let stroke = Stroke::new(1.0_f32, ink);
     let r = 5.5;
@@ -330,7 +326,7 @@ fn is_maximized(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().maximized.unwrap_or(false))
 }
 
-/// 无边框窗口四边与四角的缩放热区；不画东西，只负责把拖动交给系统。
+/// Invisible resize hit zones on all four edges and corners.
 pub fn resize_edges(ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let (w, h) = (screen.width(), screen.height());
@@ -400,14 +396,14 @@ pub fn resize_edges(ctx: &egui::Context) {
     }
 }
 
-/// 只做一次的准备：窗口居中、Windows 11 的圆角与无边框。
+/// One-time setup: center window, apply Windows 11 rounding and borderless style.
 pub fn prepare(ctx: &egui::Context, frame: &eframe::Frame) {
     let id = egui::Id::new("window-prepared");
     if ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
         return;
     }
     let info = ctx.input(|i| i.viewport().clone());
-    // 显示器尺寸第一帧可能还拿不到，拿到再算居中。
+    // Monitor dimensions may be unavailable on frame 0; center once available.
     let (Some(monitor), Some(outer)) = (info.monitor_size, info.outer_rect) else {
         return;
     };
@@ -420,8 +416,8 @@ pub fn prepare(ctx: &egui::Context, frame: &eframe::Frame) {
     ctx.data_mut(|d| d.insert_temp(id, true));
 }
 
-/// Windows 11 的窗口圆角属于 DWM；无边框窗口默认是直角，要显式要圆角并去掉那道白边。
-/// 在 Windows 10 上这两个属性不存在，调用会失败，忽略即可。
+/// Windows 11 borderless windows default to sharp corners; request DWM rounding and hide the white border.
+/// These attributes are absent on Windows 10, so failures are safely ignored.
 fn round_window(frame: &eframe::Frame) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -432,12 +428,12 @@ fn round_window(frame: &eframe::Frame) {
         return;
     };
     let hwnd = windows::Win32::Foundation::HWND(win.hwnd.get() as *mut core::ffi::c_void);
-    // 33 = DWMWA_WINDOW_CORNER_PREFERENCE，2 = DWMWCP_ROUND
+    // 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 2 = DWMWCP_ROUND
     const CORNER: u32 = 33;
     const BORDER: u32 = 34;
     const ROUND: u32 = 2;
     const NO_BORDER: u32 = 0xFFFF_FFFE;
-    // SAFETY: 只是给本窗口设置两个 DWM 属性，句柄来自 eframe 刚创建的那个窗口。
+    // SAFETY: sets two DWM attributes on our own freshly created window handle.
     unsafe {
         let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
             hwnd,
@@ -458,11 +454,11 @@ fn round_window(frame: &eframe::Frame) {
 mod tests {
     use super::*;
 
-    /// 窗口栏的高度要够放三个按钮的点击区，太矮会点不中。
+    /// Window bar must be tall enough to comfortably hit all three buttons.
     #[test]
     fn the_bar_fits_its_buttons() {
         assert!(HEIGHT >= 32.0);
-        assert!(BUTTON_WIDTH >= 40.0, "按钮太窄了，鼠标很难点中");
-        assert!(EDGE <= 8.0, "缩放热区不该吃掉内容");
+        assert!(BUTTON_WIDTH >= 40.0, "buttons are too narrow to click comfortably");
+        assert!(EDGE <= 8.0, "resize edges should not eat into content");
     }
 }

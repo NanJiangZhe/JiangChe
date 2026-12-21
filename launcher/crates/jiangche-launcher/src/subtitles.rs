@@ -1,8 +1,8 @@
-//! 可选组件：电台 / 歌曲歌词 / 路人对话 / 警频实时字幕（基于 k1447266100-alt/GtaSub v1.5 + Veyra GameSub）。
+//! Optional component: real-time radio / lyrics / NPC / police scanner subtitles (based on k1447266100-alt/GtaSub v1.5 + Veyra GameSub).
 //!
-//! - 不内置进主整合包：用户按需在启动器「修改器与字幕」页一键下载预装版 GtaSub v1.5 + GameSub 引擎包到 `<整合包>\data\gamesub\`。
-//! - 彻底告别在线 pip 编译（零 setuptools / srt 报错），开箱即用，支持 5 节点 GitHub 镜像加速与 SHA-256 校验。
-//! - 游戏运行时自动写入 `GtaSub.ini` 并随游戏启动 `GtaSub.exe`，游戏退出时自动关闭。
+//! - Not bundled in the main package: users can download the pre-installed GtaSub v1.5 + GameSub engine into `<modpack>\data\gamesub\` from the Mods & Subtitles page.
+//! - Avoids online pip builds entirely (no setuptools / srt errors); ready out of the box with 5-node GitHub mirrors and SHA-256 verification.
+//! - Automatically writes `GtaSub.ini` and launches `GtaSub.exe` alongside the game, closing it when the game exits.
 
 use std::fs;
 use std::io::{self, Read};
@@ -37,10 +37,10 @@ impl DbKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            DbKind::Radio => "电台与播客库 (35.5 MB)",
-            DbKind::Music => "歌曲双语歌词库 (49.2 MB)",
-            DbKind::Npc => "路人 / 电话对白库 (79.2 MB)",
-            DbKind::Police => "警频情报库 (3.12 GB · 百度网盘)",
+            DbKind::Radio => "Radio & Podcast DB (35.5 MB)",
+            DbKind::Music => "Music Bilingual Lyrics DB (49.2 MB)",
+            DbKind::Npc => "NPC / Phone Dialogue DB (79.2 MB)",
+            DbKind::Police => "Police Scanner DB (3.12 GB - Baidu Netdisk)",
         }
     }
 
@@ -168,7 +168,7 @@ impl State {
         }
         let (tx, rx) = mpsc::channel();
         self.busy = true;
-        self.status = Some(("正在准备下载 GtaSub v1.5 主程序与预装引擎包...".into(), true));
+        self.status = Some(("Preparing to download GtaSub v1.5 and pre-installed engine package...".into(), true));
         self.rx = Some(rx);
         std::thread::spawn(move || {
             let root = gamesub_root(&launcher_dir);
@@ -184,7 +184,7 @@ impl State {
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn();
             self.status = Some((
-                "警频库为 3.12 GB（超出 GitHub 2 GB 限制），已打开官方百度网盘（提取码 9qgw）。下载后将 police 文件夹解压至 data\\gamesub\\GameSub\\police\\ 即可自动识别！".into(),
+                "The police scanner DB is 3.12 GB (exceeds GitHub's 2 GB limit). Opened Baidu Netdisk (code: 9qgw). Extract the police folder into data\\gamesub\\GameSub\\police\\ for automatic detection.".into(),
                 true,
             ));
             return;
@@ -194,7 +194,7 @@ impl State {
         }
         let (tx, rx) = mpsc::channel();
         self.busy = true;
-        self.status = Some((format!("正在准备下载 {}...", kind.label()), true));
+        self.status = Some((format!("Preparing to download {}...", kind.label()), true));
         self.rx = Some(rx);
         std::thread::spawn(move || {
             let root = gamesub_root(&launcher_dir);
@@ -215,8 +215,8 @@ fn dir_non_empty(path: &Path) -> bool {
         .is_some()
 }
 
-/// 在 `base` 下递归（最多 3 层）查找名为 `file_name`（不区分大小写）的文件，
-/// 解决玩家从网盘/GitHub 手动解压多出一层子目录导致不识别的问题。
+/// Searches recursively under `base` (up to 3 levels) for `file_name` (case-insensitive),
+/// handling manual extracts that add an extra wrapper subfolder.
 fn find_file_depth(base: &Path, file_name: &str, max_depth: usize) -> Option<PathBuf> {
     if !base.is_dir() {
         return None;
@@ -242,8 +242,8 @@ fn find_file_depth(base: &Path, file_name: &str, max_depth: usize) -> Option<Pat
     None
 }
 
-/// 在 `base` 下递归（最多 3 层）查找某个字幕库：
-/// 只要存在对应非空目录（如 `radio`/`music`/`npc`/`police`）或包含关键词的数据文件（`.sqlite`/`.db`/`.index`/`.bin`/`.json`/`.npz`）即识别为已就绪。
+/// Searches recursively under `base` (up to 3 levels) for a subtitle database:
+/// recognizes either a non-empty folder (`radio`/`music`/`npc`/`police`) or a data file (`.sqlite`/`.db`/`.index`/`.bin`/`.json`/`.npz`) matching the key.
 fn find_db_depth(base: &Path, key: &str, max_depth: usize) -> bool {
     if !base.is_dir() {
         return false;
@@ -299,7 +299,7 @@ pub fn check_dir(launcher_dir: &Path) -> Check {
     }
 }
 
-/// 保留兼容接口（GtaSub v1.5 直接使用原生悬浮 HUD，不占用游戏内 UDP 端口）。
+/// Compatibility stub (GtaSub v1.5 uses a native floating HUD and does not bind an in-game UDP port).
 pub fn pick_free_udp_port() -> Option<u16> {
     let sock = UdpSocket::bind("127.0.0.1:0").ok()?;
     let port = sock.local_addr().ok()?.port();
@@ -307,7 +307,7 @@ pub fn pick_free_udp_port() -> Option<u16> {
     Some(port)
 }
 
-/// 随游戏进程一起运行的 GtaSub v1.5 字幕进程；游戏退出或取消时自动终止。
+/// GtaSub v1.5 process running alongside the game; terminated automatically on game exit or cancel.
 pub struct Running(Option<Child>);
 
 impl Running {
@@ -323,7 +323,7 @@ impl Running {
     ) -> Result<Self, String> {
         let root = gamesub_root(launcher_dir);
         let Some(exe) = find_file_depth(&root, "GtaSub.exe", 3) else {
-            return Err("未找到 GtaSub.exe（请先在「修改器」页完成步骤 1 安装，或手动放入 data\\gamesub\\）".into());
+            return Err("GtaSub.exe not found (complete Step 1 on the Mods page, or place it manually in data\\gamesub\\)".into());
         };
         let run_dir = exe.parent().unwrap_or(&root);
         let _ = sync_gtasub_ini(run_dir, top, bilingual);
@@ -333,7 +333,7 @@ impl Running {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("启动 GtaSub.exe 失败：{e}"))?;
+            .map_err(|e| format!("Failed to start GtaSub.exe: {e}"))?;
         Ok(Self(Some(child)))
     }
 
@@ -344,7 +344,7 @@ impl Running {
         }
     }
 
-    /// 放手后台字幕进程（当用户选择「启动游戏后自动关闭启动器」时，由 GtaSub 的 `exit_with_game=on` 随游戏自动退出）。
+    /// Detaches the background subtitle process (when closing the launcher after game launch, GtaSub exits with the game via `exit_with_game=on`).
     pub fn detach(&mut self) {
         let _ = self.0.take();
     }
@@ -360,7 +360,7 @@ impl Drop for Running {
     }
 }
 
-/// 同步启动器中的位置/双语偏好到 `data\gamesub\GtaSub.ini`（保留用户在 GtaSub 面板里的其他自定义设置）。
+/// Syncs launcher position/bilingual preferences into `data\gamesub\GtaSub.ini` while preserving other user settings.
 pub fn sync_gtasub_ini(root: &Path, top: bool, bilingual: bool) -> io::Result<()> {
     let ini_path = root.join("GtaSub.ini");
     let existing = fs::read_to_string(&ini_path).unwrap_or_else(|_| DEFAULT_GTASUB_INI.to_string());
@@ -399,7 +399,7 @@ pub fn sync_gtasub_ini(root: &Path, top: bool, bilingual: bool) -> io::Result<()
 }
 
 const DEFAULT_GTASUB_INI: &str = "\
-# GtaSub 配置（由启动器自动初始化，可在 GtaSub 托盘设置窗口中自由微调）\r\n\
+# GtaSub config (auto-initialized by the launcher; adjust freely in the GtaSub tray settings)\r\n\
 python=\r\n\
 app=\r\n\
 resources=\r\n\
@@ -451,7 +451,7 @@ fn download_with_curl(
     for (idx, url) in urls.iter().enumerate() {
         let _ = fs::remove_file(dest);
         let _ = tx.send(InstallEvent::Progress(format!(
-            "{label}（线路 {}/{total_mirrors} 连接中...）",
+            "{label} (connecting to mirror {}/{total_mirrors}...)",
             idx + 1
         )));
         let mut cmd = Command::new("curl.exe");
@@ -479,7 +479,7 @@ fn download_with_curl(
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                last_err = format!("无法调用 curl.exe：{e}");
+                last_err = format!("Failed to invoke curl.exe: {e}");
                 continue;
             }
         };
@@ -504,7 +504,7 @@ fn download_with_curl(
                         0
                     };
                     let _ = tx.send(InstallEvent::Progress(format!(
-                        "{label}：已下载 {cur_mb:.1} / {expected_mb:.1} MB（{pct}% · {mb_s:.2} MB/s · 线路 {}/{total_mirrors}）",
+                        "{label}: downloaded {cur_mb:.1} / {expected_mb:.1} MB ({pct}% - {mb_s:.2} MB/s - mirror {}/{total_mirrors})",
                         idx + 1
                     )));
                 }
@@ -524,20 +524,20 @@ fn download_with_curl(
                 let _ = fs::remove_file(dest);
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 last_err = if stderr.is_empty() {
-                    format!("线路 {} 超时或速度过慢（退出码 {:?}）", idx + 1, out.status.code())
+                    format!("Mirror {} timed out or was too slow (exit code {:?})", idx + 1, out.status.code())
                 } else {
-                    format!("线路 {} 失败：{stderr}", idx + 1)
+                    format!("Mirror {} failed: {stderr}", idx + 1)
                 };
             }
             Err(e) => {
-                last_err = format!("等待 curl 失败：{e}");
+                last_err = format!("Failed waiting for curl: {e}");
             }
         }
     }
     Err(if last_err.is_empty() {
-        "下载失败：所有国内镜像与 GitHub 源均不可达，可点击「打开百度网盘」手动下载".into()
+        "Download failed: all mirrors and GitHub sources unreachable. Click 'Open Baidu Netdisk' to download manually.".into()
     } else {
-        format!("{last_err}（如 GitHub 较慢，可点上方「百度网盘」手动下载放入 data\\gamesub\\ 后点「重新检测目录」）")
+        format!("{last_err} (if GitHub is slow, download via Baidu Netdisk into data\\gamesub\\ and click 'Rescan')")
     })
 }
 
@@ -553,11 +553,11 @@ fn github_urls(raw: &str) -> Vec<String> {
 }
 
 fn verify_sha256(path: &Path, expected_hex: &str) -> Result<(), String> {
-    let mut file = fs::File::open(path).map_err(|e| format!("无法打开下载文件校验：{e}"))?;
+    let mut file = fs::File::open(path).map_err(|e| format!("Failed to open downloaded file for verification: {e}"))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];
     loop {
-        let n = file.read(&mut buf).map_err(|e| format!("校验读取失败：{e}"))?;
+        let n = file.read(&mut buf).map_err(|e| format!("Verification read failed: {e}"))?;
         if n == 0 {
             break;
         }
@@ -567,14 +567,14 @@ fn verify_sha256(path: &Path, expected_hex: &str) -> Result<(), String> {
     if !actual.eq_ignore_ascii_case(expected_hex) {
         let _ = fs::remove_file(path);
         return Err(format!(
-            "文件 SHA-256 校验失败（可能下载不完整），请重试或改用百度网盘手动下载。\n预期：{expected_hex}\n实际：{actual}"
+            "SHA-256 verification failed (download may be incomplete). Retry or download manually via Baidu Netdisk.\nExpected: {expected_hex}\nActual: {actual}"
         ));
     }
     Ok(())
 }
 
-/// 解码 zip 条目原始文件名：优先 UTF-8，非 UTF-8 时按中文 Windows 常用 GBK (CP936) 解码，
-/// 彻底避免 Rust `zip` crate 把未标 UTF-8 位的中文文件名误解码成 CP437 乱码（如 `╦╡├≈.txt`）。
+/// Decodes raw zip entry filename: prefers UTF-8, falling back to GBK (CP936) for legacy Windows zips
+/// so the `zip` crate doesn't misdecode non-UTF-8 CJK names as CP437 mojibake.
 fn decode_zip_name(raw: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(raw) {
         return s.to_owned();
@@ -599,17 +599,17 @@ fn decode_zip_name(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw).into_owned()
 }
 
-/// 智能解压 zip：自动剥离前导 `./` 与 `\`，支持 UTF-8 与 GBK 中文文件名，防止双层嵌套与乱码。
+/// Smart zip extractor: strips leading `./` and `\`, handles UTF-8 and GBK filenames, prevents double-nesting.
 fn unzip_smart(zip_path: &Path, dest: &Path) -> Result<(), String> {
-    let file = fs::File::open(zip_path).map_err(|e| format!("无法打开压缩包：{e}"))?;
+    let file = fs::File::open(zip_path).map_err(|e| format!("Failed to open archive: {e}"))?;
     let mut archive =
-        zip::ZipArchive::new(file).map_err(|e| format!("压缩包格式无效或损坏：{e}"))?;
-    fs::create_dir_all(dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
+        zip::ZipArchive::new(file).map_err(|e| format!("Archive is invalid or corrupted: {e}"))?;
+    fs::create_dir_all(dest).map_err(|e| format!("Failed to create target directory: {e}"))?;
 
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
-            .map_err(|e| format!("读取压缩包条目失败：{e}"))?;
+            .map_err(|e| format!("Failed to read archive entry: {e}"))?;
         let raw_name = decode_zip_name(entry.name_raw()).replace('\\', "/");
         let rel = raw_name.trim_start_matches("./").trim_start_matches('/');
         if rel.is_empty() || rel.contains("..") {
@@ -617,20 +617,20 @@ fn unzip_smart(zip_path: &Path, dest: &Path) -> Result<(), String> {
         }
         let out_path = dest.join(rel);
         if entry.is_dir() || raw_name.ends_with('/') {
-            fs::create_dir_all(&out_path).map_err(|e| format!("创建目录失败：{e}"))?;
+            fs::create_dir_all(&out_path).map_err(|e| format!("Failed to create directory: {e}"))?;
         } else {
             if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
+                fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent directory: {e}"))?;
             }
             let mut out = fs::File::create(&out_path)
-                .map_err(|e| format!("写入文件失败（{}）：{e}", out_path.display()))?;
-            io::copy(&mut entry, &mut out).map_err(|e| format!("解压写入失败：{e}"))?;
+                .map_err(|e| format!("Failed to write file ({}): {e}", out_path.display()))?;
+            io::copy(&mut entry, &mut out).map_err(|e| format!("Extraction write failed: {e}"))?;
         }
     }
     Ok(())
 }
 
-/// 检测 zip 内顶级目录名（忽略前导 `./`），用于判断是否自带 `GameSub/` 或 `<subdir>/` 前缀。
+/// Detects the top-level directory name inside a zip (ignoring leading `./`) to check for `GameSub/` or `<subdir>/` prefixes.
 fn zip_has_top_dir(zip_path: &Path, dir_name: &str) -> bool {
     let Ok(file) = fs::File::open(zip_path) else {
         return false;
@@ -655,20 +655,20 @@ fn zip_has_top_dir(zip_path: &Path, dir_name: &str) -> bool {
 }
 
 fn do_install_runtime(root: &Path, tx: &mpsc::Sender<InstallEvent>) -> Result<String, String> {
-    fs::create_dir_all(root).map_err(|e| format!("创建目录失败：{e}"))?;
+    fs::create_dir_all(root).map_err(|e| format!("Failed to create directory: {e}"))?;
 
-    // 1/2 下载 GtaSub v1.5.6 主程序（0.3 MB）
+    // 1/2 Download GtaSub v1.5.6 main program (0.3 MB)
     let app_zip = root.join("_tmp_gtasub_app.zip");
     let app_url = format!("{GTASUB_RELEASE_BASE}/{GTASUB_APP_ZIP}");
-    download_with_curl(&github_urls(&app_url), &app_zip, "1/2 下载 GtaSub v1.5.6 主程序", 0.3, tx)?;
+    download_with_curl(&github_urls(&app_url), &app_zip, "1/2 Downloading GtaSub v1.5.6 app", 0.3, tx)?;
     unzip_smart(&app_zip, root)?;
     let _ = fs::remove_file(&app_zip);
 
-    // 2/2 下载预装 GameSub 引擎包（97.6 MB，自带完整 Python 运行时与全部依赖，无需 pip）
+    // 2/2 Download pre-installed GameSub engine package (97.6 MB, bundles Python runtime & deps, no pip needed)
     let eng_zip = root.join("_tmp_gtasub_engine.zip");
     let eng_url = format!("{GTASUB_RELEASE_BASE}/{GTASUB_ENGINE_ZIP}");
-    download_with_curl(&github_urls(&eng_url), &eng_zip, "2/2 下载预装 GameSub 引擎包", 97.6, tx)?;
-    let _ = tx.send(InstallEvent::Progress("2/2 正在校验压缩包并解压...".into()));
+    download_with_curl(&github_urls(&eng_url), &eng_zip, "2/2 Downloading pre-installed GameSub engine", 97.6, tx)?;
+    let _ = tx.send(InstallEvent::Progress("2/2 Verifying and extracting archive...".into()));
     let eng_dest = if zip_has_top_dir(&eng_zip, "GameSub") {
         root.to_path_buf()
     } else {
@@ -677,12 +677,12 @@ fn do_install_runtime(root: &Path, tx: &mpsc::Sender<InstallEvent>) -> Result<St
     unzip_smart(&eng_zip, &eng_dest)?;
     let _ = fs::remove_file(&eng_zip);
 
-    // 初始化默认 GtaSub.ini（若不存在）
+    // Initialize default GtaSub.ini if missing
     if !root.join("GtaSub.ini").is_file() {
         let _ = fs::write(root.join("GtaSub.ini"), DEFAULT_GTASUB_INI);
     }
 
-    Ok("GtaSub v1.5 主程序与预装引擎包安装完成！请继续下载下方至少一个字幕库（推荐电台库 + 歌词库）。".into())
+    Ok("GtaSub v1.5 and pre-installed engine installed. Download at least one subtitle DB below (Radio + Lyrics recommended).".into())
 }
 
 fn do_install_db(
@@ -691,10 +691,10 @@ fn do_install_db(
     tx: &mpsc::Sender<InstallEvent>,
 ) -> Result<String, String> {
     let Some(filename) = kind.filename() else {
-        return Err("警频库请通过百度网盘下载".into());
+        return Err("Download the police scanner DB via Baidu Netdisk".into());
     };
     let gs_dir = root.join("GameSub");
-    fs::create_dir_all(&gs_dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    fs::create_dir_all(&gs_dir).map_err(|e| format!("Failed to create directory: {e}"))?;
 
     let url = format!("{GTASUB_RELEASE_BASE}/{filename}");
     let tmp = root.join(format!("_tmp_{}.zip", kind.subdir()));
@@ -704,13 +704,13 @@ fn do_install_db(
         DbKind::Npc => 79.2,
         DbKind::Police => 3195.0,
     };
-    download_with_curl(&github_urls(&url), &tmp, &format!("下载 {}", kind.label()), expected_mb, tx)?;
+    download_with_curl(&github_urls(&url), &tmp, &format!("Downloading {}", kind.label()), expected_mb, tx)?;
     if let Some(sha) = kind.sha256() {
-        let _ = tx.send(InstallEvent::Progress("正在校验 SHA-256...".into()));
+        let _ = tx.send(InstallEvent::Progress("Verifying SHA-256...".into()));
         verify_sha256(&tmp, sha)?;
     }
     let _ = tx.send(InstallEvent::Progress(format!(
-        "正在解压到 data\\gamesub\\GameSub\\{}\\",
+        "Extracting to data\\gamesub\\GameSub\\{}\\",
         kind.subdir()
     )));
     let dest = if zip_has_top_dir(&tmp, "GameSub") {
@@ -722,5 +722,5 @@ fn do_install_db(
     };
     unzip_smart(&tmp, &dest)?;
     let _ = fs::remove_file(&tmp);
-    Ok(format!("{} 安装并校验完成！", kind.label()))
+    Ok(format!("{} installed and verified.", kind.label()))
 }

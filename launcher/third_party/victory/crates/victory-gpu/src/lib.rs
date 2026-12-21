@@ -45,8 +45,9 @@ pub mod device;
 #[cfg(windows)]
 mod draw;
 pub mod dxgi;
-// (移植自 VIctory-NVIDIA，GPL-3.0-or-later) 帧生成与 DLSS/FSR 的外部接入点：
-// 主机纹理副本交给外部超分/插帧器（external），以及 Streamline 的 dlopen 封装（streamline）。
+// (Ported from VIctory-NVIDIA, GPL-3.0-or-later) External hooks for frame generation and DLSS/FSR:
+// host texture copies handed to external upscalers/frame generators (`external`), and the Streamline
+// dlopen wrapper (`streamline`).
 #[cfg(windows)]
 mod external;
 #[cfg(windows)]

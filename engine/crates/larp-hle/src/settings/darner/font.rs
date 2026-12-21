@@ -144,7 +144,7 @@ unsafe extern "system" {
     fn GdiFlush() -> i32;
 }
 
-/// 瀛椾綋鍚嶏紝UTF-16銆佷互 0 缁撳熬銆?
+/// Font face names, UTF-16, NUL-terminated.
 const CJK_W: [u16; 19] = [
     b'M' as u16, b'i' as u16, b'c' as u16, b'r' as u16, b'o' as u16, b's' as u16, b'o' as u16, b'f' as u16, b't' as u16, b' ' as u16,
     b'Y' as u16, b'a' as u16, b'H' as u16, b'e' as u16, b'i' as u16, b' ' as u16, b'U' as u16, b'I' as u16, 0,
@@ -212,10 +212,10 @@ pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }
 
-/// 灏?Darner 鍐呯疆娣辩传璋冭壊鏉挎棤缂濇槧灏勪负鍚屾鍚姩鍣ㄧ殑浜櫧 / 鏆楅粦 Bento 娑叉€佺幓鐠冭壊绯汇€?
+/// Maps Darner's built-in deep-purple palette to the launcher's light/dark Bento Liquid Glass palette.
 fn adapt_ui_rgb(c: Rgb) -> Rgb {
     if !larp_gpu::overlay::is_light_ui() {
-        // 鏆楅粦娑叉€佺幓鐠?Bento锛氭繁钃濋粦鐜荤拑搴曟澘 + 娓呮櫚浜櫧瀛?+ 鏅寸┖钃濆己璋?
+        // Dark Liquid Glass Bento: deep blue-black glass base + crisp bright text + sky-blue accent.
         return match c {
             theme::BG => (14, 18, 28),
             theme::BORDER => (58, 72, 102),
@@ -229,7 +229,7 @@ fn adapt_ui_rgb(c: Rgb) -> Rgb {
             other => other,
         };
     }
-    // 浜櫧娑叉€佺幓鐠?Bento锛氱櫧鐡风（鐮傜幓鐠冨簳鏉?+ 榛戞洔鐭虫枃瀛?+ 闈涜摑寮鸿皟
+    // Light Liquid Glass Bento: frosted porcelain glass base + obsidian text + indigo accent.
     match c {
         theme::BG => (246, 248, 254),
         theme::BORDER => (204, 212, 232),
@@ -489,7 +489,7 @@ impl Canvas {
         let font = if let Some(&(_, cached)) = self.fonts.iter().find(|&&(f, _)| f == key) {
             cached
         } else {
-            // 字体名的 UTF-16、以 0 结尾（`windows::core::w!` 做的是同一件事）。
+            // Font face name as NUL-terminated UTF-16 (same as `windows::core::w!`).
             let (name, charset): (&[u16], u32) = match key.name {
                 CJK => (&CJK_W, 134), // GB2312_CHARSET
                 UI => (&UI_W, 0),

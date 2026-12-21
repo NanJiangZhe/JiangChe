@@ -1,13 +1,11 @@
-//! 启动器底部那颗「音乐岛」：收起时是一条细胶囊，鼠标碰上去展开成一小块播放面板。
+//! Bottom "music island": collapsed into a slim capsule, expanding into a compact player panel on hover.
 //!
-//! 三个坑都是踩过的，别退回去：
-//! 1. 图标全部**自绘**（三角形 / 两条竖线），不用 `❚❚` 这类字符——字体没有就变方块。
-//! 2. 展开时**换一套布局**，而不是把同一个布局拉高：否则顶部那个播放键和底部的大播放键
-//!    会同时出现，看着像两个按钮。
-//! 3. 展开内容要等胶囊**长到差不多了**才淡入（`smoothstep(0.55, 1.0, open)`），并且整块
-//!    再裁一次——不然「字先出来、胶囊还没跟上」就是两个字挤在一起。
+//! Three design lessons worth keeping:
+//! 1. All icons are **custom-drawn** (triangle / bars), avoiding symbols like `❚❚` that render as missing-glyph boxes.
+//! 2. Expanding **switches layouts** instead of stretching one layout so collapsed and expanded buttons never overlap.
+//! 3. Expanded content fades in only after the capsule has grown enough (`smoothstep(0.55, 1.0, open)`) and clips to bounds.
 //!
-//! 出现条件：设置里开了音乐、`music` 目录里有曲子、游戏没在跑、启动画面也没在盖着。
+//! Shown when music is enabled, `music/` has tracks, the game is not running, and the splash is not covering the window.
 
 use std::time::Duration;
 
@@ -16,19 +14,19 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos
 use crate::app::App;
 use crate::{anim, lyrics, theme, tokens};
 
-/// 收起 / 展开时的宽高。
+/// Collapsed / expanded dimensions.
 const W_CLOSED: f32 = 272.0;
 const H_CLOSED: f32 = 54.0;
 const W_OPEN: f32 = 132.0;
 const H_OPEN: f32 = 108.0;
 
-/// 缓动：0..1 之间做一段 S 曲线，用来让文字「晚一点、慢一点」出现。
+/// Smooth S-curve easing over 0..1 so text fades in slightly delayed.
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// 播放 / 暂停：两条圆角竖线，或一个三角形。
+/// Play / pause glyph: two rounded bars or a triangle.
 fn paint_play_pause(painter: &egui::Painter, rect: Rect, playing: bool, color: Color32) {
     let center = rect.center();
     let scale = rect.width() / 26.0;
@@ -55,7 +53,7 @@ fn paint_play_pause(painter: &egui::Painter, rect: Rect, playing: bool, color: C
     }
 }
 
-/// 上一首 / 下一首：一个三角加一条竖线。
+/// Previous / next glyph: a triangle with a vertical bar.
 fn paint_step(painter: &egui::Painter, rect: Rect, forward: bool, color: Color32) {
     let c = rect.center();
     let r = 4.6;
@@ -76,7 +74,7 @@ fn paint_step(painter: &egui::Painter, rect: Rect, forward: bool, color: Color32
     );
 }
 
-/// 播放时呼吸的小圆点（没有封面时的占位）。
+/// Breathing dot shown while playing when no cover art is present.
 fn paint_dot(painter: &egui::Painter, center: Pos2, playing: bool, amount: f32) {
     if playing {
         for layer in 1..=3 {
@@ -113,14 +111,14 @@ fn paint_progress(painter: &egui::Painter, rect: Rect, fraction: f32, accent: Co
     );
 }
 
-/// 展开程度：一个带回弹的弹簧，帧率无关（比线性 `animate_value_with_time` 顺得多）。
+/// Frame-rate-independent spring controlling expansion progress.
 fn spring_open(ctx: &egui::Context, target: f32) -> f32 {
     let id = egui::Id::new("music-island-spring");
     let (mut value, mut velocity) = ctx
         .data(|data| data.get_temp::<(f32, f32)>(id))
         .unwrap_or((0.0, 0.0));
     let dt = ctx.input(|input| input.stable_dt).clamp(0.001, 0.033);
-    // 稍微欠阻尼：末尾有一点点回弹，但不晃。
+    // Slightly underdamped for a gentle settle without wobbling.
     let stiffness = 190.0;
     let damping = 24.0;
     let accel = (target - value) * stiffness - velocity * damping;
@@ -137,7 +135,7 @@ fn spring_open(ctx: &egui::Context, target: f32) -> f32 {
     value.clamp(0.0, 1.05)
 }
 
-/// 嵌入底部 Studio 状态栏的紧凑音乐播放器（零遮挡、不重叠任何卡片）。
+/// Compact music player embedded inside the bottom Studio status bar (never overlaps cards).
 pub fn inline_bar(app: &mut App, ui: &mut egui::Ui) {
     if !app.settings.music || app.music.tracks().is_empty() {
         return;
@@ -207,7 +205,7 @@ pub fn inline_bar(app: &mut App, ui: &mut egui::Ui) {
         );
         if prev_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("上一首")
+            .on_hover_text("Previous")
             .clicked()
         {
             action = Some("prev");
@@ -221,7 +219,7 @@ pub fn inline_bar(app: &mut App, ui: &mut egui::Ui) {
         paint_play_pause(ui.painter(), play_r, playing, theme::text());
         if play_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(if playing { "暂停" } else { "播放" })
+            .on_hover_text(if playing { "Pause" } else { "Play" })
             .clicked()
         {
             action = Some("toggle");
@@ -244,7 +242,7 @@ pub fn inline_bar(app: &mut App, ui: &mut egui::Ui) {
         );
         if next_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("下一首")
+            .on_hover_text("Next")
             .clicked()
         {
             action = Some("next");
@@ -259,13 +257,13 @@ pub fn inline_bar(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// 画那颗岛。条件不满足时什么都不做。
+/// Draws the music island. Does nothing when preconditions are not met.
 pub fn island(app: &mut App, ctx: &egui::Context) {
     if !app.settings.music || app.music.tracks().is_empty() {
         return;
     }
-    // 启动画面正盖着、启动作业在跑、或者游戏已经起来了：都不该出现。
-    // （游戏是 detached 启动的，起来之后 `running` 会变回 None，所以还要看 `game_pid`。）
+    // Hide while splash is visible, a launch job is running, or the game is already alive
+    // (`running` clears once the detached game starts, so also check `game_pid`).
     if app.splash.covering(app.running.is_some())
         || app.running.is_some()
         || app.game_pid.is_some()
@@ -273,8 +271,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
         return;
     }
 
-    // 封面：换歌时重新加载一次（读同名的 jpg/png）。读不出来也记下「试过」，
-    // 否则每帧都会重新解一遍文件（没有封面时白白读盘 60 次/秒）。
+    // Cover art: load once per track change (matching jpg/png). Cache failures too so we don't re-read disk 60x/s.
     let index = app.music.index();
     if app.cover_tried != Some(index) {
         app.cover = app
@@ -298,7 +295,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
         Some(total) => format!("{} / {}", lyrics::clock(position), lyrics::clock(total)),
         None => lyrics::clock(position),
     };
-    // 歌名去掉 `01-` 这种序号；艺术家优先用 lrc 的 `[ar:]`。
+    // Strip leading `01-` track numbers; prefer `[ar:]` tag from LRC for artist.
     let raw_title = app.music.title();
     let title = raw_title
         .split_once('-')
@@ -326,7 +323,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
         .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -22.0))
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            // 预留「完全展开」的大小，胶囊在中间长；锚在底部，于是向上胀开。
+            // Reserve the fully expanded rect and anchor to the bottom so the capsule grows upward.
             let (outer, _) = ui.allocate_exact_size(
                 vec2(W_CLOSED + W_OPEN, H_CLOSED + H_OPEN),
                 Sense::hover(),
@@ -342,7 +339,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                 size,
             );
             let radius_f = (size.y / 2.0).min(28.0);
-            // 先绘制 64 顶点 3D 菲涅尔液态玻璃底座（保留柔和悬浮投影），再裁剪内部内容不溢出胶囊。
+            // Draw the 64-vertex 3D Fresnel liquid glass base first, then clip inner contents to the capsule.
             ui.painter().extend(theme::liquid_glass_shapes(
                 body,
                 radius_f,
@@ -352,7 +349,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
             ));
             let painter = ui.painter().with_clip_rect(body);
 
-            // ── 收起态：一行。展开到一半就淡出，让位给下面的展开布局。
+            // -- Collapsed: single row; fades out halfway to yield to expanded layout.
             let folded = 1.0 - smoothstep(0.15, 0.55, open);
             if folded > 0.01 {
                 let t_base = theme::text();
@@ -403,7 +400,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                 }
             }
 
-            // ── 展开态：封面 + 歌名 + 进度 + 歌词 + 三个按钮，**另一套布局**。
+            // -- Expanded: cover + title + progress + lyrics + 3 buttons (separate layout).
             let shown = smoothstep(0.5, 1.0, open);
             if shown > 0.01 {
                 let a = |v: u8| (f32::from(v) * shown) as u8;
@@ -438,7 +435,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                         faint,
                     );
                 }
-                // 序号贴在封面右侧那块的右上角。
+                // Track number pinned top-right next to cover.
                 painter.text(
                     pos2(body.right() - pad, body.top() + 12.0),
                     Align2::RIGHT_TOP,
@@ -447,7 +444,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                     faint,
                 );
 
-                // 进度条
+                // Progress bar
                 let bar = Rect::from_min_max(
                     pos2(body.left() + pad, body.top() + 84.0),
                     pos2(body.right() - pad, body.top() + 88.0),
@@ -473,7 +470,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                     faint,
                 );
 
-                // 歌词：当前一句 + 下一句
+                // Lyrics: current line + next line
                 let lyric_y = bar.bottom() + 6.0;
                 if let Some((line, next)) = &current_line {
                     painter.text(
@@ -494,7 +491,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                     }
                 }
 
-                // 底部三个按钮
+                // Bottom three transport buttons
                 let cy = body.bottom() - 18.0;
                 let prev_rect =
                     Rect::from_center_size(pos2(body.center().x - 56.0, cy), vec2(30.0, 30.0));
@@ -523,7 +520,7 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
                 }
             }
 
-            // 悬停判定用「已经长出来的这块」：碰上去展开，拿走收回。
+            // Hit-test hover against the current expanded rect.
             let hovered = ui
                 .ctx()
                 .pointer_hover_pos()
@@ -543,13 +540,13 @@ pub fn island(app: &mut App, ctx: &egui::Context) {
     if let Some(fraction) = seek_to {
         app.music.seek(fraction);
     }
-    // 播放时让脉冲和进度持续走（否则窗口休眠，岛就僵住）。
+    // Keep pulsing and advancing progress while playing.
     if playing {
         ctx.request_repaint_after(Duration::from_millis(80));
     }
 }
 
-/// 封面：有图就画圆角图，没有就画一个呼吸的小点。
+/// Cover art: rounded image when present, breathing dot otherwise.
 fn draw_cover(
     ui: &egui::Ui,
     painter: &egui::Painter,
@@ -580,10 +577,10 @@ fn draw_cover(
     }
 }
 
-/// 把封面文件读成纹理（失败就当没有，不报错）。
+/// Decodes a cover file into a texture (silently returns None on failure).
 ///
-/// **按文件头判断格式，不认扩展名**：从网易云存下来的封面常常是 PNG 却叫 `.jpg`，
-/// `image::open` 只按扩展名选解码器，会直接判成「读不出来」，于是岛上一直只有占位的小点。
+/// **Sniffs header bytes instead of trusting extension**: downloaded covers are often PNGs saved as `.jpg`,
+/// which `image::open` would reject based on extension alone.
 fn load_cover(ctx: &egui::Context, path: &std::path::Path) -> Option<egui::TextureHandle> {
     let file = std::fs::File::open(path).ok()?;
     let reader = image::ImageReader::new(std::io::BufReader::new(file))

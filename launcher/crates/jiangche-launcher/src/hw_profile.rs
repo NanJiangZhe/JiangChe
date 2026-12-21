@@ -1,12 +1,12 @@
-//! 全量硬件画像、基于 v10 引擎实测数据的帧率推断与按本机硬件自适应的引擎参数推荐。
+//! Full hardware profiling, FPS estimation based on v10 engine measurements, and adaptive engine presets.
 //!
-//! 覆盖 6 项硬件检测：
-//! 1. CPU 型号
-//! 2. 独立 GPU 型号
-//! 3. CPU 集成显卡（核显）
-//! 4. 系统内存（GB）
-//! 5. CPU 物理核心数 / 逻辑线程数
-//! 6. 独立 GPU 显存（GB / MB）
+//! Covers 6 hardware checks:
+//! 1. CPU model
+//! 2. Discrete GPU model
+//! 3. Integrated GPU (iGPU)
+//! 4. System RAM (GB)
+//! 5. CPU physical cores / logical threads
+//! 6. Discrete GPU VRAM (GB / MB)
 
 use crate::host::{Adapter, GpuVendor};
 use crate::options::{
@@ -15,7 +15,7 @@ use crate::options::{
 };
 use crate::specs::{Specs, round_gb};
 
-/// 完整硬件检测结果（供 UI 展示、帧率推断与自适应调优共用）。
+/// Full hardware detection report shared by the UI, FPS estimator, and adaptive tuning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HardwareReport {
     pub cpu_full: String,
@@ -27,14 +27,14 @@ pub struct HardwareReport {
     pub gpu_vendor: GpuVendor,
     pub gpu_vram_mb: u64,
     pub gpu_vram_gb: u32,
-    /// CPU 集成显卡名称；`None` 表示无核显（如 F/KF 后缀）或主板已屏蔽。
+    /// Integrated GPU name; `None` if absent (e.g. F/KF SKUs) or disabled in BIOS.
     pub igpu_name: Option<String>,
-    /// 主显示器分辨率（用于防止推荐超显示器尺寸导致引擎自动关闭 ALLOW_TEARING 锁帧）。
+    /// Primary display resolution (prevents recommending oversized modes that disable ALLOW_TEARING).
     pub screen_width: u32,
     pub screen_height: u32,
 }
 
-/// 基于 v10 引擎实测曲线推断的大概帧率区间（原生帧与开 2x 帧生成后的流畅帧）。
+/// Estimated FPS ranges based on v10 engine benchmarks (native and with 2x frame generation).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FpsEstimate {
     pub tier_name: &'static str,
@@ -46,7 +46,7 @@ pub struct FpsEstimate {
     pub bottleneck_note: String,
 }
 
-/// 按本机 6 项硬件自动生成的「千人千面」全套推荐设置（含 v10 底层引擎开关）。
+/// Adaptive preset computed from the 6 hardware attributes (including v10 engine switches).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdaptiveRecommendation {
     pub console: Console,
@@ -56,12 +56,12 @@ pub struct AdaptiveRecommendation {
     pub dlss_preset: DlssPreset,
     pub frame_gen: FrameGen,
     pub texture_detail: TextureDetail,
-    /// `true` = 启用完整光追（`rt_tier == 1`）；`false` = 路线 A 或彻底关光追。
+    /// `true` = full ray tracing (`rt_tier == 1`); `false` = Path A or RT disabled.
     pub full_ray_tracing: bool,
-    /// `0` = 路线A（去重度光追阴影，保反射/GI）；`1` = 完整光追；`2` = 彻底关闭全部光追（`LARP_NO_RT=1`，冲高帧）。
+    /// `0` = Path A (skip heavy RT shadows, keep reflections/GI); `1` = full RT; `2` = all RT off (`LARP_NO_RT=1`).
     pub rt_tier: u8,
     pub subrender_workers: u32,
-    /// `0` = 使用游戏原生流式预算（12 GB+ 显卡）；`> 0` = 针对 6–10 GB 显卡精确限流（MB）。
+    /// `0` = native streaming budget (12 GB+ GPUs); `> 0` = capped budget (MB) for 6-10 GB GPUs.
     pub stream_budget_mb: u32,
     pub alias_share: bool,
     pub dsp_reverb: bool,
@@ -72,7 +72,7 @@ pub struct AdaptiveRecommendation {
     pub turbo_mode: bool,
     pub rt_tlas_prune: RtTlasPrune,
     pub volumetrics_half_rate: bool,
-    /// 小物体剔除阈值推荐：≤6 核 CPU 推荐 `"2"` 降低主城 DrawCall 负担，≥8 核保持默认 `""`。
+    /// Small-object cull threshold: `"2"` for <=6-core CPUs to cut draw calls; default `""` for >=8 cores.
     pub small_cull_threshold: &'static str,
     pub summary_line: String,
 }
@@ -88,7 +88,7 @@ impl HardwareReport {
                 a.dedicated_video_memory >> 20,
                 round_gb(a.dedicated_video_memory),
             ),
-            None => ("未检测到独立显卡".to_string(), GpuVendor::Unknown, 0, 0),
+            None => ("No discrete GPU detected".to_string(), GpuVendor::Unknown, 0, 0),
         };
         let igpu_name = igpu.map(|a| a.name.clone());
         Self {
@@ -111,8 +111,7 @@ impl HardwareReport {
         }
     }
 
-    /// 硬件指纹：仅绑定 CPU/核心数/GPU/显存，不绑定屏幕分辨率/DPI，
-    /// 避免插拔副屏或改 Windows 缩放比例误触发硬件变更而覆盖玩家 13 项手动设置。
+    /// Hardware fingerprint: tracks CPU/cores/GPU/VRAM only so display or DPI changes do not reset manual settings.
     pub fn fingerprint(&self) -> String {
         format!(
             "{}|{}c{}t|{}|{}gb",
@@ -124,13 +123,13 @@ impl HardwareReport {
         )
     }
 
-    /// 判断是否为 RTX 40/50 系（支持高效率 Transformer Preset K）。
+    /// Whether this is an RTX 40/50 series GPU (supports efficient Transformer Preset K).
     pub fn is_rtx_40_or_50(&self) -> bool {
         let up = self.gpu_name.to_ascii_uppercase();
         up.contains("RTX 40") || up.contains("RTX 50")
     }
 
-    /// 粗略 GPU 算力指数（以 RTX 3070 8GB = 100 为基准，校准自 v10 + PortWatch VI 实测）。
+    /// Rough GPU compute score (RTX 3070 8GB = 100 baseline, calibrated from v10 + PortWatch VI benchmarks).
     pub fn gpu_score(&self) -> u32 {
         let up = self.gpu_name.to_ascii_uppercase();
         if up.contains("5090") { return 210; }
@@ -143,7 +142,7 @@ impl HardwareReport {
         if up.contains("3060 TI") || up.contains("4060") || up.contains("5060") || up.contains("2080") || up.contains("7600 XT") { return 88; }
         if up.contains("3060") || up.contains("2070") || up.contains("6650") || up.contains("6600 XT") || up.contains("7600") { return 78; }
         if up.contains("2060") || up.contains("4050") || up.contains("3050") || up.contains("6600") || up.contains("B580") { return 64; }
-        // 按显存兜底估算
+        // Fallback estimate from VRAM size
         match self.gpu_vram_gb {
             16.. => 135,
             12..=15 => 112,
@@ -154,7 +153,7 @@ impl HardwareReport {
         }
     }
 
-    /// CPU 录制提交能力指数（以 i5-12490F 6C/12T = 100 为基准）。
+    /// CPU command-recording score (i5-12490F 6C/12T = 100 baseline).
     pub fn cpu_score(&self) -> u32 {
         let up = self.cpu_full.to_ascii_uppercase();
         let x3d_bonus: u32 = if up.contains("X3D") { 18 } else { 0 };
@@ -177,7 +176,7 @@ impl HardwareReport {
         (core_base + x3d_bonus + gen_bonus).min(145)
     }
 
-    /// 推断大概帧率（严格校准自 v10 实测：3070 8GB + i5-12490F 主城 24–28、外围 32–42；4070 + 7700X 28–36）。
+    /// Estimates FPS range (calibrated from v10 runs: 3070 8GB + i5-12490F 24-28 city, 32-42 outskirts; 4070 + 7700X 28-36).
     pub fn estimate_fps(&self) -> FpsEstimate {
         let g = self.gpu_score() as f32 / 100.0;
         let c = self.cpu_score() as f32 / 100.0;
@@ -189,7 +188,7 @@ impl HardwareReport {
             1.0
         };
 
-        // 转译层主城受 CPU 提交与 GPU 共同制约：综合系数偏向木桶短板。
+        // Translation layer in cities is constrained by both CPU submission and GPU.
         let eff_s = (g.min(c * 1.08) * 0.65 + (g * c).sqrt() * 0.35) * vram_pen;
         let eff_x_1080 = (g.min(c * 1.02) * 0.72 + (g * c).sqrt() * 0.28) * vram_pen;
         let eff_x_2k = (g * 0.78 + c * 0.22) * vram_pen * if self.gpu_vram_gb <= 6 { 0.75 } else { 1.0 };
@@ -202,32 +201,32 @@ impl HardwareReport {
         let sx2k_hi = (29.0 * eff_x_2k).round().clamp((sx2k_lo + 4) as f32, 60.0) as u32;
 
         let tier_name = if self.gpu_vram_gb >= 12 && self.gpu_score() >= 130 && self.physical_cores >= 8 {
-            "旗舰高画质畅玩档"
+            "Flagship High-Quality Tier"
         } else if self.gpu_vram_gb >= 8 && self.gpu_score() >= 95 {
-            "8GB 甜点稳帧高画质档"
+            "8GB Sweet-Spot Tier"
         } else if self.gpu_vram_gb >= 6 && self.gpu_score() >= 65 {
-            "主流均衡流畅档"
+            "Mainstream Balanced Tier"
         } else {
-            "入门轻量兼容档"
+            "Entry Lightweight Tier"
         };
 
         let mut hints = Vec::new();
         if self.physical_cores <= 6 {
-            hints.push(format!("CPU 为 {} 核，已自动设录制线程={} 并关音频混响减负", self.physical_cores, self.physical_cores.saturating_sub(1).max(3)));
+            hints.push(format!("{} CPU cores: set recording workers={} and disabled DSP reverb", self.physical_cores, self.physical_cores.saturating_sub(1).max(3)));
         }
         if self.gpu_vendor == GpuVendor::Amd {
-            hints.push("AMD 显卡已自动开启 Wave32 兼容模式（防驱动编译崩溃）、DRED 诊断、FSR 3.1/4 超分 + FSR 3 插帧，并屏蔽 N 卡专有参数".to_string());
+            hints.push("AMD GPU: enabled Wave32 compat (prevents driver compile crashes), DRED diagnostics, FSR 3.1/4 upscaling + FSR 3 FG, and masked NVIDIA-only options".to_string());
         } else if self.gpu_vendor == GpuVendor::Intel {
-            hints.push("Intel 显卡已自动选用内置 Intel XeSS 2.0 超分（XMX 加速）+ FSR 3 插帧，并屏蔽 N 卡专有参数".to_string());
+            hints.push("Intel GPU: selected built-in Intel XeSS 2.0 (XMX) + FSR 3 FG and masked NVIDIA-only options".to_string());
         }
         if self.gpu_vram_gb <= 8 {
-            hints.push(format!("显存 {} GB，已自动开启共享别名池（省 ~1.38 GB）、流式预算防爆与路线A（去重度光追阴影、保留室内 RTGI）", self.gpu_vram_gb));
+            hints.push(format!("{} GB VRAM: enabled shared alias pool (~1.38 GB saved), streaming cap, and Path A (skips heavy RT shadows, keeps interior RTGI)", self.gpu_vram_gb));
         }
         if self.ram_gb <= 16 {
-            hints.push("内存 16 GB，建议保持 16–24 GB 虚拟内存避免切场景闪退".to_string());
+            hints.push("16 GB RAM: keep a 16-24 GB page file to prevent crashes during scene transitions".to_string());
         }
         if hints.is_empty() {
-            hints.push("CPU/显卡/显存余量充足，可直接开启 Series X 高画质 + 2x 帧生成".to_string());
+            hints.push("Plenty of CPU/GPU/VRAM headroom for Series X high quality + 2x frame generation".to_string());
         }
 
         FpsEstimate {
@@ -237,11 +236,11 @@ impl HardwareReport {
             series_x_1080p_native: (sx1080_lo, sx1080_hi),
             series_x_2k_native: (sx2k_lo, sx2k_hi),
             series_x_2k_fg2x: ((sx2k_lo * 19 / 10).max(sx2k_lo + 7), (sx2k_hi * 19 / 10).min(115)),
-            bottleneck_note: hints.join("；"),
+            bottleneck_note: hints.join("; "),
         }
     }
 
-    /// 按本机 6 项硬件计算全套自适应优化参数（绝不「一刀切」）。
+    /// Computes tailored adaptive settings for this machine's 6 hardware specs.
     pub fn recommend(&self) -> AdaptiveRecommendation {
         let vram = self.gpu_vram_gb;
         let cores = self.physical_cores;
@@ -259,8 +258,8 @@ impl HardwareReport {
         } else {
             Resolution::P1080
         };
-        // 防锁帧关键保护：推荐分辨率绝不超过主显示器原生尺寸，
-        // 否则引擎 host.rs 会判定 oversized 并禁用 DXGI_PRESENT_ALLOW_TEARING，导致被锁在显示器刷新率。
+        // Never recommend a resolution larger than the primary display, otherwise host.rs marks it
+        // oversized and disables DXGI_PRESENT_ALLOW_TEARING (locking to refresh rate).
         if self.screen_width > 0 && self.screen_height > 0 {
             let (rw, rh) = match resolution {
                 Resolution::P2160 => (3840, 2160),
@@ -310,16 +309,15 @@ impl HardwareReport {
             8..=11 => TextureDetail::High,
             _ => TextureDetail::Medium,
         };
-        // ≤ 8 GB 显卡默认推荐路线A（rt_tier=0：跳过 31 个重度光追阴影，保留反射与 RTGI，室内明亮不发黑且省显存提帧）；
-        // 10 GB+ 显卡默认完整光追（rt_tier=1：原版全光影）。玩家随时可在启动设置两档自由切换。
+        // <=8 GB defaults to Path A (rt_tier=0: skips 31 heavy RT shadows, keeps reflections/RTGI);
+        // 10 GB+ defaults to full ray tracing (rt_tier=1). Users can toggle freely in launch settings.
         let rt_tier: u8 = if vram <= 8 || gscore < 70 {
-            0 // 路线A（去重度光追阴影 · 保留反射/RTGI，室内明亮不发黑且省显存提帧）
+            0 // Path A (skip heavy RT shadows, keep reflections/RTGI)
         } else {
-            1 // 完整光追（原版光影，零阴影偏移）
+            1 // Full ray tracing
         };
         let full_ray_tracing = rt_tier == 1;
-        // 按逻辑线程数解锁引擎多线程录制（5 = 游戏原版未加速；6~8 = 启用引擎二进制多线程录制补丁）：
-        // 6 核 12 线程 → 7，8 核 16 线程及以上 → 满血 8，老 4 核 4 线程保持 5 不抢核。
+        // Scale engine multi-threaded command recording by logical threads (5 = stock; 6-8 = patched).
         let threads = self.logical_threads;
         let subrender_workers: u32 = match threads {
             16.. => 8,
@@ -327,29 +325,27 @@ impl HardwareReport {
             8..=11 => 6,
             _ => 5,
         };
-        // 严格守住 8 GB 显卡 ~6.97 GB DXGI 显存红线，同时比自动 2416 MB 多留 ~230 MB 地图/设置余量（不爆显存、不掉 Low 帧）
+        // Keep 8 GB GPUs below the ~6.97 GB DXGI VRAM ceiling while leaving map/settings headroom.
         let stream_budget_mb = match vram {
             8.. => 0,
             6..=7 => 2200,
             _ => 1900,
         };
-        // 10 GB 以下（6/8 GB 显卡）默认开启共享别名池省 ~0.8–1.1 GB 显存，避免 97% 爆显存走 PCIe 换页掉帧；
-        // 12 GB+ 显卡显存充裕默认关闭，彻底规避水面/边缘彩边（玩家也可在启动器手动强制关闭共享）。
+        // Under 10 GB VRAM: enable shared alias pool (~0.8-1.1 GB saved) to avoid PCIe paging.
+        // On 12 GB+: disable by default to avoid water/edge fringing.
         let alias_share = vram < 10;
         let dsp_reverb = cores >= 8;
-        // N 卡仅开 bit0+bit1（=3），去掉 bit2（legacy_mul）避免 NaN 传播引发全屏闪烁
-        // VODKA v0.7.3 中 LARP_HOST_FLOAT bit 1 即为 legacy_mul（会关闭 0*NaN=0 保护导致植被/树木/材质闪屏），
-        // 统一保持默认 0，杜绝任何 NaN / 半精度材质闪烁。
+        // Keep LARP_HOST_FLOAT at default 0 (bit 1 is legacy_mul in VODKA v0.7.3 and causes NaN flicker).
         let host_float_mask = 0;
         let pipeline_wait_ms = match threads {
             16.. => 6,
             12..=15 => 8,
             _ => 10,
         };
-        // 帧率上限默认不限（绝不暗中锁 60 帧）
+        // Leave FPS cap unlimited by default.
         let fps_cap = FpsCap::Unlimited;
         let community_perf_opts = true;
-        // 6 核 12 线程及以下 CPU 录制更易成为瓶颈，自动开启 Turbo 加速
+        // Enable Turbo mode to relieve CPU recording overhead on <=6C/12T and above.
         let turbo_mode = true;
         let rt_tlas_prune = if vram <= 8 || gscore < 95 {
             RtTlasPrune::Balanced
@@ -364,15 +360,15 @@ impl HardwareReport {
             UpscalerKind::Dlss => "DLSS",
             UpscalerKind::Fsr => "AMD FSR",
             UpscalerKind::Xess => "Intel XeSS",
-            _ => "原生",
+            _ => "Native",
         };
         let budget_str = if stream_budget_mb == 0 {
-            "原生不限".to_string()
+            "Native".to_string()
         } else {
             format!("{stream_budget_mb} MB")
         };
         let summary_line = format!(
-            "{} · {} · {} · {} · 录制线程 {} · 流式预算 {}",
+            "{} - {} - {} - {} - {} workers - {} budget",
             if console == Console::SeriesX { "Series X" } else { "Series S" },
             match resolution {
                 Resolution::P2160 => "4K",

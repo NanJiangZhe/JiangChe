@@ -29,20 +29,20 @@ pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .downcast_ref::<&str>()
         .map(|s| (*s).to_string())
         .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "原因未知".to_string())
+        .unwrap_or_else(|| "unknown reason".to_string())
 }
 
 impl App {
     /// Starts the quick folder check on a thread; a panic or a silence becomes a visible failure.
     pub fn start_verify(&mut self) {
         let Some(dir) = self.settings.game_path() else {
-            self.notice = Some("请先填写游戏目录。".to_string());
+            self.notice = Some("Please enter the game folder first.".to_string());
             return;
         };
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(|| verify::verify_folder(&dir))
-                .map_err(|p| format!("检查异常中止：{}", panic_text(&*p)))
+                .map_err(|p| format!("Check aborted unexpectedly: {}", panic_text(&*p)))
                 .and_then(|r| r.map_err(|e| e.to_string()));
             let _ = tx.send(result);
         });
@@ -65,11 +65,11 @@ impl App {
                     return;
                 }
                 Err(format!(
-                    "等待 {} 秒仍无响应。目录可能位于低速或已断开的驱动器上。",
+                    "No response after {} seconds. The folder may be on a slow or disconnected drive.",
                     VERIFY_TIMEOUT.as_secs()
                 ))
             }
-            Err(TryRecvError::Disconnected) => Err("检查已停止，未返回结果。".to_string()),
+            Err(TryRecvError::Disconnected) => Err("Check stopped without returning a result.".to_string()),
         };
         self.verify_rx = None;
         self.verify_started = None;
@@ -77,7 +77,7 @@ impl App {
             Ok(report) => Verify::Done(report),
             Err(error) => {
                 self.log_line(format!("!! Game folder check failed: {error}"));
-                self.notice = Some(format!("无法检查游戏目录：{error}"));
+                self.notice = Some(format!("Unable to check game folder: {error}"));
                 Verify::Failed(error)
             }
         };
@@ -90,7 +90,7 @@ impl App {
     /// Starts the SHA-256 manifest in the background; PLAY does not wait for it.
     pub fn start_manifest(&mut self) {
         let Some(dir) = self.settings.game_path() else {
-            self.notice = Some("请先填写游戏目录。".to_string());
+            self.notice = Some("Please enter the game folder first.".to_string());
             return;
         };
         if matches!(self.manifest, ManifestState::Running(_)) {
@@ -104,7 +104,7 @@ impl App {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 manifest::run(&dir, cache.as_deref(), &worker)
             }))
-            .unwrap_or_else(|p| Outcome::Failed(format!("异常中止：{}", panic_text(&*p))));
+            .unwrap_or_else(|p| Outcome::Failed(format!("Aborted unexpectedly: {}", panic_text(&*p))));
             let _ = tx.send(outcome);
         });
         self.manifest = ManifestState::Running(progress);
@@ -126,22 +126,22 @@ impl App {
             Ok(outcome) => outcome,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
-                Outcome::Failed("清单生成已停止，未返回结果。".to_string())
+                Outcome::Failed("Manifest generation stopped without returning a result.".to_string())
             }
         };
         self.manifest_rx = None;
         self.manifest = match outcome {
             Outcome::Done(entries) => {
-                self.notice = Some(format!("文件清单已生成，共 {} 个文件。", entries.len()));
+                self.notice = Some(format!("File manifest generated ({} files).", entries.len()));
                 ManifestState::Done(entries)
             }
             Outcome::Cancelled => {
-                self.notice = Some("已取消生成文件清单。".to_string());
+                self.notice = Some("File manifest generation cancelled.".to_string());
                 ManifestState::Cancelled
             }
             Outcome::Failed(error) => {
                 self.log_line(format!("!! Manifest failed: {error}"));
-                self.notice = Some(format!("未能生成文件清单：{error}"));
+                self.notice = Some(format!("Failed to generate file manifest: {error}"));
                 ManifestState::Failed(error)
             }
         };

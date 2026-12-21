@@ -24,11 +24,11 @@
 # ---------------------------------------------------------------------------------------------
 [[profile]]
 id = "windows-nvidia"
-name = "Windows + NVIDIA（速度优先，已实测）"
+name = "Windows + NVIDIA (speed-first, measured)"
 os = "windows"
 gpu = "nvidia"
 status = "measured"
-note = "基于 Vice-Tay（play.ps1 -Machine 4070）。2026 年 11 月 26 日实测，RTX 4070 SUPER 在开放世界中的帧率中位数约为 20 FPS。"
+note = "Based on Vice-Tay (play.ps1 -Machine 4070). Measured on Nov 26, 2026: RTX 4070 SUPER averaged about 20 FPS median in the open world."
 
 [profile.env]
 VICTORY_TEXTURE_NO_WAIT = "1"
@@ -72,7 +72,7 @@ name = "Linux (Proton) + AMD"
 os = "linux"
 gpu = "amd"
 status = "measured"
-note = "PR #199 只在 Linux 上实测（RADV，16 GB 显存）。这些提交尚未在 Windows 上实测。"
+note = "PR #199 was measured on Linux only (RADV, 16 GB VRAM). These commits have not yet been tested on Windows."
 
 [profile.env]
 VICTORY_SHADER_LOOP_LIMIT = "256"
@@ -99,26 +99,26 @@ name = "Windows + AMD"
 os = "windows"
 gpu = "amd"
 status = "unmeasured"
-note = "使用 VIctory 的默认设置。此平台尚无经过实测的优化配置。"
+note = "Uses VIctory's default settings. No measured optimization profile is available for this platform yet."
 
 [profile.env]
 
 [[profile]]
 id = "intel"
-name = "Intel 显卡"
+name = "Intel GPU"
 os = "any"
 gpu = "intel"
 status = "unmeasured"
-note = "使用 VIctory 的默认设置。Intel 显卡尚无经过实测的优化配置。"
+note = "Uses VIctory's default settings. No measured optimization profile is available for Intel GPUs yet."
 
 [profile.env]
 
 [[profile]]
 id = "other"
-name = "其他系统或显卡"
+name = "Other OS or GPU"
 os = "any"
 gpu = "any"
 status = "unmeasured"
-note = "使用 VIctory 的默认设置。可在高级设置中尝试调整。"
+note = "Uses VIctory's default settings. You can adjust them in Advanced settings."
 
 [profile.env]

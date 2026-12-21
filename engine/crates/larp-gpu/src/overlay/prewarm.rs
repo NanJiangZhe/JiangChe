@@ -170,15 +170,15 @@ fn draw_spinner(c: &mut Canvas, cx: f32, cy: f32, radius: f32, thickness: f32, p
 }
 
 /// Stage 1 / in-game minimal bottom-left floating badge (Image 3 style):
-/// thin accent bar + rotating arc spinner + "正在预热着色器... 2128" (no chunky bar).
+/// thin accent bar + rotating arc spinner + "Warming shaders... 2128" (no chunky bar).
 pub(crate) fn badge_painter(remaining: u64, loading_cache: bool, phase: f32) -> Painter {
     Arc::new(move |_out_w: u32, out_h: u32| {
         let s = (out_h as f32 / 1080.0).clamp(0.75, 2.0);
         let font_sz = 14.5 * s;
         let label = if loading_cache {
-            "加载管线缓存... "
+            "Loading pipeline cache... "
         } else {
-            "正在预热着色器... "
+            "Warming shaders... "
         };
         let count_str = remaining.to_string();
 
@@ -252,7 +252,7 @@ pub(crate) fn badge_painter(remaining: u64, loading_cache: bool, phase: f32) -> 
 }
 
 /// Stage 2 world-preparation full-screen minimal curtain (Image 4 style, uniquely JiangChe):
-/// deep midnight-indigo radial glow + rounded JiangChe avatar + "正在准备世界..."
+/// deep midnight-indigo radial glow + rounded JiangChe avatar + "Preparing world..."
 /// + ultra-thin 2px hairline progress + minimal remaining counter.
 pub(crate) fn curtain_painter(made: u64, of: u64, loading_cache: bool, phase: f32) -> Painter {
     Arc::new(move |out_w: u32, out_h: u32| {
@@ -355,9 +355,9 @@ pub(crate) fn curtain_painter(made: u64, of: u64, loading_cache: bool, phase: f3
 
         // 4. Minimal title text below avatar
         let title = if loading_cache {
-            "正在加载场景管线..."
+            "Loading scene pipelines..."
         } else {
-            "正在准备世界..."
+            "Preparing world..."
         };
         let title_sz = 19.0 * s;
         let (tw, th) = c.measure(title_sz, 400, title);
@@ -402,7 +402,7 @@ pub(crate) fn curtain_painter(made: u64, of: u64, loading_cache: bool, phase: f3
         // 6. Tiny minimal remaining counter below hairline
         let remaining = of.saturating_sub(made);
         let num_str = remaining.to_string();
-        let suffix = " 剩余";
+        let suffix = " left";
         let sub_sz = 13.5 * s;
         let (nw, _) = c.measure(sub_sz, 600, &num_str);
         let (sw, _) = c.measure(sub_sz, 400, suffix);

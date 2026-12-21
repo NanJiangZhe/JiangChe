@@ -14,13 +14,15 @@ pub fn classify_line(line: &str) -> Level {
     let lower = trimmed.to_lowercase();
     if trimmed.starts_with("==") {
         Level::Step
+    } else if trimmed.starts_with("Warning:") {
+        Level::Warn
     } else if trimmed.starts_with("!!")
         || ["error", "panicked", "failed", "fatal"]
             .iter()
             .any(|w| lower.contains(w))
     {
         Level::Error
-    } else if lower.contains("warn") || trimmed.starts_with("警告：") {
+    } else if lower.contains("warn") {
         Level::Warn
     } else {
         Level::Info
@@ -41,7 +43,7 @@ mod tests {
         );
         assert_eq!(classify_line("thread 'main' panicked at x"), Level::Error);
         assert_eq!(classify_line("warning: unused variable"), Level::Warn);
-        assert_eq!(classify_line("警告：无法写入缓存"), Level::Warn);
+        assert_eq!(classify_line("Warning: failed to write cache"), Level::Warn);
         assert_eq!(classify_line("Compiling victory v0.1.0"), Level::Info);
     }
 }

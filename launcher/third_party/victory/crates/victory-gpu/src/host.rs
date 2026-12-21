@@ -1059,8 +1059,9 @@ fn create() -> windows::core::Result<Host> {
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
             .flatten();
-        // (移植自 VIctory-NVIDIA) Streamline 拿到设备（DLSS / 帧生成）：开启帧生成时，
-        // 直接队列要经由它的设备代理创建，帧生成才能接管 present。
+        // (Ported from VIctory-NVIDIA) Hand the device to Streamline (DLSS / frame generation):
+        // when frame generation is on, the direct queue must be created through its device proxy
+        // so frame generation can intercept present.
         let queue: ID3D12CommandQueue = match crate::streamline::device_made(&device) {
             Some(queue) => queue,
             None => device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
@@ -1302,10 +1303,10 @@ pub(crate) struct HostList {
     /// What the list does with depth textures that have a colour twin, by
     /// twin ([`TwinUse`]).
     twins: Mutex<std::collections::HashMap<usize, TwinUse>>,
-    /// (移植自 VIctory-NVIDIA) 本列表录制的那次超分（Streamline 的标记号，0 表示没有）。
-    /// 提交时按顺序取出，下一次 present 把它标到最新的一帧上。
+    /// (Ported from VIctory-NVIDIA) The upscale recorded by this list (Streamline tag id; 0 = none).
+    /// Taken in submission order so the next present tags the latest frame.
     upscale: std::sync::atomic::AtomicU64,
-    /// (移植自 VIctory-NVIDIA) 本列表录制的那份「无界面」画面副本的标记号（帧生成用）。
+    /// (Ported from VIctory-NVIDIA) The HUD-less frame copy tag recorded by this list (for frame generation).
     hudless: std::sync::atomic::AtomicU64,
     /// The list that runs those transitions just before this one, made
     /// when the list first has such transitions ([`lazy_prelude`]).
@@ -5859,8 +5860,9 @@ impl Host {
         // and the ranges shaders write are per host copy, not per submission.
         let mut stage = crate::timeline::span("submit: the submission lock");
         let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
-        // (移植自 VIctory-NVIDIA) 这些列表录制的超分，按提交顺序：下一次 present
-        // 标记最新的（帧生成从这里拿输入，没有这一步帧生成上下文建不出来）。
+        // (Ported from VIctory-NVIDIA) Upscales recorded by these lists, in submission order:
+        // the next present tags the latest one (frame generation takes its input from here;
+        // without this the frame-generation context cannot be created).
         for run in runs {
             let id = run.take_upscale();
             if id != 0 {
@@ -7684,7 +7686,7 @@ impl HostList {
         self.deferred().textures.contains(&key)
     }
 
-    // —— (移植自 VIctory-NVIDIA) 帧生成用的两个标记：本列表录制的超分、无界面副本 ——
+    // -- (Ported from VIctory-NVIDIA) Frame-gen tags recorded by this list: upscale and HUD-less copy --
 
     /// The list recorded upscaling `id` (`crate::streamline`).
     pub(crate) fn mark_upscale(&self, id: u64) {
@@ -9761,7 +9763,7 @@ impl Meter {
                 }
         });
         let caption: Vec<u16> = crate::WINDOW_NAME.encode_utf16().collect();
-        // (移植自 VIctory-NVIDIA) 帧生成时窗口标题同时显示渲染帧率与插帧后的帧率。
+        // (Ported from VIctory-NVIDIA) Show both rendered FPS and frame-generated FPS in the caption.
         let text = match crate::streamline::shown_per_frame() {
             1 => format!(" | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
             per => format!(" | {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
@@ -9813,8 +9815,8 @@ mod present_status_tests {
 }
 
 impl Host {
-    /// (移植自 VIctory-NVIDIA) 让交换链连同它的组件一起释放，前提是已发出的工作都跑完了
-    /// （`victory upscaler-check`：Streamline 关闭之前调用；之后不再 present）。
+    /// (Ported from VIctory-NVIDIA) Drop the swap chain and its components after all queued work has
+    /// finished (`victory upscaler-check`: called before Streamline shuts down; no further presents).
     pub(crate) fn drop_presenter(&self) {
         settle_now(WHY_SYNC);
         *self.presenter.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -10078,8 +10080,9 @@ impl Host {
                 ));
                 list.ResourceBarrier(&post);
             }
-            // (移植自 VIctory-NVIDIA) FSR 3 帧生成：这一帧的准备 dispatch，放在 Present 之前、
-            // 本列表的最后（它自带描述符堆）。没有开启时这个函数立刻返回。
+            // (Ported from VIctory-NVIDIA) FSR 3 frame generation: prepare dispatch for this frame,
+            // placed at the end of this list before Present (it brings its own descriptor heap).
+            // Returns immediately when disabled.
             crate::streamline::fsr::before_present(
                 &self.device,
                 &p.swap_chain,
@@ -10113,7 +10116,7 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);
             let mut showing = crate::timeline::span("the host's Present");
-            // (移植自 VIctory-NVIDIA) 帧生成：这一帧的标记、常量与相机数据交给 Streamline。
+            // (Ported from VIctory-NVIDIA) Frame generation: hand this frame's tags, constants, and camera data to Streamline.
             let presenting = crate::streamline::present_begins(
                 frame,
                 crate::streamline::Planes {
@@ -10168,15 +10171,16 @@ impl Host {
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 ..Default::default()
             };
-            // (移植自 VIctory-NVIDIA) 帧生成的交换链：
-            //   FSR 3 —— FidelityFX 自己的插帧交换链；
-            //   DLSS FG —— 经 Streamline 的工厂代理与队列代理建出来的交换链（present 被它接管）。
+            // (Ported from VIctory-NVIDIA) Swap chain for frame generation:
+            //   FSR 3 -- FidelityFX's own frame-generation swap chain;
+            //   DLSS FG -- swap chain created via Streamline's factory and queue proxies (it hooks present).
             //
-            // FSR 的插帧交换链**只在真的能插帧时**才接管 present：插帧上下文要靠
-            // `streamline::note`（标题那次超分调用）给出相机与运动矢量，那一环没接上时
-            // 上下文建不出来，`fsr::before_present` 会直接 return、什么都不提交，
-            // 交换链于是交不出画面 —— 表现就是**黑屏**（2026-11-28 实测）。
-            // 因此默认不走它，等运动矢量接通后再用 `VICTORY_FSR_SWAPCHAIN=1` 打开。
+            // FSR's frame-generation swap chain takes over present **only when it can actually
+            // interpolate**: the context needs camera and motion vectors from `streamline::note`
+            // (the title's upscale call). Without that link the context cannot be created,
+            // `fsr::before_present` returns immediately without submitting anything, and the swap
+            // chain outputs nothing -- resulting in a **black screen** (tested 2026-11-28).
+            // Keep it off by default; enable via `VICTORY_FSR_SWAPCHAIN=1` once motion vectors are wired up.
             let fsr_ok = std::env::var_os("VICTORY_FSR_SWAPCHAIN").is_some_and(|v| v == "1");
             tracing::info!(
                 swap_chain = ?std::env::var_os("VICTORY_FSR_SWAPCHAIN"),
@@ -10205,8 +10209,8 @@ impl Host {
                 match proxied {
                     Some(Ok(swap_chain)) => {
                         crate::streamline::swap_chain_made(true, None);
-                        // 帧生成期间不允许窗口态/全屏之间的切换（Streamline 指南 12.0）：
-                        // 系统自己的 Alt+Enter 不再交给这个窗口。
+                        // Do not allow windowed/fullscreen toggling during frame generation
+                        // (Streamline guide 12.0): stop forwarding system Alt+Enter to this window.
                         if let Ok(parent) = swap_chain.GetParent::<IDXGIFactory1>() {
                             let _ = parent.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
                         }
@@ -10216,7 +10220,7 @@ impl Host {
                         crate::streamline::swap_chain_made(false, Some(&e));
                         factory.CreateSwapChainForHwnd(&self.queue, hwnd, &desc, None, None)?.cast::<IDXGISwapChain3>()?
                     }
-                    // `VICTORY_STREAMLINE_PRESENT=1`：只做 DLSS 不做帧生成时，也走它的代理（present 钩子）。
+                    // `VICTORY_STREAMLINE_PRESENT=1`: also go through the proxy (present hook) for DLSS-only runs.
                     None => crate::streamline::present_hooked(
                         factory.CreateSwapChainForHwnd(&self.queue, hwnd, &desc, None, None)?.cast::<IDXGISwapChain3>()?,
                     ),

@@ -145,12 +145,12 @@ impl Progress {
         let (rate, eta) = rate_and_eta(done, total, self.started.elapsed().as_secs_f64());
         let name = self.current.lock().map(|c| c.clone()).unwrap_or_default();
         format!(
-            "文件 {}/{}：{name}，{}/秒，{}",
+            "File {}/{}: {name}, {}/s, {}",
             (self.files_done.load(Ordering::Relaxed) + 1)
                 .min(self.files_total.load(Ordering::Relaxed).max(1)),
             self.files_total.load(Ordering::Relaxed),
             format_bytes(rate as u64),
-            eta.map_or("剩余时间未知".to_string(), format_eta),
+            eta.map_or("ETA unknown".to_string(), format_eta),
         )
     }
 }
@@ -182,9 +182,9 @@ pub fn format_bytes(bytes: u64) -> String {
 pub fn format_eta(secs: f64) -> String {
     let secs = secs.max(0.0).round() as u64;
     match secs {
-        0..=59 => format!("剩余 {secs} 秒"),
-        60..=3599 => format!("剩余 {} 分 {} 秒", secs / 60, secs % 60),
-        _ => format!("剩余 {} 小时 {} 分", secs / 3600, (secs % 3600) / 60),
+        0..=59 => format!("{secs}s left"),
+        60..=3599 => format!("{}m {}s left", secs / 60, secs % 60),
+        _ => format!("{}h {}m left", secs / 3600, (secs % 3600) / 60),
     }
 }
 
@@ -496,9 +496,9 @@ mod tests {
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(1536), "1.5 KB");
         assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
-        assert_eq!(format_eta(42.0), "剩余 42 秒");
-        assert_eq!(format_eta(125.0), "剩余 2 分 5 秒");
-        assert_eq!(format_eta(7500.0), "剩余 2 小时 5 分");
+        assert_eq!(format_eta(42.0), "42s left");
+        assert_eq!(format_eta(125.0), "2m 5s left");
+        assert_eq!(format_eta(7500.0), "2h 5m left");
     }
 
     #[test]

@@ -16,12 +16,12 @@ pub const PRECOMPILE_DLLS: [&str; 2] = ["XboxBvhBuilder.dll", "amd_fidelityfx_up
 
 /// Files the launcher needs in the game folder, with the reason for each.
 pub fn required_files() -> Vec<(&'static str, &'static str)> {
-    let mut files = vec![(GAME_EXE, "游戏可执行文件")];
-    files.push((SHADERS_RPF, "着色器包，预加载时使用"));
+    let mut files = vec![(GAME_EXE, "Game executable")];
+    files.push((SHADERS_RPF, "Shader package used during preload"));
     files.extend(
         PRECOMPILE_DLLS
             .iter()
-            .map(|name| (*name, "预加载时随游戏一起编译")),
+            .map(|name| (*name, "Compiled alongside the game during preload")),
     );
     files
 }
@@ -55,7 +55,7 @@ pub fn verify_folder(dir: &Path) -> io::Result<Report> {
     if !dir.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("“{}”不是目录", dir.display()),
+            format!("\"{}\" is not a directory", dir.display()),
         ));
     }
     let mut report = Report::default();
@@ -74,7 +74,7 @@ fn check_file(path: &Path, name: &str) -> Result<(), Problem> {
         Ok(_) | Err(_) => return Err(Problem::Missing),
     };
     if meta.len() == 0 {
-        return Err(Problem::Corrupted("文件为空".to_string()));
+        return Err(Problem::Corrupted("File is empty".to_string()));
     }
     let head = read_head(path).map_err(|e| Problem::Unreadable(e.to_string()))?;
     let structure = if is_ext(name, "exe") || is_ext(name, "dll") {
@@ -204,7 +204,7 @@ mod tests {
         std::fs::write(dir.path().join(SHADERS_RPF), cut).expect("write");
         let report = verify_folder(dir.path()).expect("folder");
         assert_eq!(report.problems.len(), 1);
-        assert!(matches!(&report.problems[0].1, Problem::Corrupted(m) if m.contains("文件被截断")));
+        assert!(matches!(&report.problems[0].1, Problem::Corrupted(m) if m.to_ascii_lowercase().contains("truncat")));
     }
 
     #[test]
@@ -213,7 +213,7 @@ mod tests {
         game_folder(dir.path());
         std::fs::write(dir.path().join(GAME_EXE), b"").expect("write");
         let report = verify_folder(dir.path()).expect("folder");
-        assert!(matches!(&report.problems[0].1, Problem::Corrupted(m) if m.contains("文件为空")));
+        assert!(matches!(&report.problems[0].1, Problem::Corrupted(m) if m.contains("File is empty")));
     }
 
     #[test]

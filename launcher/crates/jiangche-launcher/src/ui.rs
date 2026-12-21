@@ -34,7 +34,7 @@ fn set_launcher_idle_priority(idle: bool) {
 }
 
 impl eframe::App for App {
-    /// 无边框窗口开窗第一帧要有个底色，匹配当前亮白/暗黑主题，避免闪屏。
+    /// First-frame clear color matching the active light/dark theme to avoid borderless flash.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         let [r, g, b, a]: [u8; 4] = if self.settings.light_mode {
             [227, 230, 238, 255]
@@ -51,24 +51,24 @@ impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.poll();
-        // 排行榜游玩时长统计放在 logic() 中，确保启动游戏后启动器最小化休眠期间依然准确累计时长！
+        // Track leaderboard playtime inside logic() so time keeps accumulating while minimized during gameplay.
         let gpu_label = self.hw_report.gpu_name.clone();
         self.player_board
             .tick_playtime(self.game_pid.is_some(), &gpu_label);
         if let Some(msg) = self.player_board.poll(&gpu_label) {
             self.notice = Some(msg);
         }
-        // `--launch`：等窗口真出来了再按启动，免得第一帧的布局还没准备好。
+        // `--launch`: wait until the window has appeared and laid out before launching.
         if self.auto_launch && self.clock.elapsed().as_secs_f32() > 1.2 {
             self.auto_launch = false;
             self.start(false);
         }
-        // 无系统边框，窗口的圆角、居中要自己补（只做一次）。
+        // Apply borderless window rounding and centering once.
         crate::window_bar::prepare(ctx, frame);
         if std::mem::take(&mut self.close_requested) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        // 启动游戏后缩起来并降权休眠、释放背景视频纹理归还显存：只在游戏真起来的那一帧发一次。
+        // Minimize, lower priority, and release video textures once when the game starts.
         if self.settings.minimize_on_launch && self.game_pid.is_some() && !self.minimized {
             self.minimized = true;
             self.hero_clip.release_texture();
@@ -76,14 +76,14 @@ impl eframe::App for App {
             set_launcher_idle_priority(true);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
-        // 游戏退出后把最小化的启动器恢复并聚焦、还原正常优先级。
+        // Restore, focus, and reset normal priority when the game exits.
         if std::mem::take(&mut self.restore_requested) {
             set_launcher_idle_priority(false);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        // 游戏运行且最小化时大幅拉长轮询间隔（1.5 秒），把 CPU/GPU 完全让给游戏；
-        // 其他后台任务/更新检查保持 200 ms 响应。
+        // Poll slowly (1.5 s) while minimized during gameplay to yield CPU/GPU to the game;
+        // keep 200 ms responsiveness for other background tasks and update checks.
         if self.minimized && self.game_pid.is_some() {
             ctx.request_repaint_after(GAME_IDLE_REPAINT);
         } else if self.is_busy() || self.update.busy() {
@@ -93,14 +93,14 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // 游戏运行中且启动器确实处于最小化状态：直接跳过整页 egui 布局与绘制，零 GPU 负载。
+        // Skip full egui layout and painting while minimized during gameplay (zero GPU load).
         if self.minimized
             && self.game_pid.is_some()
             && ctx.input(|i| i.viewport().minimized.unwrap_or(true))
         {
             return;
         }
-        // 有新版公告就先摆出来（在页面之上，但用的是独立窗口，不挡页面操作）。
+        // Show release notes window above pages without blocking interaction.
         crate::ui_update::release_notes_window(self, &ctx);
         crate::ui_update::contributors_window(self, &ctx);
         let now = ctx.input(|i| i.time);
@@ -115,7 +115,7 @@ impl eframe::App for App {
             theme::apply(&ctx);
         }
         theme::paint_background(&ctx);
-        // 一体化 Apple Tahoe 顶部导航与窗口栏（合并旧标题栏与导航栏，零双层堆叠）
+        // Unified Apple Tahoe top nav + window bar (merged to avoid double headers).
         egui::Panel::top("tahoe_nav")
             .frame(egui::Frame::new().inner_margin(egui::Margin {
                 left: 22,
@@ -127,7 +127,7 @@ impl eframe::App for App {
             .resizable(false)
             .show_separator_line(false)
             .show_inside(ui, |ui| ui_chrome::top_nav(self, ui));
-        // 非首页展示精简二级分段胶囊，确保全部 13 个原有页面一键直达、一项不丢
+        // Show compact secondary segmented tabs off the home screen so all 13 pages stay one click away.
         if ui_chrome::has_sub_nav(self.tab) {
             egui::Panel::top("tahoe_sub_nav")
                 .frame(egui::Frame::new().inner_margin(egui::Margin {
@@ -141,11 +141,8 @@ impl eframe::App for App {
                 .show_separator_line(false)
                 .show_inside(ui, |ui| ui_chrome::sub_nav(self, ui));
         }
-        // 启动设置：右侧抽屉（不再是导航里的一个页面）。
-        //
-        // 这里刻意**不用** `show_animated_inside`：它对「第一次打开」的面板拿不到上一次的宽度，
-        // 实测会出现「按钮已经显示『关闭设置』，抽屉却一直不出现」。宁可少一段滑入动画，
-        // 也不能让设置打不开——动效在别处补（按钮呼吸、扫光、导航下划线）。
+        // Launch settings right-side drawer (no longer a nav tab).
+        // Intentionally avoids `show_animated_inside` because first-open width can be missing and prevent the drawer from appearing.
         if self.settings_open {
             egui::Panel::right("settings")
                 .frame(egui::Frame::new().inner_margin(egui::Margin {
@@ -196,29 +193,29 @@ impl eframe::App for App {
         crate::ui_play::advanced_window(self, &ctx);
         ui_chrome::toasts(self, &ctx);
         ui_launch::show(self, &ctx);
-        // 四边缩放热区画在最上层：无边框窗口的命中区只有 1 像素，靠自己补一圈。
+        // Resize hit zones on the topmost layer (borderless window only gives 1 px natively).
         crate::window_bar::resize_edges(&ctx);
         self.save_settings_if_changed();
     }
 }
 
-/// 切换光线追踪 3 档开关时的确认弹窗：每次切换都会提醒用户需要重新编译受影响的着色器管线。
+/// Confirmation modal for switching between the 3 ray tracing tiers (reminds users to recompile affected shaders).
 fn rt_confirm_modal(app: &mut App, ctx: &egui::Context) {
     let Some(target_tier) = app.rt_confirm_pending else {
         return;
     };
     let (title, body) = match target_tier {
         1 => (
-            "确认切换为「完整光线追踪」？",
-            "开启完整光追后，将恢复全部 31 组重度光追阴影着色器与完整 BVH 构建；画质最接近主机原版，但原生帧数会明显下降，建议 10 GB+ 显卡使用。",
+            "Switch to Full Ray Tracing?",
+            "Restores all 31 heavy RT shadow shaders and full BVH builds. Closest to console fidelity, with noticeably lower native FPS. Recommended for 10 GB+ GPUs.",
         ),
         2 => (
-            "确认切换为「关闭光追 · 室内补光冲高帧」？",
-            "将开启 LARP_NO_RT=1 与引擎呈现层智能暗部补光（LARP_NO_RT_AMBIENT=1）：彻底卸载光追 RTGI/反射/BVH 巨大算力开销并释放约 1.5 GB 显存，原生帧率可提升 40%–80%，同时自动抬亮室内暗部防止漆黑一片，非常适合 6–8 GB 及中低配显卡畅玩！",
+            "Switch to RT Off + Indoor Fill Light?",
+            "Enables LARP_NO_RT=1 and smart dark-area fill lighting (LARP_NO_RT_AMBIENT=1): removes heavy RTGI/reflection/BVH costs and frees ~1.5 GB VRAM, boosting native FPS by 40%-80% while keeping interiors bright. Great for 6-8 GB and mid-range GPUs.",
         ),
         _ => (
-            "确认切换为「路线A（去重度光追阴影）」？",
-            "路线A 会跳过 31 组最吃帧数的远景/时域光追阴影着色器，同时完整保留光追反射与全局光照（RTGI，室内明亮不发黑），适合兼顾画质与帧率。",
+            "Switch to Path A (No Heavy RT Shadows)?",
+            "Path A skips the 31 heaviest distant/temporal RT shadow shaders while keeping RT reflections and RTGI (interiors remain bright). Best balance of visuals and FPS.",
         ),
     };
     theme::glass_modal(ctx, "rt-confirm-modal", title, 500.0, 380.0, |ui| {
@@ -234,7 +231,7 @@ fn rt_confirm_modal(app: &mut App, ctx: &egui::Context) {
         ui.add(
             egui::Label::new(
                 egui::RichText::new(
-                    "⚠ 重要提示：切换光追档位后，需要重新编译受影响的着色器管线（可立即启动无窗口两道外部预编译，或在下次进游戏时按需编译）。",
+                    "Note: Switching RT tier requires recompiling affected shader pipelines (run the two-pass precompile now, or compile on demand on next launch).",
                 )
                 .size(tokens::CAPTION)
                 .color(theme::warn()),
@@ -246,7 +243,7 @@ fn rt_confirm_modal(app: &mut App, ctx: &egui::Context) {
             if crate::widgets::glow_button(
                 ui,
                 !app.is_busy(),
-                "确认切换并立即预编译着色器",
+                "Switch & Precompile Shaders",
                 egui::vec2(220.0, 36.0),
                 false,
             )
@@ -259,18 +256,18 @@ fn rt_confirm_modal(app: &mut App, ctx: &egui::Context) {
                 app.start_preload_all();
             }
             ui.add_space(tokens::XS);
-            if crate::widgets::secondary_button(ui, true, "仅切换开关").clicked() {
+            if crate::widgets::secondary_button(ui, true, "Switch Only").clicked() {
                 app.settings.rt_tier = target_tier.min(2);
                 app.settings.full_ray_tracing = app.settings.rt_tier == 1;
                 app.rt_confirm_pending = None;
                 app.save_settings_if_changed();
                 app.notice = Some(format!(
-                    "已切换为「{}」，建议在「着色器」页执行一次两道预编译。",
+                    "Switched to \"{}\". Consider running the two-pass precompile on the Shaders tab.",
                     crate::larp_direct::rt_tier_full_label(app.settings.rt_tier)
                 ));
             }
             ui.add_space(tokens::XS);
-            if crate::widgets::secondary_button(ui, true, "取消").clicked() {
+            if crate::widgets::secondary_button(ui, true, "Cancel").clicked() {
                 app.rt_confirm_pending = None;
             }
         });
@@ -317,7 +314,7 @@ impl App {
             self.cache_checked_at = now.max(f64::MIN_POSITIVE);
             self.cache_ready = home::cache_filled(self.cache_dir.as_deref());
         }
-        // 手柄每两秒问一次 XInput（空槽位那一下要几毫秒，不能每帧问）。
+        // Poll XInput every 2 seconds (empty slots cost a few ms, avoid per-frame polling).
         if now - self.pad_checked_at >= 2.0 || self.pad_checked_at == 0.0 {
             self.pad_checked_at = now.max(f64::MIN_POSITIVE);
             self.pad = crate::pad::connected();

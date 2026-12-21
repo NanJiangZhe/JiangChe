@@ -1,11 +1,11 @@
-//! 更新：检查、下载、应用补丁；以及给分发者用的「生成补丁包」和「开一个端口」。
+//! Updates: check, download, and apply patches, plus distributor helpers to generate manifests and serve files.
 //!
-//! 设计上刻意简单：**真相是每个文件的 SHA-256**，不是版本号。分发者在自己机器上跑
-//! `--make-update <目录>`，启动器会把整个包里除玩家数据以外的文件哈希写进 `update.json`，
-//! 并把变过的文件复制过去；然后 `--serve <端口> <目录>` 就能把它们发出去。玩家端拿
-//! `update.json` 跟本地比，只下变过的文件，下完校验哈希再落盘。
+//! By design, **each file's SHA-256 is the source of truth** rather than version numbers. A distributor
+//! runs `--make-update <dir>` to hash every file in the package (excluding player data) into `update.json`
+//! and copy changed files; `--serve <port> <dir>` serves them over HTTP. Clients compare `update.json`
+//! against local files, download only changed files, verify SHA-256, and move them into place.
 //!
-//! 传输是明文 HTTP：分发者自己开端口，没有证书可配；要 HTTPS 就前面挂一层反代。
+//! Transport is plain HTTP; put a reverse proxy in front for HTTPS.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -15,39 +15,38 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// 清单文件名（放在更新目录根上）。
+/// Manifest filename (placed at the root of the update directory).
 pub const MANIFEST: &str = "update.json";
-/// 包里放这个文件，写一行 URL，玩家端就用它检查更新。
+/// Optional file containing update source URL(s), one per line.
 pub const URL_FILE: &str = "update.txt";
 /// Disabled in the English edition (overwrite upgrades only via installer).
 pub const DEFAULT_SOURCES: &[&str] = &[];
-/// 玩家数据：永远不更新、不上传、不覆盖。
+/// Player data: never updated, uploaded, or overwritten.
 const NEVER: [&str; 2] = ["engine-home/data", "engine-home/logs"];
 
-/// 一份清单。
+/// An update manifest.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Manifest {
-    /// 给人看的版本名（`2026-11-29`）。
+    /// Human-readable version string (e.g. `2026-11-29`).
     #[serde(default)]
     pub version: String,
-    /// 这一版改了什么（可以留空）。
+    /// Release summary (may be empty).
     #[serde(default)]
     pub notes: String,
-    /// 公告正文（可以比 `notes` 长；不填就用 `notes`）。
+    /// Full announcement text (falls back to `notes` when empty).
     #[serde(default)]
     pub announcement: String,
-    /// 下载页：网盘/夸克这类不能自动下载的地址。有它、`files` 又为空时，
-    /// 启动器只弹公告（不再尝试自动更新）。
+    /// Download page URL for non-direct downloads (cloud drives, etc.).
+    /// When set and `files` is empty, the launcher shows the announcement without auto-updating.
     #[serde(default)]
     pub url: Option<String>,
-    /// 每个文件的路径（相对包根，正斜杠）、大小、SHA-256。
-    /// 只做公告时留空数组即可。
+    /// Per-file relative path (forward slashes), size, and SHA-256. Leave empty for announcement-only manifests.
     #[serde(default)]
     pub files: Vec<Entry>,
 }
 
 impl Manifest {
-    /// 公告正文（优先 `announcement`，为空则回退 `notes`）。
+    /// Announcement text (prefers `announcement`, falls back to `notes`).
     pub fn raw_announcement(&self) -> &str {
         if self.announcement.trim().is_empty() {
             self.notes.trim()
@@ -56,8 +55,8 @@ impl Manifest {
         }
     }
 
-    /// 如果公告正文里自己写了「下载：https://...」这类行，优先以正文里的新链接为准，
-    /// 避免更新公告时忘了改 `url` 字段导致弹窗里出现新旧两个链接、甚至按钮跳去旧网盘。
+    /// If the announcement body itself contains a download URL line, prefer that link over `self.url`
+    /// so forgetting to update `url` never shows stale links.
     pub fn effective_download_url(&self) -> Option<String> {
         for line in self.raw_announcement().lines().rev() {
             if let Some(url) = extract_download_line_url(line) {
@@ -71,8 +70,7 @@ impl Manifest {
             .map(str::to_string)
     }
 
-    /// 展示用的公告正文：去掉已提取为底部可点击链接的「下载：https://...」行，
-    /// 避免弹窗里重复出现两条下载链接。
+    /// Display announcement text with extracted download lines stripped to avoid duplicate links.
     pub fn display_announcement(&self) -> String {
         let kept: Vec<&str> = self
             .raw_announcement()
@@ -89,10 +87,10 @@ fn extract_download_line_url(line: &str) -> Option<String> {
     let scheme_pos = lower.find("https://").or_else(|| lower.find("http://"))?;
     let prefix = trimmed[..scheme_pos].trim();
     let is_download_label = prefix.is_empty()
-        || prefix.contains("下载")
-        || prefix.contains("网盘")
-        || prefix.contains("链接")
-        || prefix.contains("地址")
+        || prefix.contains("\u{4e0b}\u{8f7d}")
+        || prefix.contains("\u{7f51}\u{76d8}")
+        || prefix.contains("\u{94fe}\u{63a5}")
+        || prefix.contains("\u{5730}\u{5740}")
         || prefix.to_ascii_lowercase().contains("download")
         || prefix.to_ascii_lowercase().contains("url");
     if !is_download_label {
@@ -100,7 +98,13 @@ fn extract_download_line_url(line: &str) -> Option<String> {
     }
     let rest = &trimmed[scheme_pos..];
     let url = rest
-        .split(|c: char| c.is_whitespace() || matches!(c, '）' | ')' | ']' | '】' | '>' | '》' | '，' | ','))
+        .split(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{ff09}' | ')' | ']' | '\u{3011}' | '>' | '\u{300b}' | '\u{ff0c}' | ','
+                )
+        })
         .next()
         .unwrap_or("")
         .trim();
@@ -111,30 +115,27 @@ fn extract_download_line_url(line: &str) -> Option<String> {
     }
 }
 
-/// 清单里的一个文件。
+/// A single file entry inside a manifest.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
     pub size: u64,
     pub sha256: String,
-    /// 可选的单文件独立直链（如 GitHub Release / Cloudflare R2 / OSS）。
-    /// 填了就优先从该直链下载，无需与 `update.json` 同源，彻底告别 500 MB 整包重下。
+    /// Optional direct download URL (e.g. GitHub Release / Cloudflare R2 / OSS).
+    /// When provided, the file is fetched from this URL instead of relative to `update.json`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
 }
 
-/// 清单里的版本比本机新吗：`2026-11-30w` 这类「日期 + 字母」的序号按字符串比就够，
-/// 去掉可能的前导 `v`，大小写不敏感。空版本一律不算新。
-///
-/// **相等就是「不新」**：这一条保证「已经是最新版的人不会再被弹公告」。
+/// Compare whether `candidate` is newer than `current` (date + letter style, case-insensitive, optional leading `v`).
+/// Equal versions are never considered newer.
 pub fn is_newer(candidate: &str, current: &str) -> bool {
     let norm = |text: &str| normalize_version(&text.trim_start_matches(['v', 'V']));
     let (candidate, current) = (norm(candidate), norm(current));
     !candidate.is_empty() && candidate != current && candidate > current
 }
 
-/// 把 `2026-12-1a` 补成 `2026-12-01a`：手写版本号时很容易少写一个 0，
-/// 而字符串比较里 `2026-12-1a` 会排在 `2026-12-01a` **后面**，会让最新版也收到公告。
+/// Zero-pad single-digit month/day segments (e.g. `2026-12-1a` -> `2026-12-01a`) so string ordering stays accurate.
 fn normalize_version(text: &str) -> String {
     let text = text.trim().to_ascii_lowercase();
     let parts: Vec<&str> = text.split('-').collect();
@@ -153,7 +154,7 @@ fn normalize_version(text: &str) -> String {
 }
 
 impl Manifest {
-    /// 相对 `root` 而言需要更新的文件（缺的、或者哈希不一样的）。
+    /// Files relative to `root` that need updating (missing or SHA-256 mismatch).
     pub fn stale(&self, root: &Path) -> Vec<Entry> {
         self.files
             .iter()
@@ -172,7 +173,7 @@ impl Manifest {
     }
 }
 
-/// 一个文件的 SHA-256（小写十六进制）。
+/// Compute a file's SHA-256 (lowercase hex).
 pub fn file_sha256(path: &Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -190,7 +191,7 @@ pub fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-/// 包里（除玩家数据以外）的所有文件，路径用正斜杠，按路径排序。
+/// All files in the package except player data, sorted by forward-slash relative path.
 pub fn package_files(root: &Path) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -219,15 +220,13 @@ pub fn package_files(root: &Path) -> Vec<(PathBuf, String)> {
     out
 }
 
-/// 玩家数据（存档、日志）：既不进清单，也不该被覆盖。
+/// Player data (saves, logs): excluded from manifests and never overwritten.
 pub fn is_player_data(rel: &str) -> bool {
     let rel = rel.replace('\\', "/").to_ascii_lowercase();
     NEVER.iter().any(|never| rel == *never || rel.starts_with(&format!("{never}/")))
 }
 
-/// `--make-update`：把 `root` 里的文件哈希写进 `out/update.json`，把**变过的**文件复制到 `out`。
-///
-/// 同一个输出目录重复跑只会复制改过的文件，所以分发者上传的也只是那一部分。
+/// `--make-update`: hash files in `root` into `out/update.json` and copy only changed files to `out`.
 pub fn make_update(root: &Path, out: &Path, version: &str, notes: &str) -> Result<Manifest, String> {
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let previous = read_manifest(out).unwrap_or_default();
@@ -271,14 +270,14 @@ fn read_manifest(dir: &Path) -> Option<Manifest> {
     serde_json::from_str(&text).ok()
 }
 
-/// 玩家端：取 `update.json`。
+/// Fetch `update.json`.
 pub fn fetch(url: &str) -> Result<Manifest, String> {
     let body = get(url)?;
     let text = String::from_utf8_lossy(&body);
-    serde_json::from_str(&text).map_err(|e| format!("update.json 读不懂：{e}"))
+    serde_json::from_str(&text).map_err(|e| format!("Invalid update.json: {e}"))
 }
 
-/// 玩家端：把一个文件下到 `target`（先写 `.part`，校验哈希后才改名），返回字节数。
+/// Download a file to `target` (writes `.part`, verifies size & SHA-256, then renames). Returns bytes written.
 pub fn download_file(base: &str, entry: &Entry, target: &Path) -> Result<u64, String> {
     let url = entry
         .url
@@ -290,7 +289,7 @@ pub fn download_file(base: &str, entry: &Entry, target: &Path) -> Result<u64, St
     let bytes = get(&url)?;
     if bytes.len() as u64 != entry.size {
         return Err(format!(
-            "{}：大小不对（清单 {}，下到 {}）",
+            "{}: size mismatch (manifest {}, downloaded {})",
             entry.path,
             entry.size,
             bytes.len()
@@ -299,7 +298,7 @@ pub fn download_file(base: &str, entry: &Entry, target: &Path) -> Result<u64, St
     use sha2::{Digest, Sha256};
     let sha = format!("{:x}", Sha256::digest(&bytes));
     if !sha.eq_ignore_ascii_case(&entry.sha256) {
-        return Err(format!("{}：校验不过（下载被改过或没下完）", entry.path));
+        return Err(format!("{}: checksum mismatch (corrupted or incomplete download)", entry.path));
     }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -310,9 +309,7 @@ pub fn download_file(base: &str, entry: &Entry, target: &Path) -> Result<u64, St
     Ok(bytes.len() as u64)
 }
 
-/// 路径里的非 ASCII 与保留字符转成 `%XX`。
-///
-/// 中文文件名不编码，WinHTTP / COS / nginx 都认不出来——实测 `来源与致谢.txt` 会 404。
+/// Percent-encode non-ASCII and reserved characters in a URL path while keeping `/` intact.
 pub fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for byte in path.bytes() {
@@ -326,7 +323,7 @@ pub fn encode_path(path: &str) -> String {
     out
 }
 
-/// `%XX` 还原成字节（服务端把请求路径变回文件名）。
+/// Decode `%XX` sequences back to raw UTF-8 bytes.
 pub fn decode_path(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -346,31 +343,27 @@ pub fn decode_path(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// 清单地址的「目录」：`https://h/jc/update.json` → `https://h/jc`。
-///
-/// 下载文件必须用它做基址。以前直接把清单地址当基址，拼出来的
-/// `.../update.json/bin/victory.exe` 必然 404——真实更新一跑就露馅。
+/// Return the base directory URL of a manifest (`https://h/jc/update.json` -> `https://h/jc`).
 pub fn base_of(manifest_url: &str) -> String {
     let trimmed = manifest_url.trim().trim_end_matches('/');
     match trimmed.rfind('/') {
-        // 只删最后一段；`https://h` 这种没有路径的就原样返回。
+        // Only strip the last segment; keep bare origins like `https://h` intact.
         Some(at) if !trimmed[at..].is_empty() && !trimmed.ends_with("://") => trimmed[..at].to_string(),
         _ => trimmed.to_string(),
     }
 }
 
-/// `base`（如 `http://host:8000/`）+ 清单里的相对路径。
+/// Join `base` (e.g. `http://host:8000/`) with a manifest-relative path.
 pub fn join_url(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
 }
 
-/// 从 `<exe 目录>/update.txt` 读出所有更新地址：一行一个（`#` 开头是注释），
-/// 也接受 `{"url": "..."}` 和 `{"urls": ["...", "..."]}`。按写字顺序返回，去重。
+/// Read update URLs from `<exe dir>/update.txt` (disabled in this build).
 pub fn urls_from_dir(_dir: &Path) -> Vec<String> {
     Vec::new()
 }
 
-/// 收一个地址：只认 http(s)，去掉首尾空白和行尾逗号（从别处粘贴常带），重复的丢掉。
+/// Accept a unique `http(s)://` URL after trimming whitespace and trailing commas.
 fn push_url(out: &mut Vec<String>, url: &str) {
     let url = url.trim().trim_end_matches(',').trim();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -381,34 +374,32 @@ fn push_url(out: &mut Vec<String>, url: &str) {
     }
 }
 
-/// 从 `<exe 目录>/update.txt` 读出第一个更新地址（旧接口，留给只关心一个源的地方）。
+/// Return the first update URL from `<exe dir>/update.txt` (legacy helper).
 pub fn url_from_dir(dir: &Path) -> Option<String> {
     urls_from_dir(dir).into_iter().next()
 }
 
-/// 本次要试的源：`update.txt` 里写的排前面（自己填的优先），内置的补在后面，去重。
+/// Return candidate update sources (disabled in this build).
 pub fn sources_from_dir(_dir: &Path) -> Vec<String> {
     Vec::new()
 }
 
-/// 逐个试，**第一个能读成清单的就用**。全部失败时把每个源的错误拼起来，
-/// 玩家一看就知道「是地址失联，不是启动器坏了」。
+/// Try each source in order and return the first valid manifest; combine all errors if none succeed.
 pub fn fetch_first(sources: &[String]) -> Result<(Manifest, String), String> {
     if sources.is_empty() {
-        return Err(format!("没有更新地址：在软件目录的 {} 里写一行地址", URL_FILE));
+        return Err(format!("No update URLs configured: add a URL line to {}", URL_FILE));
     }
     let mut errors = Vec::new();
     for url in sources {
         match fetch(url) {
             Ok(manifest) => return Ok((manifest, url.clone())),
-            Err(error) => errors.push(format!("{url} → {error}")),
+            Err(error) => errors.push(format!("{url} -> {error}")),
         }
     }
-    Err(format!("所有更新地址都读不到：\n{}", errors.join("\n")))
+    Err(format!("All update sources failed:\n{}", errors.join("\n")))
 }
 
-/// 取一个 URL。Windows 上走系统自带的 WinHTTP：http 和 **https** 都行，
-/// 也自动跟着系统代理走——玩家在墙内、你在对象存储或隧道上发补丁，都能用。
+/// Fetch a URL. Uses WinHTTP on Windows for TLS and system proxy support.
 pub(crate) fn get(url: &str) -> Result<Vec<u8>, String> {
     #[cfg(windows)]
     {
@@ -418,11 +409,11 @@ pub(crate) fn get(url: &str) -> Result<Vec<u8>, String> {
     plain_get(url)
 }
 
-/// `http://` 的兜底实现（非 Windows 用；Windows 走 `winhttp`）。
+/// Plain `http://` fallback (non-Windows; Windows uses `winhttp`).
 fn plain_get(url: &str) -> Result<Vec<u8>, String> {
     let rest = url
         .strip_prefix("http://")
-        .ok_or_else(|| format!("只支持 http:// 地址：{url}"))?;
+        .ok_or_else(|| format!("Only http:// URLs are supported: {url}"))?;
     let (authority, path) = match rest.find('/') {
         Some(at) => (&rest[..at], &rest[at..]),
         None => (rest, "/"),
@@ -432,7 +423,7 @@ fn plain_get(url: &str) -> Result<Vec<u8>, String> {
     } else {
         format!("{authority}:80")
     };
-    let mut stream = TcpStream::connect(&connect).map_err(|e| format!("连不上 {connect}：{e}"))?;
+    let mut stream = TcpStream::connect(&connect).map_err(|e| format!("Failed to connect to {connect}: {e}"))?;
     let path = encode_path(path);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
     let request = format!(
@@ -440,15 +431,15 @@ fn plain_get(url: &str) -> Result<Vec<u8>, String> {
     );
     stream
         .write_all(request.as_bytes())
-        .map_err(|e| format!("请求 {connect} 失败：{e}"))?;
+        .map_err(|e| format!("Failed to send request to {connect}: {e}"))?;
     let mut response = Vec::new();
     stream
         .read_to_end(&mut response)
-        .map_err(|e| format!("读 {connect} 失败：{e}"))?;
+        .map_err(|e| format!("Failed to read response from {connect}: {e}"))?;
     split_response(&response)
 }
 
-/// 系统自带的 WinHTTP：TLS、代理、重定向都由它处理。
+/// Native Windows WinHTTP client (handles TLS, proxies, and redirects).
 #[cfg(windows)]
 mod winhttp {
     use std::ffi::c_void;
@@ -498,7 +489,7 @@ mod winhttp {
 
     /// `WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER`
     const STATUS_CODE: u32 = 19 | 0x2000_0000;
-    /// 默认代理（跟着系统的 WinHTTP 配置走）。
+    /// Default system WinHTTP proxy configuration.
     const ACCESS_DEFAULT_PROXY: u32 = 0;
     const ACCESS_NO_PROXY: u32 = 1;
 
@@ -506,7 +497,7 @@ mod winhttp {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// `https://host:port/path?a=b` → `(false, host, port, path)`。
+    /// `https://host:port/path?a=b` -> `(secure, host, port, path)`.
     pub(super) fn parse(url: &str) -> Option<(bool, String, u16, String)> {
         let (secure, rest) = if let Some(rest) = url.strip_prefix("https://") {
             (true, rest)
@@ -532,8 +523,8 @@ mod winhttp {
     }
 
     pub fn get(url: &str) -> Result<Vec<u8>, String> {
-        let (secure, host, port, path) = parse(url).ok_or_else(|| format!("地址不对：{url}"))?;
-        // `?` 之后是查询串，原样留着；前面的路径要百分号编码。
+        let (secure, host, port, path) = parse(url).ok_or_else(|| format!("Invalid URL: {url}"))?;
+        // Keep the query string verbatim after `?`; percent-encode the path portion.
         let (path, query) = match path.find('?') {
             Some(at) => (super::encode_path(&path[..at]), path[at..].to_string()),
             None => (super::encode_path(&path), String::new()),
@@ -545,9 +536,8 @@ mod winhttp {
             wide(&host),
             wide(&path),
         );
-        // SAFETY: 全部是 WinHTTP 的常规调用；句柄都检查过非空，最后统一关掉。
-        // 回环地址直连：玩家的系统代理（Clash 之类）默认不代理 127.0.0.1，
-        // 走代理反而连不上自己电脑上起的补丁服务。外网仍然用系统代理。
+        // SAFETY: Standard WinHTTP calls; handles are null-checked and closed before returning.
+        // Bypass system proxy for loopback addresses so local patch servers remain reachable.
         let loopback = host.eq_ignore_ascii_case("localhost")
             || host.starts_with("127.")
             || host == "::1"
@@ -556,12 +546,12 @@ mod winhttp {
         unsafe {
             let session = WinHttpOpen(agent.as_ptr(), access, std::ptr::null(), std::ptr::null(), 0);
             if session.is_null() {
-                return Err("WinHttpOpen 失败".to_string());
+                return Err("WinHttpOpen failed".to_string());
             }
             let connect = WinHttpConnect(session, host_w.as_ptr(), port, 0);
             let request = if connect.is_null() {
                 WinHttpCloseHandle(session);
-                return Err(format!("连不上 {host}:{port}"));
+                return Err(format!("Failed to connect to {host}:{port}"));
             } else {
                 WinHttpOpenRequest(
                     connect,
@@ -570,23 +560,23 @@ mod winhttp {
                     std::ptr::null(),
                     std::ptr::null(),
                     std::ptr::null(),
-                    // https 必须带 WINHTTP_FLAG_SECURE，否则会把明文请求发到 443。
+                    // HTTPS requires WINHTTP_FLAG_SECURE; otherwise plain HTTP is sent to port 443.
                     if secure { 0x0080_0000 } else { 0 },
                 )
             };
             if request.is_null() {
                 WinHttpCloseHandle(connect);
                 WinHttpCloseHandle(session);
-                return Err(format!("打不开请求 {url}"));
+                return Err(format!("Failed to open request for {url}"));
             }
             let outcome = (|| -> Result<Vec<u8>, String> {
                 if WinHttpSendRequest(request, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0)
                     == 0
                 {
-                    return Err(format!("发不出去：{host}:{port}"));
+                    return Err(format!("Failed to send request to {host}:{port}"));
                 }
                 if WinHttpReceiveResponse(request, std::ptr::null_mut()) == 0 {
-                    return Err(format!("没有响应：{host}:{port}"));
+                    return Err(format!("No response from {host}:{port}"));
                 }
                 let mut status: u32 = 0;
                 let mut len = std::mem::size_of::<u32>() as u32;
@@ -599,10 +589,10 @@ mod winhttp {
                     std::ptr::null_mut(),
                 ) == 0
                 {
-                    return Err("读不到状态码".to_string());
+                    return Err("Failed to read HTTP status code".to_string());
                 }
                 if !(200..300).contains(&status) {
-                    return Err(format!("服务器回 {status}"));
+                    return Err(format!("Server returned HTTP {status}"));
                 }
                 let mut body = Vec::new();
                 let mut buffer = vec![0u8; 1 << 16];
@@ -615,7 +605,7 @@ mod winhttp {
                         &mut read,
                     ) == 0
                     {
-                        return Err("下载中断".to_string());
+                        return Err("Download interrupted".to_string());
                     }
                     if read == 0 {
                         break;
@@ -632,32 +622,29 @@ mod winhttp {
     }
 }
 
-/// 去掉响应头，状态码不是 2xx 就报错。
+/// Strip HTTP response headers and reject non-2xx status codes.
 fn split_response(response: &[u8]) -> Result<Vec<u8>, String> {
     let at = response
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| "服务器回的东西没有 HTTP 头".to_string())?;
+        .ok_or_else(|| "Response is missing HTTP headers".to_string())?;
     let head = String::from_utf8_lossy(&response[..at]);
     let status = head
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
-        .ok_or_else(|| "看不懂的状态行".to_string())?;
+        .ok_or_else(|| "Invalid HTTP status line".to_string())?;
     if !(200..300).contains(&status) {
-        return Err(format!("服务器回 {status}"));
+        return Err(format!("Server returned HTTP {status}"));
     }
     Ok(response[at + 4..].to_vec())
 }
 
-/// 上一次更新把新 exe 写成了 `<exe>.new`；启动时换上。
-///
-/// 不能在更新时直接覆盖：那时启动器自己正跑在这个文件上（Windows 会拒绝写）。改名可以，
-/// 所以下一次启动第一件事就是换过来——那一刻它已经不占着了。
+/// Swap in a staged `<exe>.new` self-update at startup (no-op in overwrite-only edition).
 pub fn apply_pending_self_update() {}
 
-/// 更新时把新 exe 放哪：`江彻 GTA VI.exe.new`。
+/// Staged executable path used during self-updates: `<exe>.new`.
 pub fn staged_name(exe: &Path) -> PathBuf {
     with_suffix(exe, ".new")
 }
@@ -668,13 +655,12 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
-/// `--serve`：把 `dir` 当静态目录发出去，直到进程被杀。///
-/// 一个端口、一个目录，没有别的配置——分发者在自己机器或 VPS 上跑起来，玩家填上地址就行。
+/// `--serve`: serve `dir` as a static HTTP directory until killed.
 pub fn serve(dir: &Path, port: u16) -> Result<(), String> {
     let listener = TcpListener::bind(("0.0.0.0", port))
-        .map_err(|e| format!("端口 {port} 打不开：{e}"))?;
-    println!("正在提供 {}（端口 {port}）", dir.display());
-    println!("更新地址形如：http://<本机 IP>:{port}/{MANIFEST}");
+        .map_err(|e| format!("Failed to bind port {port}: {e}"))?;
+    println!("Serving {} (port {port})", dir.display());
+    println!("Update URL: http://<host IP>:{port}/{MANIFEST}");
     for stream in listener.incoming().flatten() {
         let dir = dir.to_path_buf();
         std::thread::spawn(move || {
@@ -703,7 +689,7 @@ fn answer(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
         .unwrap_or("/");
     let path = path.split('?').next().unwrap_or("/").trim_start_matches('/');
     let path = if path.is_empty() { MANIFEST } else { path };
-    // 只发这个目录里的文件：`..` 一律拒掉。
+    // Only serve files within `dir`: reject any `..` traversal.
     if path.contains("..") {
         return respond(&mut stream, 400, b"bad path");
     }
@@ -738,7 +724,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("bin")).expect("mkdir");
         std::fs::write(dir.path().join("bin/victory.exe"), b"engine").expect("write");
-        std::fs::write(dir.path().join("江彻 GTA VI.exe"), b"launcher").expect("write");
+        std::fs::write(dir.path().join("JiangChe GTA VI.exe"), b"launcher").expect("write");
         std::fs::create_dir_all(dir.path().join("engine-home/data/7952987A/saves"))
             .expect("mkdir");
         std::fs::write(dir.path().join("engine-home/data/7952987A/saves/keep"), b"save")
@@ -746,62 +732,62 @@ mod tests {
         dir
     }
 
-    /// 玩家数据永远不进清单，别的东西都要进。
+    /// Player data is never included in an update manifest.
     #[test]
     fn player_data_is_never_part_of_an_update() {
         let dir = package();
         let files: Vec<String> = package_files(dir.path()).into_iter().map(|(_, rel)| rel).collect();
         assert!(files.contains(&"bin/victory.exe".to_string()));
-        assert!(files.contains(&"江彻 GTA VI.exe".to_string()));
+        assert!(files.contains(&"JiangChe GTA VI.exe".to_string()));
         assert!(
             !files.iter().any(|f| f.starts_with("engine-home/data")),
             "{files:?}"
         );
     }
 
-    /// 生成一次，清单和文件都在；再生成一次只复制变过的。
+    /// Running make_update again copies only changed files.
     #[test]
     fn make_update_copies_only_what_changed() {
         let dir = package();
         let out = tempfile::tempdir().expect("tempdir");
-        let manifest = make_update(dir.path(), out.path(), "v1", "第一版").expect("make");
+        let manifest = make_update(dir.path(), out.path(), "v1", "initial").expect("make");
         assert_eq!(manifest.version, "v1");
         assert_eq!(manifest.files.len(), 2);
         assert!(out.path().join("bin/victory.exe").is_file());
         assert!(!out.path().join("engine-home/data").exists());
 
-        // 改一个文件：第二次只复制它（另一个的时间戳不变）。
+        // Modify one file: only that file should be recopied.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.path().join("bin/victory.exe"), b"engine v2").expect("write");
-        let before = std::fs::metadata(out.path().join("江彻 GTA VI.exe"))
+        let before = std::fs::metadata(out.path().join("JiangChe GTA VI.exe"))
             .and_then(|m| m.modified())
             .expect("mtime");
-        make_update(dir.path(), out.path(), "v2", "修了手柄").expect("make again");
-        let after = std::fs::metadata(out.path().join("江彻 GTA VI.exe"))
+        make_update(dir.path(), out.path(), "v2", "gamepad fix").expect("make again");
+        let after = std::fs::metadata(out.path().join("JiangChe GTA VI.exe"))
             .and_then(|m| m.modified())
             .expect("mtime");
-        assert_eq!(before, after, "没变的文件不该再复制一遍");
+        assert_eq!(before, after, "unchanged file should not be copied again");
         assert_eq!(
             std::fs::read(out.path().join("bin/victory.exe")).expect("read"),
             b"engine v2"
         );
     }
 
-    /// 玩家端：只有哈希不一样的文件才算要更新。
+    /// Only missing or hash-mismatched files are treated as stale.
     #[test]
     fn only_files_with_another_hash_are_stale() {
         let dir = package();
         let manifest = make_update(dir.path(), dir.path().join("out").as_path(), "v1", "")
             .expect("make");
-        assert!(manifest.stale(dir.path()).is_empty(), "刚生成就比对，应该一条都不用更新");
+        assert!(manifest.stale(dir.path()).is_empty(), "freshly built manifest should have no stale files");
 
         std::fs::write(dir.path().join("bin/victory.exe"), b"engine v2").expect("write");
         let stale = manifest.stale(dir.path());
         assert_eq!(stale.len(), 1);
         assert_eq!(stale[0].path, "bin/victory.exe");
 
-        std::fs::remove_file(dir.path().join("江彻 GTA VI.exe")).expect("remove");
-        assert_eq!(manifest.stale(dir.path()).len(), 2, "缺的文件也要更新");
+        std::fs::remove_file(dir.path().join("JiangChe GTA VI.exe")).expect("remove");
+        assert_eq!(manifest.stale(dir.path()).len(), 2, "missing files must be marked stale");
     }
 
     #[test]
@@ -809,13 +795,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             dir.path().join(URL_FILE),
-            "\u{feff}# 注释\r\nhttp://h:18080/update.json\r\n",
+            "\u{feff}# comment\r\nhttp://h:18080/update.json\r\n",
         )
         .expect("write");
         assert_eq!(
             url_from_dir(dir.path()).as_deref(),
             Some("http://h:18080/update.json"),
-            "记事本存的 BOM 不能把注释行变成地址"
+            "BOM must not turn a comment line into a URL"
         );
     }
 
@@ -824,7 +810,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             dir.path().join(URL_FILE),
-            "# 一行一个\r\nhttps://a.example/update.json\r\n\r\nnot-a-url\r\nhttps://b.example/update.json,\r\nhttps://A.example/update.json\r\n",
+            "# one per line\r\nhttps://a.example/update.json\r\n\r\nnot-a-url\r\nhttps://b.example/update.json,\r\nhttps://A.example/update.json\r\n",
         )
         .expect("write");
         assert_eq!(
@@ -833,7 +819,7 @@ mod tests {
                 "https://a.example/update.json".to_string(),
                 "https://b.example/update.json".to_string()
             ],
-            "注释、空行、非 http 的行、行尾逗号、大小写重复都要处理"
+            "comments, blank lines, non-http lines, trailing commas, and case-insensitive duplicates must be handled"
         );
     }
 
@@ -856,7 +842,7 @@ mod tests {
         let sources = sources_from_dir(dir.path());
         assert_eq!(sources.first().map(String::as_str), Some("https://mine.example/update.json"));
         assert_eq!(sources.len(), 1 + DEFAULT_SOURCES.len());
-        // 同一个地址不重复出现（内置的与本地写的一样时）。
+        // Deduplicate identical URLs.
         let mut all = sources.clone();
         all.extend(sources.iter().cloned());
         let mut seen: Vec<String> = Vec::new();
@@ -881,11 +867,11 @@ mod tests {
         assert!(!is_newer("2026-11-30v", "2026-11-30v"));
         assert!(!is_newer("", "2026-11-30v"));
         assert!(!is_newer("2026-11-29z", "2026-11-30a"));
-        // 已是最新版（装的就是这个）绝不能算「有新版本」。
+        // Equal versions must never count as newer.
         assert!(!is_newer("2026-11-30z", "2026-11-30z"));
-        assert!(!is_newer("v2026-11-30Z", "2026-11-30z"), "大小写和 v 前缀不影响相等");
-        assert!(!is_newer("2026-11-30y", "2026-11-30z"), "更旧的版本也不弹");
-        // 手写少一个 0 的版本号：补规范后按真实先后比，不能让最新版也收到公告。
+        assert!(!is_newer("v2026-11-30Z", "2026-11-30z"), "case and leading v do not affect equality");
+        assert!(!is_newer("2026-11-30y", "2026-11-30z"), "older versions do not trigger updates");
+        // Single-digit days are zero-padded before comparison.
         assert!(is_newer("2026-12-1a", "2026-11-30z"));
         assert!(!is_newer("2026-12-1a", "2026-12-01a"));
         assert!(is_newer("2026-12-01b", "2026-12-1a"));
@@ -907,11 +893,11 @@ mod tests {
 
     #[test]
     fn chinese_names_survive_the_round_trip() {
-        let name = "来源与致谢.txt";
+        let name = "\u{6765}\u{6e90}\u{4e0e}\u{81f4}\u{8c22}.txt";
         let encoded = encode_path(name);
         assert_eq!(encoded, "%E6%9D%A5%E6%BA%90%E4%B8%8E%E8%87%B4%E8%B0%A2.txt");
         assert_eq!(decode_path(&encoded), name);
-        // 斜杠要保留，否则目录层次就没了。
+        // Preserve forward slashes for directory hierarchy.
         assert_eq!(encode_path("bin/x y.dll"), "bin/x%20y.dll");
     }
 
@@ -940,14 +926,14 @@ mod tests {
         assert_eq!(split_response(&ok).expect("ok"), b"hi");
     }
 
-    /// WinHTTP 要真的能走 https：补丁放在对象存储/隧道上都靠它。
+    /// WinHTTP should support HTTPS end-to-end when network access is available.
     #[cfg(windows)]
     #[test]
     fn https_is_fetched_through_the_system_stack() {
         match get("https://ifconfig.me/ip") {
-            Ok(body) => assert!(!body.is_empty(), "https 应当取到内容"),
-            // 没网/被墙：不能算代码错。
-            Err(error) => eprintln!("（跳过 https 测试：{error}）"),
+            Ok(body) => assert!(!body.is_empty(), "https response should not be empty"),
+            // Offline/blocked environments are not test bugs.
+            Err(error) => eprintln!("(skipping https test: {error})"),
         }
     }
 
@@ -968,7 +954,7 @@ mod tests {
         assert_eq!(join_url("http://h:1/", "/x"), "http://h:1/x");
     }
 
-    /// 端到端：起一个端口，把文件取回来。
+    /// End-to-end: bind a local port, serve a manifest, and fetch a file back.
     #[test]
     fn the_server_sends_the_manifest_over_a_port() {
         let dir = package();
@@ -978,7 +964,7 @@ mod tests {
         std::thread::spawn(move || {
             let _ = serve(&out, port);
         });
-        // 起来要一点时间。
+        // Wait briefly for the listener to start.
         for _ in 0..40 {
             if TcpStream::connect(("127.0.0.1", port)).is_ok() {
                 break;
@@ -989,7 +975,7 @@ mod tests {
         assert_eq!(manifest.version, "v1");
         assert_eq!(manifest.files.len(), 2);
 
-        // 玩家端真正做的事：下到临时目录、校验哈希、落盘。
+        // Download to temp dir, verify SHA-256, and move into place.
         let player = tempfile::tempdir().expect("tempdir");
         let entry = manifest
             .files
@@ -1002,7 +988,7 @@ mod tests {
         assert_eq!(written, entry.size);
         assert_eq!(std::fs::read(&target).expect("read"), b"engine");
 
-        // 哈希对不上就必须拒绝落盘（防止下到半截/被改过的文件）。
+        // Mismatched hash must be rejected before writing to disk.
         let tampered = Entry {
             path: "bin/victory.exe".to_string(),
             size: entry.size,

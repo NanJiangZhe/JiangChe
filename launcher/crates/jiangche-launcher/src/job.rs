@@ -46,11 +46,11 @@ pub struct Step {
     pub after: Option<AfterSuccess>,
     /// Asked just before the step starts; `false` skips it (e.g. a warm decided after a build).
     pub run_if: Option<RunIf>,
-    /// 不是非做不可的一步：失败也接着往下走（预热就是这样——剩下的管线进游戏后按需编译）。
+    /// Non-blocking step: continue even on failure (e.g. prewarm; remaining pipelines compile on demand).
     pub advisory: bool,
-    /// 玩家在窗口里点了「跳过」时置位：马上停掉这一步，当成做完了，接着往下走。
+    /// Set when the user clicks Skip: stops this step immediately and continues to the next.
     pub skip: Option<Arc<AtomicBool>>,
-    /// 不开子进程、就在启动器里做的一步（清内存），返回要写进日志的那一行。
+    /// In-process step run directly inside the launcher (e.g. RAM cleanup); returns a log line.
     pub action: Option<Action>,
 }
 
@@ -98,20 +98,20 @@ impl Step {
         self
     }
 
-    /// 不是非做不可的一步：失败只记一行，接着往下走；`after` 照样执行（账要记上，
-    /// 否则下一次启动又会从头再来一遍）。
+    /// Marks this step advisory: failure logs a warning and continues, while `after` still runs.
+    /// (so the next launch does not repeat it needlessly).
     pub fn advisory(mut self) -> Self {
         self.advisory = true;
         self
     }
 
-    /// 玩家点「跳过」时置位的开关：这一步被中途停掉，算作做完，接着往下走。
+    /// Flag set when the user clicks Skip: stops this step and treats it as done.
     pub fn with_skip(mut self, flag: Arc<AtomicBool>) -> Self {
         self.skip = Some(flag);
         self
     }
 
-    /// 就在启动器里做的一步（清内存）：没有子进程，命令字段只是个占位。
+    /// An in-process step (no subprocess; the `command` field is a placeholder).
     pub fn action(label: impl Into<String>, action: Action) -> Self {
         Self {
             action: Some(action),
@@ -159,13 +159,13 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
         if let Some(check) = step.run_if.take()
             && !check()
         {
-            let _ = tx.send(Event::Line(format!("{}：未检测到变化，已跳过", step.label)));
+            let _ = tx.send(Event::Line(format!("{}: no changes detected, skipped", step.label)));
             continue;
         }
         let _ = tx.send(Event::Started(step.label.clone()));
         let (advisory, skip) = (step.advisory, step.skip.take());
         let label = step.label.clone();
-        // 在启动器里做的一步（清内存）：没有进程要等，做完直接报结果。
+        // In-process step (no child process to wait on).
         if let Some(action) = step.action.take() {
             match action() {
                 Ok(line) => {
@@ -175,14 +175,14 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
                     if let Some(hook) = step.after.take()
                         && let Err(error) = hook()
                     {
-                        let _ = tx.send(Event::Line(format!("警告：{error}")));
+                        let _ = tx.send(Event::Line(format!("Warning: {error}")));
                     }
-                    // 中途的一步做完了，**不**发 `Finished`：那是「整个作业结束」的信号，
-                    // 发了窗口就会弹「已完成 / VIctory 已正常退出」，可后面还要启动游戏。
+                    // Do not emit `Finished` for an intermediate step; that signals the whole job ended.
+                    // More steps (e.g. launching the game) may still follow.
                     continue;
                 }
                 Err(error) if advisory => {
-                    let _ = tx.send(Event::Line(format!("{label}：没做完（{error}），先往下走")));
+                    let _ = tx.send(Event::Line(format!("{label}: incomplete ({error}), continuing")));
                     continue;
                 }
                 Err(error) => return Event::Failed(format!("{label}: {error}")),
@@ -194,8 +194,8 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
                 Ok(Done::Code(code)) => Ok(Event::Finished(code)),
                 Ok(Done::Cancelled) => return Event::Cancelled,
                 Ok(Done::Skipped) => {
-                    let _ = tx.send(Event::Line(format!("{label}：已跳过")));
-                    // 同上：跳过的是这一步，不是整个作业。
+                    let _ = tx.send(Event::Line(format!("{label}: skipped")));
+                    // Same as above: only this step was skipped, not the whole job.
                     continue;
                 }
                 Err(error) => Err(error.to_string()),
@@ -207,15 +207,15 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
                     if !advisory {
                         return Event::Finished(code);
                     }
-                    // 不影响进游戏：剩下的管线引擎进游戏后会按需编译，只是那一刻会顿一下。
+                    // Non-fatal: the engine will compile remaining pipelines on demand in game.
                     let _ = tx.send(Event::Line(format!(
-                        "{label}：没做完就退出了（退出代码 {code}），先进游戏，剩下的按需编译"
+                        "{label}: exited early (code {code}); launching game and compiling remaining pipelines on demand"
                     )));
                 }
                 if let Some(hook) = step.after
                     && let Err(error) = hook()
                 {
-                    let _ = tx.send(Event::Line(format!("警告：{error}")));
+                    let _ = tx.send(Event::Line(format!("Warning: {error}")));
                 }
             }
             Ok(event) => return event,
@@ -228,7 +228,7 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
 /// Starts the game detached and waits for it to be up. Its output goes to `log`, which the
 /// window shows; a game that ends at once reports its exit code.
 fn run_detached(command: Command, log: PathBuf, tx: &Sender<Event>) -> Result<Event, String> {
-    let _ = tx.send(Event::Line(format!("游戏日志：{}", log.display())));
+    let _ = tx.send(Event::Line(format!("Game log: {}", log.display())));
     let mut child = detached::spawn_game(command, &log).map_err(|e| e.to_string())?;
     match detached::wait_until_up(&mut child, detached::UP_WAIT).map_err(|e| e.to_string())? {
         Ok(()) => Ok(Event::Detached {
@@ -237,7 +237,7 @@ fn run_detached(command: Command, log: PathBuf, tx: &Sender<Event>) -> Result<Ev
         }),
         Err(code) => {
             let _ = tx.send(Event::Line(format!(
-                "游戏启动后立即退出，退出代码 {code}。"
+                "Game exited immediately after launch with code {code}."
             )));
             Ok(Event::Finished(code))
         }
@@ -467,7 +467,7 @@ mod tests {
             Step::new("kept", shell("echo yes")).with_run_if(Box::new(|| true)),
         ]);
         assert!(!events.contains(&Event::Started("skipped".into())));
-        assert!(events.contains(&Event::Line("skipped：未检测到变化，已跳过".into())));
+        assert!(events.contains(&Event::Line("skipped: no changes detected, skipped".into())));
         assert!(events.contains(&Event::Line("yes".into())));
         assert_eq!(events.last(), Some(&Event::Finished(0)));
     }
@@ -538,8 +538,8 @@ mod tests {
         assert!(matches!(events.last(), Some(Event::Failed(m)) if m.starts_with("ghost:")));
     }
 
-    /// 预热是「最好做一下」的一步：它退非 0 也要接着进游戏，而且 `after`（写标记）照样执行——
-    /// 否则下次启动又会从头再来一遍，正是玩家抱怨的「每次进都重新预热」。
+    /// Prewarming is best-effort: even on non-zero exit the game still launches and `after` runs.
+    /// Otherwise every subsequent launch would try to prewarm again from scratch.
     #[cfg(windows)]
     #[test]
     fn an_advisory_step_that_fails_still_runs_the_next_one_and_its_hook() {
@@ -561,15 +561,15 @@ mod tests {
         .join()
         .expect("job thread");
         let events: Vec<Event> = rx.try_iter().collect();
-        assert!(ran.load(Ordering::Relaxed), "失败也要记账");
-        assert!(events.contains(&Event::Line("started".into())), "照样进游戏");
+        assert!(ran.load(Ordering::Relaxed), "hook runs even on advisory failure");
+        assert!(events.contains(&Event::Line("started".into())), "game still launches");
         assert_eq!(events.last(), Some(&Event::Finished(0)));
         assert!(events.iter().any(
-            |e| matches!(e, Event::Line(line) if line.contains("按需编译"))
+            |e| matches!(e, Event::Line(line) if line.contains("on demand"))
         ));
     }
 
-    /// 玩家点「跳过」：这一步被停掉，算作做完，接着往下走（账也要记上）。
+    /// Clicking Skip stops this step immediately, counts it as done, and moves on.
     #[cfg(windows)]
     #[test]
     fn a_skipped_step_counts_as_done_and_the_next_one_runs() {
@@ -589,10 +589,10 @@ mod tests {
         handle.join().expect("job thread");
         assert!(
             started.elapsed() < Duration::from_secs(20),
-            "跳过要立刻生效，不该等这一步自己结束"
+            "skip should take effect immediately without waiting for the step to end"
         );
         let events: Vec<Event> = rx.try_iter().collect();
-        assert!(events.contains(&Event::Line("warm：已跳过".into())));
+        assert!(events.contains(&Event::Line("warm: skipped".into())));
         assert!(events.contains(&Event::Line("started".into())));
         assert_eq!(events.last(), Some(&Event::Finished(0)));
     }
@@ -604,7 +604,7 @@ mod tests {
         let mut command = Command::new(std::env::current_exe().expect("exe"));
         command.arg("--definitely-not-a-test-name-xyz");
         let events = collect(vec![Step::detached("game", command, log.clone())]);
-        assert!(events.contains(&Event::Line(format!("游戏日志：{}", log.display()))));
+        assert!(events.contains(&Event::Line(format!("Game log: {}", log.display()))));
         assert!(matches!(events.last(), Some(Event::Finished(code)) if *code != 0));
     }
 }

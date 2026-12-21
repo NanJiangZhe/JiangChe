@@ -14,11 +14,11 @@ pub type Pair = (String, String);
 
 #[derive(Debug, thiserror::Error)]
 pub enum EnvError {
-    #[error("第 {0} 行应使用 KEY=VALUE 格式，实际为“{1}”")]
+    #[error("Line {0} must use KEY=VALUE format, got \"{1}\"")]
     Syntax(usize, String),
-    #[error("第 {0} 行的“{1}”无法识别。变量名须以 LARP_、DARNER_、VICTORY_ 或 VKD3D_ 开头")]
+    #[error("Unrecognized key \"{1}\" on line {0}. Variable names must start with LARP_, DARNER_, VICTORY_, or VKD3D_")]
     Key(usize, String),
-    #[error("第 {0} 行的“{1}”没有值。请用 0 关闭开关")]
+    #[error("Missing value for \"{1}\" on line {0}. Use 0 to disable a switch")]
     EmptyValue(usize, String),
     #[error(transparent)]
     Base(#[from] jiangche_core::run::RunError),

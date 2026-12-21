@@ -1,9 +1,9 @@
-//! 玩家游玩时长统计、自定义头像/昵称与 Cloudflare Workers + D1 全服时长排行榜客户端。
+//! Player playtime tracking, custom avatar/nickname, and Cloudflare Workers + D1 global leaderboard client.
 //!
-//! - 账号凭证与累计时长保存在系统「文档\JiangChe GTA VI\data\player_profile.json」，
-//!   与整合包目录彻底解耦，删除旧版文件夹更新永不丢时长与排名。
-//! - 仅在 `JiangCheVI.exe` 实际运行期间累加真实游玩时长；每 5 分钟及退出游戏时异步上报。
-//! - 头像自动居中裁剪并压缩为 `64×64` JPEG（约 2–4 KB）Base64 传输，无需额外图床。
+//! - Account credentials and total playtime are stored in `Documents\JiangChe GTA VI\data\player_profile.json`,
+//!   completely decoupled from the modpack folder so deleting old builds never loses playtime or rank.
+//! - Real playtime is only accumulated while `JiangCheVI.exe` is actually running; reported asynchronously every 5 minutes and on exit.
+//! - Avatars are center-cropped and compressed to `64x64` JPEG (~2-4 KB) and sent as Base64 without needing external image hosting.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Write};
@@ -22,7 +22,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// 默认 Cloudflare Workers + D1 免费榜单后端地址（可在 `player_profile.json` 的 `api_base` 中覆盖为自定义域名）。
+/// Default Cloudflare Workers + D1 leaderboard backend URL (can be overridden via `api_base` in `player_profile.json`).
 pub const DEFAULT_API_BASE: &str = "https://jiangche-leaderboard.jiangche-gtavi.workers.dev";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl Default for PlayerProfile {
         Self {
             player_id: h1[..32].to_string(),
             token: h2[..48].to_string(),
-            nickname: format!("江彻玩家_{}", &h1[..4].to_uppercase()),
+            nickname: format!("Player_{}", &h1[..4].to_uppercase()),
             avatar_b64: String::new(),
             total_seconds: 0,
             pending_seconds: 0,
@@ -147,7 +147,7 @@ impl PlayerBoardState {
         self.sync_rx.is_some()
     }
 
-    /// 每帧/定时调用：跟踪游戏真实运行时间，每 60 秒落盘，每 5 分钟心跳上报，退出时立即结算。
+    /// Called per frame/interval: tracks actual game runtime, persists every 60s, sends heartbeat every 5m, and flushes on exit.
     pub fn tick_playtime(&mut self, game_running: bool, gpu_name: &str) {
         let now = Instant::now();
         if game_running {
@@ -179,7 +179,7 @@ impl PlayerBoardState {
                 self.trigger_heartbeat(gpu_name);
             }
         } else if self.game_active_since.is_some() {
-            // 游戏刚刚退出：结算最后一段游玩时长并上报
+            // Game just exited: flush final playtime segment and report
             if let Some(prev) = self.last_tick_at {
                 let dt = now.saturating_duration_since(prev).as_secs().min(120);
                 if dt > 0 {
@@ -239,7 +239,7 @@ impl PlayerBoardState {
                         self.my_rank = Some(out.rank);
                         save_profile_to_disk(&self.profile);
                         self.error = None;
-                        self.status_msg = Some(format!("已同步至全服榜单（当前第 #{} 名）", out.rank));
+                        self.status_msg = Some(format!("Synced to global leaderboard (rank #{})", out.rank));
                         self.refresh_board();
                     }
                     Err(err) => {
@@ -257,7 +257,7 @@ impl PlayerBoardState {
                         self.textures.remove(&self.profile.player_id);
                         save_profile_to_disk(&self.profile);
                         self.trigger_profile_sync(gpu_name);
-                        toast = Some("已更新自定义头像并正在同步至榜单。".to_string());
+                        toast = Some("Custom avatar updated and syncing to leaderboard.".to_string());
                     }
                     Err(err) => {
                         if !err.is_empty() {
@@ -293,7 +293,7 @@ impl PlayerBoardState {
             .take(24)
             .collect();
         if trimmed.is_empty() {
-            self.error = Some("昵称不能为空。".to_string());
+            self.error = Some("Nickname cannot be empty.".to_string());
             return;
         }
         self.profile.nickname = trimmed.clone();
@@ -310,8 +310,8 @@ impl PlayerBoardState {
         self.avatar_rx = Some(rx);
         std::thread::spawn(move || {
             let picked = rfd::FileDialog::new()
-                .set_title("选择自定义头像图片（PNG / JPG）")
-                .add_filter("图片文件", &["png", "jpg", "jpeg"])
+                .set_title("Select custom avatar image (PNG / JPG)")
+                .add_filter("Image Files", &["png", "jpg", "jpeg"])
                 .pick_file();
             let res = match picked {
                 Some(path) => encode_avatar_file(&path),
@@ -371,11 +371,11 @@ pub fn format_playtime(total_secs: u64) -> String {
     let hours = mins / 60;
     let rem_mins = mins % 60;
     if hours > 0 {
-        format!("{hours} 小时 {rem_mins} 分")
+        format!("{hours} hr {rem_mins} min")
     } else if mins > 0 {
-        format!("{mins} 分钟")
+        format!("{mins} min")
     } else {
-        format!("{total_secs} 秒")
+        format!("{total_secs} sec")
     }
 }
 
@@ -403,7 +403,7 @@ fn load_profile_from_disk() -> PlayerProfile {
         && p.token.len() >= 12
     {
         if p.nickname.trim().is_empty() {
-            p.nickname = format!("江彻玩家_{}", &p.player_id[..4].to_uppercase());
+            p.nickname = format!("Player_{}", &p.player_id[..4].to_uppercase());
         }
         return p;
     }
@@ -432,9 +432,9 @@ fn fetch_leaderboard_blocking(api_base: &str) -> Result<PlayerBoardSnapshot, Str
     cmd.creation_flags(CREATE_NO_WINDOW);
     let out = cmd
         .output()
-        .map_err(|e| format!("无法调用 curl.exe：{e}"))?;
+        .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
     if !out.status.success() {
-        return Err("连接榜单服务失败（国内访问 *.workers.dev 若受限，可在 player_profile.json 中配置自定义域名或开启代理）".to_string());
+        return Err("Failed to connect to leaderboard service (if *.workers.dev is restricted, set a custom domain in player_profile.json or enable a proxy)".to_string());
     }
     #[derive(Deserialize)]
     struct Resp {
@@ -445,9 +445,9 @@ fn fetch_leaderboard_blocking(api_base: &str) -> Result<PlayerBoardSnapshot, Str
         error: String,
     }
     let resp: Resp = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("解析榜单响应失败：{e}"))?;
+        .map_err(|e| format!("Failed to parse leaderboard response: {e}"))?;
     if !resp.ok {
-        return Err(format!("榜单接口返回错误：{}", resp.error));
+        return Err(format!("Leaderboard API error: {}", resp.error));
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -499,15 +499,15 @@ fn post_profile_or_heartbeat(
     cmd.creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("无法调用 curl.exe：{e}"))?;
+        .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(payload.as_bytes());
     }
     let out = child
         .wait_with_output()
-        .map_err(|e| format!("等待榜单响应失败：{e}"))?;
+        .map_err(|e| format!("Failed waiting for leaderboard response: {e}"))?;
     if !out.status.success() {
-        return Err("同步榜单失败（已保存在本机，下次联网自动续传）".to_string());
+        return Err("Failed to sync leaderboard (saved locally; will retry next time online)".to_string());
     }
     #[derive(Deserialize)]
     struct Resp {
@@ -522,9 +522,9 @@ fn post_profile_or_heartbeat(
         error: String,
     }
     let resp: Resp = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("解析同步结果失败：{e}"))?;
+        .map_err(|e| format!("Failed to parse sync result: {e}"))?;
     if !resp.ok {
-        return Err(format!("榜单同步拒绝：{}", resp.error));
+        return Err(format!("Leaderboard sync rejected: {}", resp.error));
     }
     Ok(SyncOutcome {
         total_seconds: resp.total_seconds,
@@ -534,7 +534,7 @@ fn post_profile_or_heartbeat(
 }
 
 fn encode_avatar_file(path: &Path) -> Result<String, String> {
-    let img = image::open(path).map_err(|e| format!("读取头像图片失败：{e}"))?;
+    let img = image::open(path).map_err(|e| format!("Failed to read avatar image: {e}"))?;
     let (w, h) = (img.width(), img.height());
     let side = w.min(h);
     let x = (w - side) / 2;
@@ -545,10 +545,10 @@ fn encode_avatar_file(path: &Path) -> Result<String, String> {
     let mut buf = Cursor::new(Vec::new());
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 80);
     enc.encode_image(&rgb)
-        .map_err(|e| format!("压缩头像失败：{e}"))?;
+        .map_err(|e| format!("Failed to compress avatar: {e}"))?;
     let bytes = buf.into_inner();
     if bytes.len() > 16_000 {
-        return Err("头像压缩后仍超过 16 KB，请换一张更简洁的图片。".to_string());
+        return Err("Avatar still exceeds 16 KB after compression; please choose a simpler image.".to_string());
     }
     Ok(b64_encode(&bytes))
 }

@@ -1,29 +1,29 @@
-//! 键鼠映射（`bin\jiangche-mnk.exe`）的起停。
+//! Start/stop management for the keyboard-and-mouse mapper (`bin\jiangche-mnk.exe`).
 //!
-//! 引擎本身只有手柄（SDL 手柄 + XInput），键盘鼠标要经一个虚拟 Xbox 手柄进游戏。
-//! 那个小程序由启动器带起：点「启动游戏」时一起起，游戏退出后几秒没人用它自己退，
-//! 所以不占进程、也不用玩家记着开。
+//! The engine natively supports only controllers (SDL gamepad + XInput), so keyboard and mouse
+//! input goes through a virtual Xbox controller. The launcher spawns this helper alongside
+//! Launch Game, and it exits automatically a few seconds after the game closes, leaving no stray
 //!
-//! 键位是包里的 `engine-home\bindings.ini` —— 与引擎自己的键鼠、启动器面板读的是
-//! 同一个文件，改一处三处一起变。
+//! process and requiring no manual setup.
+//! Bindings live in `engine-home\bindings.ini`, shared with the engine and the launcher panel.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-/// 那个小程序的文件名（与 `crates/jiangche-mnk` 的 `[[bin]]` 一致）。
+/// Executable name (matches the `[[bin]]` target in `crates/jiangche-mnk`).
 pub const EXE: &str = "jiangche-mnk.exe";
 
-/// 包里它的位置：`bin\`。
+/// Its location inside the package: `bin\`.
 pub fn path_in(package: &Path) -> PathBuf {
     package.join("bin").join(EXE)
 }
 
-/// 包里有没有它（老包、或者被玩家删了）。
+/// Whether it is present in the package (may be absent in older builds or if removed).
 pub fn present(package: &Path) -> bool {
     path_in(package).is_file()
 }
 
-/// 起一个，输出写到包里的 `engine-home\logs\jiangche-mnk.log`；没有 exe 就 `None`。
+/// Spawns the helper, writing output to `engine-home\logs\jiangche-mnk.log`; returns `None` if missing.
 pub fn start(package: &Path) -> Option<Child> {
     let exe = path_in(package);
     if !exe.is_file() {
@@ -36,7 +36,7 @@ pub fn start(package: &Path) -> Option<Child> {
     let mut cmd = Command::new(&exe);
     cmd.current_dir(exe.parent().unwrap_or(package))
         .stdin(Stdio::null());
-    // 控制台程序在启动器里跑时不该弹黑框。
+    // Suppress the console window when spawned from the launcher.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -56,7 +56,7 @@ pub fn start(package: &Path) -> Option<Child> {
     cmd.spawn().ok()
 }
 
-/// 上一次起的那个；启动器退出时一起收掉，别留下一个没人管的键鼠映射。
+/// Tracks the spawned helper so it is stopped when the launcher exits.
 pub struct Running(Option<Child>);
 
 impl Running {
@@ -64,12 +64,12 @@ impl Running {
         Running(None)
     }
 
-    /// 起一个：已经在跑就不重复起（玩家可能自己先开了一个）。
+    /// Starts a helper instance (skips if missing).
     pub fn spawn(package: &Path) -> Running {
         Running(start(package))
     }
 
-    /// 还在不在（游戏被关掉时它自己会退，这里只是别留僵尸）。
+    /// Reaps the process if it has already exited.
     pub fn poll(&mut self) {
         if let Some(child) = self.0.as_mut()
             && let Ok(Some(_)) = child.try_wait()
@@ -78,7 +78,7 @@ impl Running {
         }
     }
 
-    /// 立刻收掉（取消启动时用）。
+    /// Stops the helper immediately (used when cancelling a launch).
     pub fn stop(&mut self) {
         if let Some(mut child) = self.0.take() {
             let _ = child.kill();

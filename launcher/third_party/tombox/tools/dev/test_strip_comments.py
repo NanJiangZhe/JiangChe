@@ -83,10 +83,10 @@ class StripTests(unittest.TestCase):
         self.assertEqual(n2, 3)
 
     def test_unicode_preserved(self):
-        src = "let s = \"日本 // 語\";\n// ünïcödé\nlet c = '中';\n"
+        src = "let s = \"café // naïve\";\n// ünïcödé\nlet c = 'é';\n"
         out, n = strip(src)
         self.assertEqual(n, 1)
-        self.assertEqual(out, "let s = \"日本 // 語\";\nlet c = '中';\n")
+        self.assertEqual(out, "let s = \"café // naïve\";\nlet c = 'é';\n")
 
     def test_unterminated_is_error(self):
         with self.assertRaises(ValueError):

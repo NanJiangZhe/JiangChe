@@ -1695,7 +1695,7 @@ pub(crate) const DYNAMIC: u32 = 1 << 18;
 /// play-1125-0127: 27,000 to 35,000 tables a frame, up to 3,285 of them
 /// refused, with 2,639 indirect draws and dispatches).
 fn dynamic_slots(count: u32, null: u32) -> u32 {
-    /// `None` = 没填。
+    /// `None` = unset.
     static ASKED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     let asked = *ASKED.get_or_init(|| {
         std::env::var("VICTORY_DYNAMIC_SLOTS")
@@ -1703,12 +1703,13 @@ fn dynamic_slots(count: u32, null: u32) -> u32 {
             .and_then(|v| v.trim().parse().ok())
     });
     if null < PORTABLE_VIEWS {
-        // 上限主机（NVIDIA 的 1,000,000 个视图）：动态槽是从标题自己的槽里借的。
+        // Capped host (NVIDIA's 1,000,000 views): dynamic slots are borrowed from the title's own slots.
         //
-        // 上游实测 2^18 在新区域流式载入时会用光——五秒里最多 1,900 次 draw 被丢，
-        // 表现为人物透明、画面重影；2^18×1.5 在同一次走位里一条都没丢（VIctory-NVIDIA
-        // d7c2d8a）。但本机标题最高用到约 72 万槽，借太多会把它挤掉，所以**默认不动**，
-        // 只允许用 `VICTORY_DYNAMIC_SLOTS` 往上试（最多借到只剩 60 万给标题）。
+        // Upstream measured 2^18 running out while streaming new areas -- up to 1,900 draws dropped
+        // in five seconds, causing transparent characters and ghosting; 2^18 * 1.5 dropped zero in
+        // the same walk (VIctory-NVIDIA d7c2d8a). However, the title uses up to ~720k slots locally
+        // and borrowing too many crowds it out, so leave the default unchanged and only allow raising
+        // it via `VICTORY_DYNAMIC_SLOTS` (leaving at least 600k slots for the title).
         let ceiling = null.saturating_sub(600_000).max(DYNAMIC);
         return asked.unwrap_or(DYNAMIC).clamp(DYNAMIC, ceiling);
     }

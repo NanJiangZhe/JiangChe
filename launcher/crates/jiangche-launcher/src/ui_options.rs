@@ -1,8 +1,8 @@
-//! 启动设置页面（宽屏分层版）：
-//! - 「基础画质（常用）」：小白只看这一页就够了，只放安全常用项并写清作用、建议和改后影响；
-//! - 「操控与键鼠」「游戏内菜单 F1/F2/F3」「系统与文件」：各自独立归类，不混不挤；
-//! - 「进阶与排错（慎改）」：把所有实验性、高危、底层管线参数集中收口并挂警示横幅，防止小白误改翻车；
-//! - 顶部常驻「按本机一键推荐」与「恢复默认设置」，改乱随时一键还原。
+//! Launch Settings page (widescreen layered layout):
+//! - Basic Display: common safe options with clear explanations and impact;
+//! - Controls / In-Game Menu F1-F3 / System & Files: clean standalone sections;
+//! - Advanced & Troubleshooting: experimental and low-level pipeline switches grouped behind a warning banner;
+//! - Always-accessible Recommended & Reset actions to restore defaults anytime.
 
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, vec2};
 
@@ -15,7 +15,7 @@ use crate::app::{App, Tab, Verify};
 /// Windows build alone says nothing about Resizable BAR being on in the BIOS, or about the
 /// card supporting it at all.
 /// Whether this PC offers a GPU upload heap, queried asynchronously off the UI thread
-/// so opening 「启动设置」 can never stall or crash the eframe renderer.
+/// so opening Launch Settings can never stall or crash the eframe renderer.
 fn upload_heap_cached() -> Result<bool, String> {
     static STATE: std::sync::OnceLock<std::sync::Mutex<Option<Result<bool, String>>>> =
         std::sync::OnceLock::new();
@@ -33,7 +33,7 @@ fn upload_heap_cached() -> Result<bool, String> {
     });
     match cell.lock().ok().and_then(|g| g.clone()) {
         Some(res) => res,
-        None => Err("正在后台检测 D3D12 上传堆支持…".to_owned()),
+        None => Err("Checking D3D12 upload heap support in background...".to_owned()),
     }
 }
 use crate::options::{
@@ -45,7 +45,7 @@ use crate::options::{
 };
 use crate::{theme, tokens, ui_pages, widgets};
 
-/// 启动设置的五个分段：常用在前，高危排错收口在最后。
+/// Five Launch Settings sections: common first, advanced/troubleshooting last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
     #[default]
@@ -67,40 +67,40 @@ impl Section {
 
     pub fn label(self) -> &'static str {
         match self {
-            Section::Display => "基础画质（常用）",
-            Section::Input => "操控与键鼠",
-            Section::Overlay => "游戏内菜单 F1 / F2 / F3",
-            Section::System => "系统与文件",
-            Section::Performance => "进阶与排错（慎改）",
+            Section::Display => "Basic Display",
+            Section::Input => "Controls & Input",
+            Section::Overlay => "In-Game Menu F1 / F2 / F3",
+            Section::System => "System & Files",
+            Section::Performance => "Advanced & Troubleshoot",
         }
     }
 
     pub fn subtitle(self) -> &'static str {
         match self {
             Section::Display => {
-                "新手只看这一页就够了：调整主机档、分辨率、超分、帧生成、贴图和光追，每项都写清了建议和改后影响。"
+                "Most players only need this page: console profile, resolution, upscaler, frame gen, textures, and ray tracing with clear recommendations."
             }
             Section::Input => {
-                "手柄自动识别、键鼠操控、强制英文输入法、载具视角回正与游戏内快捷键。"
+                "Auto controller detection, keyboard & mouse controls, English IME lock, vehicle camera auto-center, and hotkeys."
             }
             Section::Overlay => {
-                "启动器与游戏内 F1 设置菜单双向同步（绝不覆盖你在 F1 里的改动），以及 F2 顶部精简帧率/瓶颈条与 F3 完整性能监测面板。"
+                "Two-way sync with the in-game F1 menu (never overwrites your in-game changes), plus the F2 compact FPS/bottleneck bar and F3 full overlay."
             }
             Section::System => {
-                "启动后窗口行为、背景音乐、一键打开游戏/启动器日志文件夹、存档备份与着色器缓存目录。"
+                "Window behavior after launch, background music, quick links to game/launcher logs, save backups, and shader cache folder."
             }
             Section::Performance => {
-                "⚠ 以下均为引擎底层、实验性或画面排错开关。默认已是最佳平衡，普通玩家无需改动；改乱了随时点上方「按本机一键推荐」复原。"
+                "⚠ These are low-level, experimental, or diagnostic switches. Defaults are balanced; click Recommended above anytime to reset."
             }
         }
     }
 }
 
-/// 宽屏完整「启动设置」页面（macOS Tahoe 系统设置分栏架构：左 216px 分类侧栏 + 操作区，右单行状态条 + 纯净卡片内容区）。
+/// Widescreen Launch Settings page (left 216px category sidebar + right compact strip & cards).
 pub fn page(app: &mut App, ui: &mut Ui) {
     let split = ui.available_width() >= 900.0;
 
-    // 子分区切换时平滑淡入（0.16 秒）
+    // Smooth fade-in when switching sections (0.16 s).
     let prev_id = egui::Id::new("options_prev_section");
     let anim_id = egui::Id::new("options_section_anim_at");
     let now = ui.input(|i| i.time);
@@ -126,7 +126,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
 
-            // 左侧 macOS System Settings 分类与操作侧栏
+            // Left category & action sidebar rail.
             ui.allocate_ui_with_layout(
                 vec2(rail_w, 0.0),
                 egui::Layout::top_down(egui::Align::Min),
@@ -136,7 +136,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 },
             );
 
-            // 右侧主配置区（极简一行状态条 + 纯净分组卡片）
+            // Right main configuration area (compact status strip + grouped cards).
             ui.allocate_ui_with_layout(
                 vec2(content_w, 0.0),
                 egui::Layout::top_down(egui::Align::Min),
@@ -187,7 +187,7 @@ fn settings_sidebar_rail(app: &mut App, ui: &mut Ui) {
 
     theme::card(ui, |ui| {
         ui.label(
-            RichText::new("设置分类")
+            RichText::new("CATEGORIES")
                 .size(11.5)
                 .strong()
                 .color(theme::text_faint()),
@@ -196,11 +196,11 @@ fn settings_sidebar_rail(app: &mut App, ui: &mut Ui) {
         for section in Section::ALL {
             let active = app.settings_section == section;
             let short_label = match section {
-                Section::Display => "基础画质",
-                Section::Input => "操控与键鼠",
-                Section::Overlay => "游戏内菜单 F1–F3",
-                Section::System => "系统与文件",
-                Section::Performance => "进阶与排错",
+                Section::Display => "Basic Display",
+                Section::Input => "Controls & Input",
+                Section::Overlay => "Overlay F1-F3",
+                Section::System => "System & Files",
+                Section::Performance => "Advanced",
             };
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(ui.available_width(), 34.0),
@@ -214,7 +214,7 @@ fn settings_sidebar_rail(app: &mut App, ui: &mut Ui) {
                     Color32::from_rgba_unmultiplied(0x0a, 0x84, 0xff, 34)
                 };
                 ui.painter().rect_filled(rect, cr, fill);
-                // Apple Pro 左侧 3px 蓝宝石竖向指示条
+                // 3px accent vertical indicator bar on the left edge.
                 let bar = egui::Rect::from_min_max(
                     egui::pos2(rect.left() + 3.0, rect.top() + 7.0),
                     egui::pos2(rect.left() + 6.0, rect.bottom() - 7.0),
@@ -275,21 +275,21 @@ fn settings_sidebar_rail(app: &mut App, ui: &mut Ui) {
             }
         }
         ui.add_space(8.0);
-        if widgets::secondary_button(ui, !busy, "按本机一键推荐")
-            .on_hover_text("根据本机显卡/显存/内存自动套用最稳的推荐档位")
+        if widgets::secondary_button(ui, !busy, "Recommended for PC")
+            .on_hover_text("Automatically apply the safest recommended tier for your GPU, VRAM, and RAM")
             .clicked()
         {
             app.apply_recommended_settings();
         }
         ui.add_space(6.0);
-        if widgets::secondary_button(ui, !busy, "恢复默认设置")
-            .on_hover_text("重置全部启动项与覆盖项回出厂默认")
+        if widgets::secondary_button(ui, !busy, "Reset Defaults")
+            .on_hover_text("Reset all launch options and custom overrides to factory defaults")
             .clicked()
         {
             app.reset_launch_options();
         }
         ui.add_space(6.0);
-        if widgets::secondary_button(ui, true, "画质建议评分").clicked() {
+        if widgets::secondary_button(ui, true, "Graphics Advice").clicked() {
             app.tab = Tab::Advice;
         }
     });
@@ -300,7 +300,7 @@ fn compact_config_strip(app: &App, ui: &mut Ui) {
     let adapter = app
         .adapter_name
         .as_deref()
-        .unwrap_or("未检测到显卡")
+        .unwrap_or("No GPU detected")
         .replace("NVIDIA GeForce ", "")
         .replace("AMD Radeon ", "");
     let fg_summary = if app.settings.dlss_upscaling && app.settings.options.smooth_motion {
@@ -311,7 +311,7 @@ fn compact_config_strip(app: &App, ui: &mut Ui) {
     let rt_tier = app.settings.rt_tier.min(2);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        tag_badge(ui, &format!("{adapter} · {vram_gb:.1} GB"), theme::text());
+        tag_badge(ui, &format!("{adapter} | {vram_gb:.1} GB"), theme::text());
         tag_badge(ui, app.settings.options.console.label(), theme::text_muted());
         tag_badge(ui, app.settings.options.resolution.label(), theme::text_muted());
         tag_badge(ui, fg_summary, theme::text_muted());
@@ -325,7 +325,7 @@ fn compact_config_strip(app: &App, ui: &mut Ui) {
             },
         );
         if !app.settings.overrides.trim().is_empty() {
-            tag_badge(ui, "已填自定义覆盖项", theme::warn());
+            tag_badge(ui, "Custom overrides set", theme::warn());
         }
     });
 }
@@ -411,13 +411,13 @@ fn render_section_cards(app: &mut App, ui: &mut Ui, wide: bool) {
     }
 }
 
-/// 兼容旧调用入口（保留以防外部模块调用）。
+/// Legacy call entry point kept for external modules.
 #[allow(dead_code)]
 pub fn cards(app: &mut App, ui: &mut Ui) {
     page(app, ui);
 }
 
-/// 兼容旧侧边抽屉入口（按当前分段单列展示）。
+/// Legacy side-drawer entry point (renders the current section in a single column).
 pub fn sheet(app: &mut App, ui: &mut Ui) {
     summary_action_bar(app, ui);
     ui.add_space(tokens::M);
@@ -477,7 +477,7 @@ pub fn sheet(app: &mut App, ui: &mut Ui) {
 }
 
 // ---------------------------------------------------------------------------
-// 顶部总览条 + 分段导航 + 通用徽章/说明组件
+// Top overview bar + section pills + shared badge/explanation widgets
 // ---------------------------------------------------------------------------
 
 fn summary_action_bar(app: &mut App, ui: &mut Ui) {
@@ -485,7 +485,7 @@ fn summary_action_bar(app: &mut App, ui: &mut Ui) {
     let adapter = app
         .adapter_name
         .as_deref()
-        .unwrap_or("未检测到显卡")
+        .unwrap_or("No GPU detected")
         .to_string();
     let readiness = crate::home::folder_readiness(app.settings.game_path().is_some(), &app.verify);
     let busy = app.is_busy();
@@ -495,7 +495,7 @@ fn summary_action_bar(app: &mut App, ui: &mut Ui) {
 
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::subtitle("当前配置总览"));
+            ui.label(tokens::subtitle("Current Configuration"));
             ui.add_space(tokens::S);
             tag_badge(ui, &format!("{adapter} ({vram_gb:.1} GB)"), theme::accent());
             tag_badge(ui, app.settings.options.console.label(), theme::text_muted());
@@ -517,7 +517,7 @@ fn summary_action_bar(app: &mut App, ui: &mut Ui) {
                 },
             );
             if has_overrides {
-                tag_badge(ui, "已填写自定义覆盖项", theme::warn());
+                tag_badge(ui, "Custom overrides set", theme::warn());
             }
         });
         ui.add_space(tokens::S);
@@ -534,19 +534,19 @@ fn summary_action_bar(app: &mut App, ui: &mut Ui) {
                     crate::home::Readiness::Problem => app.tab = Tab::Files,
                 }
             }
-            if widgets::secondary_button(ui, !busy, "按本机一键推荐（小白推荐）")
-                .on_hover_text("根据本机显卡/显存/内存自动套用最稳的推荐档位，并关闭所有容易出错的排错开关")
+            if widgets::secondary_button(ui, !busy, "Recommended for PC")
+                .on_hover_text("Apply the safest recommended tier for your GPU/VRAM/RAM and turn off troubleshooting toggles")
                 .clicked()
             {
                 app.apply_recommended_settings();
             }
-            if widgets::secondary_button(ui, !busy, "恢复默认设置")
-                .on_hover_text("把全部启动项和自定义覆盖项重置回出厂默认（不删游戏目录、存档与缓存路径）")
+            if widgets::secondary_button(ui, !busy, "Reset Defaults")
+                .on_hover_text("Reset all launch options and custom overrides to factory defaults (keeps game folder, saves, and cache path)")
                 .clicked()
             {
                 app.reset_launch_options();
             }
-            if widgets::secondary_button(ui, true, "查看画质建议评分").clicked() {
+            if widgets::secondary_button(ui, true, "View Graphics Advice").clicked() {
                 app.tab = Tab::Advice;
             }
         });
@@ -556,7 +556,7 @@ fn summary_action_bar(app: &mut App, ui: &mut Ui) {
         ) {
             ui.add_space(tokens::XS);
             ui.label(
-                RichText::new("提示：请先选择并检查包含 game_scarlett_master.exe 的游戏目录，即可直接启动。")
+                RichText::new("Tip: select and verify the game folder containing game_scarlett_master.exe to launch.")
                     .color(theme::warn())
                     .size(tokens::CAPTION),
             );
@@ -593,7 +593,7 @@ fn card_title(ui: &mut Ui, text: &str) {
 }
 
 fn card_title_with_badge(ui: &mut Ui, text: &str, badge: &str, badge_color: Color32) {
-    // 遵循 impeccable 规范，自动去除旧版冗余序号前缀（"1. "、"2. " 等）
+    // Strip legacy numeric prefixes ("1. ", "2. ", etc.) automatically.
     let clean = text
         .trim_start_matches(|c: char| c.is_ascii_digit())
         .trim_start_matches('.')
@@ -649,7 +649,7 @@ fn pills<T: Copy + PartialEq>(
     });
 }
 
-/// macOS 系统设置标准开关行：文字左对齐、Apple 开关右对齐，整洁克制。
+/// Standard toggle row: label left-aligned, toggle switch right-aligned.
 fn toggle_row(ui: &mut Ui, text: &str, value: &mut bool) {
     ui.horizontal(|ui| {
         let toggle_w = 56.0_f32;
@@ -667,7 +667,7 @@ fn toggle_row(ui: &mut Ui, text: &str, value: &mut bool) {
     });
 }
 
-/// 被别的设置接管、当前不参与的一行：文字左对齐，锁定开关右对齐。
+/// Locked toggle row overridden by another setting: label left, locked switch right.
 fn toggle_row_locked(ui: &mut Ui, text: &str, reason: &str) {
     ui.horizontal(|ui| {
         let toggle_w = 56.0_f32;
@@ -686,15 +686,15 @@ fn toggle_row_locked(ui: &mut Ui, text: &str, reason: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// 分段 1：基础画质（常用 · 小白只看这一页就够）
+// Section 1: Basic Display (common safe settings)
 // ---------------------------------------------------------------------------
 
 fn preset_console_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "1. 性能预设与主机档", "新手必看", theme::good());
+        card_title_with_badge(ui, "Performance Preset & Console Profile", "Start here", theme::good());
         let options = &mut app.settings.options;
 
-        item_heading(ui, "性能预设", "推荐选「自动」", theme::good());
+        item_heading(ui, "Performance Preset", "Auto recommended", theme::good());
         let mut choices = Preset::CHOICES.to_vec();
         if !choices.contains(&options.preset) {
             choices.push(options.preset);
@@ -703,26 +703,26 @@ fn preset_console_card(app: &mut App, ui: &mut Ui) {
         explain(ui, options.preset.description());
         explain(
             ui,
-            "小白建议保持「自动（按显卡）」，启动器会根据显存大小自动分配安全预算，避免爆显存闪退。",
+            "Keep this on Auto (by GPU) so the launcher assigns a safe VRAM budget and avoids out-of-VRAM crashes.",
         );
 
         ui.add_space(tokens::M);
-        item_heading(ui, "主机模拟档位", "最影响画质和帧数", theme::accent());
+        item_heading(ui, "Console Profile", "Biggest quality & FPS impact", theme::accent());
         pills(ui, &mut options.console, &Console::ALL, Console::label);
         explain(
             ui,
-            "• Series X：高画质、支持 1440p/4K 与高密度特效，适合 12 GB+ 显卡。\n\
-             • Series S：内部 720p 起步，大幅省显存和 GPU 负载，适合 8 GB 显存卡或追求高帧数。",
+            "• Series X: higher fidelity, 1440p/4K support, denser effects (ideal for 12 GB+ GPUs).\n\
+             • Series S: starts at 720p internal, cuts VRAM and GPU load sharply (ideal for 8 GB GPUs or higher FPS).",
         );
     });
 }
 
 fn display_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "2. 分辨率、带鱼屏与窗口", "常用", theme::accent());
+        card_title_with_badge(ui, "Resolution, Ultrawide & Window", "Common", theme::accent());
         let options = &mut app.settings.options;
 
-        item_heading(ui, "输出分辨率", "越高越清越吃显卡", theme::accent());
+        item_heading(ui, "Output Resolution", "Higher = sharper & heavier", theme::accent());
         const LARP_RESOLUTIONS: [Resolution; 8] = [
             Resolution::Default,
             Resolution::P720,
@@ -737,11 +737,11 @@ fn display_card(app: &mut App, ui: &mut Ui) {
         if options.resolution == Resolution::Custom {
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("常用 16:10 快捷："));
+                ui.label(tokens::caption("16:10 presets: "));
                 if widgets::pill(
                     ui,
                     options.custom_width == 1920 && options.custom_height == 1200,
-                    "1920×1200 (16:10)",
+                    "1920x1200 (16:10)",
                 ) {
                     options.custom_width = 1920;
                     options.custom_height = 1200;
@@ -749,7 +749,7 @@ fn display_card(app: &mut App, ui: &mut Ui) {
                 if widgets::pill(
                     ui,
                     options.custom_width == 2560 && options.custom_height == 1600,
-                    "2560×1600 (16:10)",
+                    "2560x1600 (16:10)",
                 ) {
                     options.custom_width = 2560;
                     options.custom_height = 1600;
@@ -757,27 +757,27 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(tokens::XS);
             ui.horizontal(|ui| {
-                ui.label(tokens::caption("宽："));
+                ui.label(tokens::caption("W: "));
                 ui.add(egui::DragValue::new(&mut options.custom_width).range(0..=9999));
-                ui.label("×");
-                ui.label(tokens::caption("高："));
+                ui.label("x");
+                ui.label(tokens::caption("H: "));
                 ui.add(egui::DragValue::new(&mut options.custom_height).range(0..=9999));
             });
             if !options.custom_valid() {
                 explain_warn(
                     ui,
-                    "引擎支持 640×360 至 7680×4320，超出范围时会自动回落到 3840×2160。",
+                    "Engine supports 640x360 to 7680x4320; out-of-range sizes fall back to 3840x2160.",
                 );
             }
         }
         explain(
             ui,
-            "建议选和显示器一致的分辨率；8 GB 显卡建议选 1920×1080，12 GB+ 建议 2560×1440，24 GB 旗舰可选 4K。",
+            "Match your monitor resolution: 1920x1080 is recommended for 8 GB GPUs, 2560x1440 for 12 GB+, and 4K for 24 GB flagships.",
         );
 
         if options.is_ultrawide() {
             ui.add_space(tokens::M);
-            item_heading(ui, "带鱼屏 / 超宽屏适配（21:9 / 32:9）", "超宽屏专用", theme::accent());
+            item_heading(ui, "Ultrawide Mode (21:9 / 32:9)", "Ultrawide", theme::accent());
             pills(
                 ui,
                 &mut options.ultrawide_mode,
@@ -788,57 +788,57 @@ fn display_card(app: &mut App, ui: &mut Ui) {
                 UltrawideMode::AutoNative => {
                     if let Some((nw, nh)) = options.ultrawide_native_size() {
                         format!(
-                            "原生宽屏铺满：按 {nw}×{nh} 宽屏比例原生渲染铺满全屏，无左右黑边、不拉伸变形（已自动扩容 UI 池防崩）。若极少数场景 UI 异常可改用「16:9 居中黑边」。"
+                            "Native Fill: renders at {nw}x{nh} to fill the screen with no black bars or stretching (UI pool auto-expanded). Switch to 16:9 Letterbox if any UI looks off."
                         )
                     } else {
-                        "原生宽屏铺满：按带鱼屏比例输出，无左右黑边、不拉伸变形。".to_string()
+                        "Native Fill: outputs at your ultrawide aspect ratio with no black bars or stretching.".to_string()
                     }
                 }
                 UltrawideMode::Letterbox16x9 => {
-                    "16:9 居中黑边：按标准 16:9 居中、两侧黑边，最稳妥兼容，不拉伸变形。".to_string()
+                    "16:9 Letterbox: centered 16:9 with side black bars; safest compatibility without stretching.".to_string()
                 }
                 UltrawideMode::Stretch => {
-                    "全屏拉伸：按 16:9 渲染并水平拉满全屏（人物和画面会略微变宽）。".to_string()
+                    "Stretch: renders 16:9 and stretches horizontally to fill the monitor (slightly wider image).".to_string()
                 }
             };
             explain(ui, &hint);
         }
 
         ui.add_space(tokens::M);
-        item_heading(ui, "窗口模式", "推荐无边框全屏", theme::good());
+        item_heading(ui, "Window Mode", "Borderless recommended", theme::good());
         pills(ui, &mut options.window, &WindowMode::ALL, WindowMode::label);
         explain(
             ui,
-            "无边框全屏切屏最顺且兼容修改器/F1 菜单；窗口模式适合边看攻略边玩。",
+            "Borderless Fullscreen alt-tabs smoothly and works best with trainers and the F1 menu; Windowed is handy for multitasking.",
         );
 
         ui.add_space(tokens::M);
-        item_heading(ui, "HDR 高动态范围", "需先开系统 HDR", theme::text_muted());
+        item_heading(ui, "HDR (High Dynamic Range)", "Requires Windows HDR", theme::text_muted());
         toggle_row(
             ui,
-            "开启 HDR 输出（按显示器峰值亮度渲染；须先在 Windows 显示设置开启 HDR）",
+            "Enable HDR output (renders to monitor peak brightness; enable HDR in Windows Display Settings first)",
             &mut options.hdr,
         );
         explain(
             ui,
-            "若显示器未开启 Windows HDR（Win+Alt+B），无论是否勾选均按 SDR 输出。",
+            "If Windows HDR (Win+Alt+B) is off, output stays SDR regardless of this toggle.",
         );
 
         ui.add_space(tokens::M);
         item_heading(
             ui,
-            "去除黄色滤镜（Fuji3510 日光 3D LUT）",
-            "引擎原生 · 全显卡通用",
+            "Remove Yellow Tint (Fuji3510 Daylight 3D LUT)",
+            "Native - all GPUs",
             theme::good(),
         );
         toggle_row(
             ui,
-            "开启引擎原生 Fuji3510 去黄调色（D3D12 呈现层 16³ 3D LUT + 饱和度/暗部恢复）",
+            "Enable native Fuji3510 color grade (D3D12 present 16³ 3D LUT + saturation/shadow recovery)",
             &mut options.fuji3510_deyellow,
         );
         explain(
             ui,
-            "无需 ReShade，不覆盖 dxgi.dll，完全兼容插帧与修改器，双平面模式下不染黄 HUD；NVIDIA / AMD / Intel Arc 全卡通用。",
+            "No ReShade or dxgi.dll override needed. Fully compatible with frame gen and trainers; works on NVIDIA, AMD, and Intel Arc.",
         );
 
         ui.add_space(tokens::M);
@@ -848,17 +848,17 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             options.reflex = ReflexMode::Off;
         }
         let low_lat_title = match app.gpu {
-            crate::host::GpuVendor::Amd => "低延迟引擎：AMD Anti-Lag 2（RDNA 原生内置）",
-            crate::host::GpuVendor::Intel => "低延迟引擎：Intel XeLL（随 XeSS 插帧自动启用）",
-            _ => "低延迟引擎：NVIDIA Reflex（与 F1 同步）",
+            crate::host::GpuVendor::Amd => "Low Latency: AMD Anti-Lag 2 (RDNA built-in)",
+            crate::host::GpuVendor::Intel => "Low Latency: Intel XeLL (auto with XeSS FG)",
+            _ => "Low Latency: NVIDIA Reflex (synced with F1)",
         };
         let low_lat_badge = if xess_fg_active {
-            "XeSS (XeLL) 接管中"
+            "Managed by XeSS (XeLL)"
         } else {
             match app.gpu {
-                crate::host::GpuVendor::Amd => "默认开启 · 可在 F1 随时开关",
-                crate::host::GpuVendor::Intel => "随 XeSS 3.0 自动启用",
-                _ => "NVIDIA 显卡专属",
+                crate::host::GpuVendor::Amd => "On by default - toggle in F1",
+                crate::host::GpuVendor::Intel => "Auto with XeSS 3.0",
+                _ => "NVIDIA only",
             }
         };
         item_heading(
@@ -877,15 +877,15 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             explain(
                 ui,
                 if xess_fg_active {
-                    "当前已开启 XeSS 3.0 插帧，AMD Anti-Lag 2 已自动让位给 Intel XeLL 调度器以避免双低延迟器冲突。"
+                    "XeSS 3.0 FG is active, so AMD Anti-Lag 2 yields to Intel XeLL to prevent conflicting low-latency schedulers."
                 } else {
-                    "已通过 AMD 专用内核（vodka-rdna）原生直连 Radeon 驱动 amdxc64.dll 的 Anti-Lag 2 接口并默认开启，大幅压低操作延迟；进游戏后也可按 F1 随时开关。"
+                    "Connected directly to Radeon amdxc64.dll Anti-Lag 2 via vodka-rdna and enabled by default. Toggle anytime in F1."
                 },
             );
         } else if app.gpu == crate::host::GpuVendor::Intel {
             explain(
                 ui,
-                "Intel Arc 显卡在开启 XeSS 3.0 插帧时自动启用随包 libxell.dll（Intel Xe Low Latency）低延迟调度，无需额外配置。",
+                "Intel Arc GPUs automatically activate the bundled libxell.dll (Intel Xe Low Latency) whenever XeSS 3.0 FG is enabled.",
             );
         } else if xess_fg_active {
             ui.horizontal_wrapped(|ui| {
@@ -894,40 +894,38 @@ fn display_card(app: &mut App, ui: &mut Ui) {
                     widgets::pill_locked(
                         ui,
                         mode.label(),
-                        "已开启 XeSS 插帧，与 NVIDIA Reflex 严格互斥；关闭下方 XeSS 插帧后即可恢复选择。",
+                        "XeSS Frame Gen is active and mutually exclusive with NVIDIA Reflex. Turn off XeSS FG below to re-enable.",
                     );
                 }
             });
             explain(
                 ui,
-                "当前已启用 XeSS 帧生成调度，NVIDIA Reflex 已自动锁定关闭以避免双低延迟器打架。",
+                "NVIDIA Reflex is locked off while XeSS Frame Gen is active to avoid conflicting low-latency schedulers.",
             );
         } else {
             pills(ui, &mut options.reflex, &ReflexMode::ALL, ReflexMode::label);
             explain(
                 ui,
-                "不开帧生成也能用，作用是把「渲染完成 → 显示出来」这段排队压短，操作更跟手；\
-                 Boost 会额外占用一点 GPU 提升频率爬升，帧数可能略升。",
+                "Works even without frame generation to shorten render-to-display latency. Boost uses slight extra GPU power to hold higher clocks.",
             );
         }
 
         ui.add_space(tokens::M);
         item_heading(
             ui,
-            "界面语言（F1 / F2 / F3 菜单）",
-            "与 F1 同步",
+            "In-Game Menu Language (F1 / F2 / F3)",
+            "Synced with F1",
             theme::text_muted(),
         );
         pills(ui, &mut options.ui_language, &UiLanguage::ALL, UiLanguage::label);
         explain(
             ui,
-            "只影响游戏内 F1 / F2 / F3 菜单的语言，不影响游戏本身。\
-             当前引擎内置的语言只有「简体中文」与「English」两种，其余会回落到跟随系统。",
+            "Only changes the F1 / F2 / F3 overlay language, not the game itself. Built-in locales are Simplified Chinese and English.",
         );
 
         ui.add_space(tokens::M);
         egui::CollapsingHeader::new(
-            RichText::new("更多画面微调（曝光 / 伽马 / TAA / 垂直同步 / HUD）")
+            RichText::new("More Display Tweaks (Gamma / TAA / VSync / Stretch / Vignette)")
                 .size(tokens::BODY)
                 .strong()
                 .color(theme::text()),
@@ -937,19 +935,19 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
                 let gamma_text = if options.gamma_level < 0 {
-                    "伽马亮度：游戏默认（15 = 2.4）".to_string()
+                    "Gamma: game default (15 = 2.4)".to_string()
                 } else {
                     format!(
-                        "伽马亮度：{}（约 {:.2}）",
+                        "Gamma: {} (~{:.2})",
                         options.gamma_level,
                         options.gamma_level as f32 * 0.0533 + 1.6
                     )
                 };
                 ui.label(tokens::caption(&gamma_text));
-                if widgets::pill(ui, options.gamma_level < 0, "游戏默认") {
+                if widgets::pill(ui, options.gamma_level < 0, "Game Default") {
                     options.gamma_level = -1;
                 }
-                for &(lv, label) in &[(10i8, "10 偏暗"), (15, "15 标准"), (20, "20 偏亮"), (25, "25 很亮")] {
+                for &(lv, label) in &[(10i8, "10 Dark"), (15, "15 Standard"), (20, "20 Bright"), (25, "25 Very Bright")] {
                     if widgets::pill(ui, options.gamma_level == lv, label) {
                         options.gamma_level = lv;
                     }
@@ -957,12 +955,12 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("游戏自带 TAA 抗锯齿："));
+                ui.label(tokens::caption("Built-in TAA: "));
                 for &(val, label) in &[
-                    ("", "自动（开超分自动关，防阴影块状）"),
-                    ("0", "强制关闭 (0 · 防闪烁推荐)"),
-                    ("1", "游戏默认 (1)"),
-                    ("2", "增强 (2)"),
+                    ("", "Auto (off with upscaling)"),
+                    ("0", "Force Off (0 - anti-flicker)"),
+                    ("1", "Game Default (1)"),
+                    ("2", "Enhanced (2)"),
                 ] {
                     if widgets::pill(ui, options.taa_mode == val, label) {
                         options.taa_mode = val.to_string();
@@ -971,37 +969,37 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             });
             explain(
                 ui,
-                "若画面闪烁或关闭了超分，请选「强制关闭 (0)」；从旧版本升级后若局部仍有闪光，建议在高级设置清理一次着色器缓存。",
+                "Pick Force Off (0) if you see shimmering or run without upscaling. Clear shader cache once after upgrading if local flashes persist.",
             );
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("别名池显存共享（8 GB 省显存 / 消边缘彩边）："));
-                if widgets::pill(ui, !options.disable_alias_share, "自动（8 GB 默认开启省显存 · 12 GB+ 默认关闭）") {
+                ui.label(tokens::caption("Alias Pool Sharing (VRAM vs color fringes): "));
+                if widgets::pill(ui, !options.disable_alias_share, "Auto (on for 8 GB, off for 12 GB+)") {
                     options.disable_alias_share = false;
                 }
-                if widgets::pill(ui, options.disable_alias_share, "关闭共享（彻底消蓝/紫/绿彩边 · 多占约 0.8 GB 显存）") {
+                if widgets::pill(ui, options.disable_alias_share, "Disable Sharing (fixes fringes, +~0.8 GB VRAM)") {
                     options.disable_alias_share = true;
                 }
             });
             explain(
                 ui,
-                "8 GB 显卡选「自动」会开启别名池共享以省显存，但水面/树叶边缘可能出现蓝/紫/绿彩边；遇到彩边请直接选「关闭共享」（LARP_ALIAS_SHARE=0）并开启 DLSS/FSR 即可根治。",
+                "Auto enables alias pool sharing on 8 GB GPUs to save VRAM, which can occasionally leave blue/purple/green fringes on water or foliage. Disable sharing (LARP_ALIAS_SHARE=0) to remove them.",
             );
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("垂直同步间隔 (Sync Interval)："));
-                for &(val, label) in &[("", "游戏默认"), ("1", "1（同步）"), ("2", "2（半刷）")] {
+                ui.label(tokens::caption("VSync Interval (Sync Interval): "));
+                for &(val, label) in &[("", "Game Default"), ("1", "1 (Synced)"), ("2", "2 (Half rate)")] {
                     if widgets::pill(ui, options.sync_interval == val, label) {
                         options.sync_interval = val.to_string();
                     }
                 }
             });
             ui.add_space(tokens::XS);
-            toggle_row(ui, "拉伸画面填满屏幕（stretch，与 F1 同步）", &mut options.stretch);
+            toggle_row(ui, "Stretch image to fill screen (stretch, synced with F1)", &mut options.stretch);
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("后期特效（暗角）："));
-                for &(val, label) in &[("", "默认"), ("on", "开启"), ("off", "关闭")] {
+                ui.label(tokens::caption("Post Effect (Vignette): "));
+                for &(val, label) in &[("", "Default"), ("on", "On"), ("off", "Off")] {
                     if widgets::pill(ui, options.vignette == val, label) {
                         options.vignette = val.to_string();
                     }
@@ -1018,7 +1016,7 @@ fn display_card(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::S);
             explain_warn(
                 ui,
-                "⚠ 冲突提醒：Series S 档 + 插帧 + 高于 1080p 会导致游戏启动约 15 秒后断言闪退。请把分辨率改为 1920×1080，或把主机档改为 Series X。",
+                "⚠ Conflict: Series S + Frame Gen + resolution above 1080p asserts ~15 s after launch. Set resolution to 1920x1080 or switch console profile to Series X.",
             );
         }
     });
@@ -1033,10 +1031,10 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
     let eight_gb = Preset::for_vram(app.vram_bytes) == Preset::Safe8;
 
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "3. 超分与帧生成（提帧核心）", "最影响流畅度", theme::accent());
+        card_title_with_badge(ui, "Upscaling & Frame Generation", "Biggest FPS impact", theme::accent());
         let options = &mut app.settings.options;
 
-        // 兜底不变量：非 N 卡绝不开启 Smooth Motion；N 卡 Smooth Motion 与 DLSS 插帧严格互斥。
+        // Safety invariant: never enable Smooth Motion on non-NVIDIA; mutually exclusive with DLSS FG.
         if !dlss_upscaling {
             options.smooth_motion = false;
         } else if options.smooth_motion && is_dlss_framegen(options.framegen, dlss_ok, dlss_framegen)
@@ -1047,8 +1045,8 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         let resolved_fg_now =
             resolve_framegen(options, dlss_upscaling, dlss_framegen, streamline_missing);
 
-        // 1. 超分辨率引擎（与 F1 双向同步：独立支持 NVIDIA DLSS 与 AMD FSR，AMD/Intel 显卡也可完整使用超分）
-        item_heading(ui, "超分辨率引擎（与 F1 同步）", "N 卡 DLSS / A·I 卡 AMD FSR", theme::good());
+        // 1. Upscaler engine (synced two-way with F1).
+        item_heading(ui, "Upscaler Engine (synced with F1)", "DLSS / AMD FSR / XeSS", theme::good());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
             for kind in UpscalerKind::ALL {
@@ -1056,7 +1054,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
                     widgets::pill_locked(
                         ui,
                         kind.label(),
-                        "仅 NVIDIA 显卡且具备 Streamline 组件时可用；AMD / Intel 显卡请选择「AMD FSR (3.1/4)」或「自动」。",
+                        "Requires an NVIDIA GPU with Streamline files. On AMD / Intel, choose AMD FSR (3.1/4) or Auto.",
                     );
                 } else if widgets::pill(ui, options.upscaler == kind, kind.label()) {
                     options.upscaler = kind;
@@ -1094,17 +1092,17 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         if streamline_missing && dlss_upscaling {
             explain_warn(
                 ui,
-                "缺少 bin\\nvidia-sdk\\Streamline\\bin\\x64\\sl.interposer.dll：DLSS 不可用，已自动回退到 AMD FSR。",
+                "Missing bin\\nvidia-sdk\\Streamline\\bin\\x64\\sl.interposer.dll: DLSS is unavailable; falling back to AMD FSR.",
             );
         }
 
-        // 超分画质档位：无论是 NVIDIA DLSS 还是 AMD FSR 均完整可用！
+        // Upscaler quality mode (shared by DLSS, FSR, and XeSS).
         if effective_upscaler != UpscalerKind::Off {
             ui.add_space(tokens::S);
             ui.label(tokens::caption(match effective_upscaler {
-                UpscalerKind::Fsr => "AMD FSR 超分画质档位（FSR 3.1 / RX 9000 FSR 4，与 F1 同步）：",
-                UpscalerKind::Xess => "Intel XeSS 2.0 超分画质档位（XMX / DP4a，与 F1 同步）：",
-                _ => "DLSS 超分画质档位（与 F1 同步）：",
+                UpscalerKind::Fsr => "AMD FSR Quality Mode (FSR 3.1 / RX 9000 FSR 4, synced with F1):",
+                UpscalerKind::Xess => "Intel XeSS 2.0 Quality Mode (XMX / DP4a, synced with F1):",
+                _ => "DLSS Quality Mode (synced with F1):",
             }));
             ui.horizontal_wrapped(|ui| {
                 for mode in [
@@ -1122,34 +1120,34 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             if options.dlss_mode == DlssMode::Dlaa {
                 explain(
                     ui,
-                    "原生抗锯齿（1.0×）：按输出分辨率原生渲染，画面最锐利但最吃显卡；AMD FSR 下即为 Native AA。",
+                    "Native AA (1.0x): renders at output resolution for maximum sharpness at highest GPU cost (Native AA under AMD FSR).",
                 );
             } else {
                 explain(
                     ui,
-                    "8 GB 显卡建议「性能」档；12 GB+ 显卡建议「质量」档。此档位同时作用于 NVIDIA DLSS 与 AMD FSR。",
+                    "Recommended: Performance on 8 GB GPUs, Quality on 12 GB+. Applies to NVIDIA DLSS, AMD FSR, and Intel XeSS.",
                 );
             }
 
             if effective_upscaler == UpscalerKind::Dlss {
                 ui.add_space(tokens::S);
-                ui.label(tokens::caption("DLSS AI 模型（仅 DLSS 生效，不影响帧数）："));
+                ui.label(tokens::caption("DLSS AI Model (DLSS only, no FPS impact):"));
                 pills(ui, &mut options.dlss_preset, &DlssPreset::ALL, DlssPreset::label);
-                explain(ui, "默认 M（Transformer 4.5）画质最新最稳；K 为旧版 Transformer。");
+                explain(ui, "Default M (Transformer 4.5) is the newest and most stable; K is the older Transformer preset.");
             }
         } else if forced {
-            explain(ui, "当前已开启帧生成，建议保持超分开启以获得最佳帧率与稳定性。");
+            explain(ui, "Frame generation is enabled; keep upscaling on for the best stability and FPS.");
         }
 
-        // 独立区块：AMD FSR 超分与插帧一键配置（解决 AMD 帧生成依赖超分的问题）
+        // Quick AMD FSR presets.
         ui.add_space(tokens::M);
-        item_heading(ui, "AMD FSR 超分与插帧（全显卡通用）", "已内置官方 FidelityFX DLL", theme::accent());
+        item_heading(ui, "AMD FSR Upscaling & FG (All GPUs)", "Bundled FidelityFX DLLs", theme::accent());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
             let fsr_sr_and_fg = options.upscaler == UpscalerKind::Fsr
                 && options.framegen == FrameGen::Fsr3
                 && options.xess_fg_mult == 0;
-            if widgets::pill(ui, fsr_sr_and_fg, "AMD FSR 超分 + FSR 3 插帧 (2x)") {
+            if widgets::pill(ui, fsr_sr_and_fg, "AMD FSR + FSR 3 FG (2x)") {
                 options.upscaler = UpscalerKind::Fsr;
                 if options.dlss_mode == DlssMode::Off {
                     options.dlss_mode = DlssMode::Quality;
@@ -1164,7 +1162,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             let fsr_sr_only = options.upscaler == UpscalerKind::Fsr
                 && options.framegen == FrameGen::Off
                 && options.xess_fg_mult == 0;
-            if widgets::pill(ui, fsr_sr_only, "仅 AMD FSR 超分（不插帧）") {
+            if widgets::pill(ui, fsr_sr_only, "AMD FSR Upscaling Only") {
                 options.upscaler = UpscalerKind::Fsr;
                 if options.dlss_mode == DlssMode::Off {
                     options.dlss_mode = DlssMode::Quality;
@@ -1178,17 +1176,17 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "使用随包 bin\\fsr\\ 官方 AMD FidelityFX 运行库：开启「AMD FSR 超分 + FSR 3 插帧 (2x)」会同时启用 AMD FSR 超分作为插帧前置，AMD / Intel / NVIDIA 显卡均可直接生效。",
+            "Uses the bundled bin\\fsr\\ official AMD FidelityFX libraries; works on AMD, Intel, and NVIDIA GPUs.",
         );
 
-        // 独立区块：Intel XeSS 2.0 超分 + XeSS 3.0 插帧一键配置（全显卡通用，已随包集成官方 libxess / libxess_fg / libxell）
+        // Quick Intel XeSS presets.
         ui.add_space(tokens::S);
-        item_heading(ui, "Intel XeSS 2.0 超分（全显卡通用）", "已内置官方 Intel XeSS 3.0.2 全套 DLL", theme::accent());
+        item_heading(ui, "Intel XeSS 2.0 Upscaling (All GPUs)", "Bundled XeSS 3.0.2 DLLs", theme::accent());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
             let xess_and_xefg = options.upscaler == UpscalerKind::Xess
                 && options.xess_fg_mult == 2;
-            if widgets::pill(ui, xess_and_xefg, "Intel XeSS 超分 + XeSS 3.0 插帧 (2x)") {
+            if widgets::pill(ui, xess_and_xefg, "Intel XeSS + XeSS 3.0 FG (2x)") {
                 options.upscaler = UpscalerKind::Xess;
                 if options.dlss_mode == DlssMode::Off {
                     options.dlss_mode = DlssMode::Quality;
@@ -1202,7 +1200,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             let xess_and_fg = options.upscaler == UpscalerKind::Xess
                 && options.framegen == FrameGen::Fsr3
                 && options.xess_fg_mult == 0;
-            if widgets::pill(ui, xess_and_fg, "Intel XeSS 超分 + FSR 3 插帧 (2x)") {
+            if widgets::pill(ui, xess_and_fg, "Intel XeSS + FSR 3 FG (2x)") {
                 options.upscaler = UpscalerKind::Xess;
                 if options.dlss_mode == DlssMode::Off {
                     options.dlss_mode = DlssMode::Quality;
@@ -1217,7 +1215,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             let xess_only = options.upscaler == UpscalerKind::Xess
                 && options.framegen == FrameGen::Off
                 && options.xess_fg_mult == 0;
-            if widgets::pill(ui, xess_only, "仅 Intel XeSS 超分（不插帧）") {
+            if widgets::pill(ui, xess_only, "Intel XeSS Upscaling Only") {
                 options.upscaler = UpscalerKind::Xess;
                 if options.dlss_mode == DlssMode::Off {
                     options.dlss_mode = DlssMode::Quality;
@@ -1231,13 +1229,13 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "基于随包 bin\\xess\\ 官方 Intel 签名运行库：Intel Arc 显卡走 XMX 硬件矩阵加速，AMD / NVIDIA 显卡走 DP4a 路径；可直接搭配 XeSS 3.0 原生插帧 + XeLL 低延迟或 FSR 3 插帧。",
+            "Uses bundled signed Intel libraries in bin\\xess\\: XMX hardware acceleration on Intel Arc, DP4a on AMD / NVIDIA.",
         );
 
-        // 2. 帧生成（与 Smooth Motion / XeSS 插帧严格双向互斥，并完整支持 AMD FSR 3 / FSR 4）
+        // 2. Frame generation (mutually exclusive with Smooth Motion / XeSS FG).
         let options = &mut app.settings.options;
         ui.add_space(tokens::M);
-        item_heading(ui, "帧生成（DLSS / FSR 3 插帧）", "需消耗 1.5–2 GB 显存", theme::warn());
+        item_heading(ui, "Frame Generation (DLSS / FSR 3)", "Uses ~1.5-2 GB VRAM", theme::warn());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
             for fg in FrameGen::ALL {
@@ -1251,19 +1249,19 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
                     widgets::pill_locked(
                         ui,
                         fg.label(),
-                        "仅 NVIDIA 显卡支持 DLSS 插帧；AMD / Intel 显卡请选择「FSR 3 插帧（2x）」或下方「Intel XeSS 3.0 插帧 + XeLL」。",
+                        "DLSS FG is NVIDIA-only. On AMD / Intel, choose FSR 3 FG (2x) or Intel XeSS 3.0 FG below.",
                     );
                 } else if streamline_missing && is_dlss_choice {
                     widgets::pill_locked(
                         ui,
                         fg.label(),
-                        "缺少 Streamline 组件（sl.interposer.dll），无法启用 DLSS 插帧。",
+                        "Missing Streamline component (sl.interposer.dll); cannot enable DLSS FG.",
                     );
                 } else if options.smooth_motion && (is_dlss_choice || auto_would_use_dlss) {
                     widgets::pill_locked(
                         ui,
                         fg.label(),
-                        "已开启 NVIDIA Smooth Motion，DLSS 插帧已自动灰显禁用；关闭下方 Smooth Motion 后即可恢复选择。",
+                        "NVIDIA Smooth Motion is active; DLSS FG is locked off. Disable Smooth Motion below to re-enable.",
                     );
                 } else if widgets::pill(ui, options.xess_fg_mult == 0 && options.framegen == fg, fg.label()) {
                     options.framegen = fg;
@@ -1280,15 +1278,15 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             }
         });
 
-        // 独立一列：Intel XeSS 3.0 插帧 + XeLL 低延迟（2x / 3x / 4x，全显卡通用，与 NVIDIA Reflex 及 DLSS/FSR 插帧严格互斥）
+        // Standalone Intel XeSS 3.0 FG + XeLL row.
         ui.add_space(tokens::M);
         item_heading(
             ui,
-            "Intel XeSS 3.0 插帧 + XeLL 低延迟",
+            "Intel XeSS 3.0 Frame Gen + XeLL",
             if options.xess_fg_mult >= 2 {
-                "已开启 · 自动互斥 Reflex"
+                "Active - Reflex off"
             } else {
-                "全显卡通用 · Intel Arc 推荐"
+                "All GPUs - Intel Arc rec."
             },
             if options.xess_fg_mult >= 2 {
                 theme::good()
@@ -1299,8 +1297,8 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
             for &(mult, label) in &[
-                (0u8, "关闭"),
-                (2u8, "XeSS 2x + XeLL（推荐）"),
+                (0u8, "Off"),
+                (2u8, "XeSS 2x + XeLL (Rec.)"),
                 (3u8, "XeSS 3x + XeLL"),
                 (4u8, "XeSS 4x + XeLL"),
             ] {
@@ -1322,7 +1320,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "全显卡支持 2x / 3x / 4x XeSS 帧生成：NVIDIA RTX 20/30/40/50 显卡自动启用内置 dlssg_sm86 v0.4.3（Engine=XeSS，通过 DLSS-G 管线无缝解锁 2x/3x/4x XeSS-FG）；Intel Arc / AMD 显卡自动走随包官方 bin\\xess\\libxess_fg.dll + libxell.dll。开启时自动与上方 DLSS/FSR 插帧互斥。",
+            "2x/3x/4x XeSS FG on all GPUs: RTX 20/30/40/50 use built-in dlssg_sm86 v0.4.3 (Engine=XeSS); Intel Arc / AMD use bundled bin\\xess\\libxess_fg.dll + libxell.dll. Mutually exclusive with DLSS/FSR FG above.",
         );
 
         let dlss_fg_active = is_dlss_framegen(options.framegen, dlss_ok, dlss_framegen);
@@ -1333,25 +1331,25 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             if resolved_fg == FrameGen::Fsr3 {
                 explain(
                     ui,
-                    "当前生效：AMD / Intel PC FidelityFX 帧生成（2x，已随包内置官方 AMD 签名 DLL，保存后会持久化并同步到 F1，绝不自动回默认）。RX 9000 系列可在「进阶与排错」按需开启实验性 PC FSR 4。",
+                    "Active: AMD / Intel PC FidelityFX Frame Gen (2x, bundled signed DLLs, synced with F1). RX 9000 owners can try experimental PC FSR 4 under Advanced.",
                 );
             } else {
                 explain(
                     ui,
-                    "当前关闭插帧。AMD / Intel 显卡可直接点击上方「FSR 3 插帧（2x）」开启官方 FidelityFX 帧生成（支持 RX 6000 / 7000 / 9000 与 Intel Arc）。",
+                    "Frame gen is off. AMD / Intel GPUs can select FSR 3 FG (2x) above to enable official FidelityFX frame generation.",
                 );
             }
         } else if options.smooth_motion {
             explain(
                 ui,
-                "已开启 NVIDIA Smooth Motion 驱动级插帧：上方 DLSS 插帧已自动灰显锁定，防止与驱动插帧叠加引发果冻/高延迟。",
+                "NVIDIA Smooth Motion driver FG is active: DLSS FG above is locked off to prevent double frame generation.",
             );
         } else {
             explain(ui, options.framegen.description());
             if options.framegen != FrameGen::Off {
                 explain(
                     ui,
-                    "作用：在真实渲染帧之间 AI 插入中间帧，让画面翻倍丝滑。代价：多占 1.5–2 GB 显存并增加少量操作延迟；如果原生帧率本身低于 15 帧，插帧容易出残影。",
+                    "Inserts AI-generated frames between rendered frames for smoother motion. Costs ~1.5-2 GB VRAM and slight input latency; base FPS below ~15 may show artifacts.",
                 );
             }
         }
@@ -1362,46 +1360,42 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             } else {
                 explain(ui, text);
             }
-            // 4x/6x 在 8 GB 卡上可以选，但启动时会按 2x 跑：实测 6x 会先卡十几秒不出帧、
-            // 再 0x887A0007 掉设备。这里说明白，免得玩家以为「选了没生效」是 bug。
             if !multiplier_fits_card(app.vram_bytes, options.framegen) {
                 explain_warn(
                     ui,
-                    "提醒：这块显存（8 GB 及以下）跑 3x/4x 有过卡住十几秒不出画面、然后显卡\
-                     掉设备（0x887A0007）的记录。仍按你选的开——真卡了就改回 2x 或关掉插帧。",
+                    "Warning: 8 GB (or smaller) cards have stalled and hit 0x887A0007 device-hung with 3x/4x FG. Still honoring your selection -- drop back to 2x or Off if it hangs.",
                 );
             }
         }
 
-        // 帧生成依赖超分辨率提供运动矢量；若用户关闭了超分却开启了插帧，温和提醒开启 FSR / XeSS / DLSS。
         if effective_upscaler == UpscalerKind::Off && resolved_fg != FrameGen::Off {
             explain_warn(
                 ui,
-                "提示：帧生成需要搭配超分辨率（NVIDIA DLSS / AMD FSR / Intel XeSS）提供运动矢量；请在上方的「超分辨率引擎」里选「自动」或对应厂商超分。",
+                "Tip: frame generation relies on motion vectors from an upscaler (DLSS / FSR / XeSS). Set Upscaler Engine above to Auto or your GPU vendor.",
             );
         }
 
-        // 3. NVIDIA Smooth Motion（与 DLSS 插帧严格双向灰显互斥）
+        // 3. NVIDIA Smooth Motion (mutually exclusive with DLSS FG).
         ui.add_space(tokens::M);
-        item_heading(ui, "NVIDIA Smooth Motion（驱动级插帧）", "与 DLSS 插帧互斥", theme::accent());
+        item_heading(ui, "NVIDIA Smooth Motion (Driver FG)", "Exclusive with DLSS FG", theme::accent());
         if !dlss_upscaling {
             toggle_row_locked(
                 ui,
-                "NVIDIA Smooth Motion 驱动级帧生成（仅 NVIDIA 显卡支持）",
-                "此项由 NVIDIA 驱动提供；AMD / Intel 显卡请使用上方「FSR 3 插帧（2x）」。",
+                "NVIDIA Smooth Motion driver frame generation (NVIDIA only)",
+                "Provided by the NVIDIA driver; AMD / Intel GPUs should use FSR 3 FG (2x) above.",
             );
         } else if dlss_fg_active {
             options.smooth_motion = false;
             toggle_row_locked(
                 ui,
-                "NVIDIA Smooth Motion 驱动级帧生成（已开 DLSS 插帧，自动灰显禁用）",
-                "已启用 DLSS 插帧，为避免双重插帧冲突已自动灰显禁用 Smooth Motion；将上方帧生成改为「关闭」即可重新开启。",
+                "NVIDIA Smooth Motion driver frame generation (locked while DLSS FG is active)",
+                "DLSS FG is enabled; set Frame Generation above to Off to re-enable Smooth Motion.",
             );
         } else {
             let was_on = options.smooth_motion;
             toggle_row(
                 ui,
-                "开启 NVIDIA Smooth Motion 驱动级 2x 插帧（开启后自动灰掉 DLSS 插帧）",
+                "Enable NVIDIA Smooth Motion 2x driver FG (locks out DLSS FG)",
                 &mut options.smooth_motion,
             );
             if !was_on
@@ -1412,13 +1406,13 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             }
             explain(
                 ui,
-                "由 NVIDIA 驱动层提供 2x 插帧（与游戏内 DLSS 插帧二选一）。开启它会自动灰显禁用上方 DLSS 插帧；打开 DLSS 插帧也会自动灰显禁用本开关。",
+                "2x driver-level frame generation (mutually exclusive with in-game DLSS FG).",
             );
         }
 
         ui.add_space(tokens::M);
         egui::CollapsingHeader::new(
-            RichText::new("更多帧生成与动态模糊微调（后端 / MVFG / 原生比例 / 动态模糊）")
+            RichText::new("More Frame Gen & Motion Blur Tweaks (Backend / Override / Scale / Blur)")
                 .size(tokens::BODY)
                 .strong()
                 .color(theme::text()),
@@ -1426,7 +1420,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
         .default_open(false)
         .show(ui, |ui| {
             ui.add_space(tokens::XS);
-            item_heading(ui, "帧生成后端（与 F1 同步）", "默认自动", theme::accent());
+            item_heading(ui, "Frame Generation Backend (synced with F1)", "Auto default", theme::accent());
             pills(
                 ui,
                 &mut options.fg_backend,
@@ -1435,17 +1429,17 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             );
             explain(
                 ui,
-                "默认「自动」使用 Streamline（Darner 风格）；如遇到特定驱动下插帧异常，可切「NGX 原生」对比测试。",
+                "Auto uses Streamline (Darner style). Switch to NGX Native to troubleshoot driver-specific issues.",
             );
 
             ui.add_space(tokens::M);
-            item_heading(ui, "帧生成算法覆写（与 F1 frame_generator 同步）", "DLSS / FSR / XeSS", theme::accent());
+            item_heading(ui, "Frame Generator Override (F1 frame_generator)", "DLSS / FSR / XeSS", theme::accent());
             ui.horizontal_wrapped(|ui| {
                 for &(val, label) in &[
-                    ("", "自动（跟随上方插帧选项）"),
-                    ("dlss", "DLSS 帧生成"),
-                    ("fsr", "AMD FSR 3 帧生成"),
-                    ("xess", "Intel XeSS 3.0 插帧 + XeLL（需重启生效）"),
+                    ("", "Auto (follow above)"),
+                    ("dlss", "DLSS FG"),
+                    ("fsr", "AMD FSR 3 FG"),
+                    ("xess", "Intel XeSS 3.0 + XeLL (restart req.)"),
                 ] {
                     if widgets::pill(ui, options.frame_generator_override == val, label) {
                         options.frame_generator_override = val.to_string();
@@ -1454,14 +1448,14 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             });
             explain(
                 ui,
-                "NVIDIA 40/50 系推荐 DLSS 帧生成；RTX 20/30 系、AMD 与 Intel 显卡可选 AMD FSR 3（2x）或 Intel XeSS（需重启游戏生效）。",
+                "RTX 40/50 recommend DLSS FG; RTX 20/30, AMD, and Intel can choose AMD FSR 3 (2x) or Intel XeSS (requires game restart).",
             );
 
             ui.add_space(tokens::M);
-            item_heading(ui, "游戏原生渲染比例（与 F1 scaling_mode 同步）", "关闭外部超分时生效", theme::text_muted());
+            item_heading(ui, "Native Render Scale (F1 scaling_mode)", "When upscaler is off", theme::text_muted());
             ui.horizontal_wrapped(|ui| {
                 for &(val, label) in &[
-                    ("", "游戏默认"),
+                    ("", "Game Default"),
                     ("1/2", "1/2"),
                     ("2/3", "2/3"),
                     ("3/4", "3/4"),
@@ -1469,7 +1463,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
                     ("5/6", "5/6"),
                     ("7/8", "7/8"),
                     ("9/10", "9/10"),
-                    ("1/1", "1/1 原生"),
+                    ("1/1", "1/1 Native"),
                 ] {
                     if widgets::pill(ui, options.scaling_mode == val, label) {
                         options.scaling_mode = val.to_string();
@@ -1478,7 +1472,7 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             });
 
             ui.add_space(tokens::M);
-            item_heading(ui, "动态模糊与参数微调（与 F1 同步）", "按个人喜好", theme::accent());
+            item_heading(ui, "Motion Blur (synced with F1)", "Preference", theme::accent());
             pills(
                 ui,
                 &mut options.motion_blur,
@@ -1487,8 +1481,8 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             );
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("模糊上限 (Limit)："));
-                for &(val, label) in &[("", "默认(16)"), ("4", "4"), ("8", "8"), ("12", "12"), ("16", "16"), ("24", "24"), ("32", "32")] {
+                ui.label(tokens::caption("Blur Limit: "));
+                for &(val, label) in &[("", "Default (16)"), ("4", "4"), ("8", "8"), ("12", "12"), ("16", "16"), ("24", "24"), ("32", "32")] {
                     if widgets::pill(ui, options.motion_blur_limit == val, label) {
                         options.motion_blur_limit = val.to_string();
                     }
@@ -1496,8 +1490,8 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("模糊强度 (Scale)："));
-                for &(val, label) in &[("", "默认(1)"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1.0"), ("1.5", "1.5"), ("2", "2.0")] {
+                ui.label(tokens::caption("Blur Scale: "));
+                for &(val, label) in &[("", "Default (1)"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1.0"), ("1.5", "1.5"), ("2", "2.0")] {
                     if widgets::pill(ui, options.motion_blur_scale == val, label) {
                         options.motion_blur_scale = val.to_string();
                     }
@@ -1505,23 +1499,23 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
             });
             explain(
                 ui,
-                "快速转镜头或高速开车时的运动模糊；觉得晕镜头或开插帧有残影时建议选「关闭」。",
+                "Set Off if motion blur feels distracting or produces ghosting with frame generation.",
             );
         });
 
-        // 4. MFG 解锁器开关（保留并按卡型智能默认）
+        // 4. MFG Unlocker toggle.
         ui.add_space(tokens::M);
         let mfg_active = options
             .mfg_mode
             .resolve(resolved_fg, dlss_upscaling, dlss_framegen, dlss_mfg);
         let (mfg_badge, mfg_color) = if !dlss_upscaling {
-            ("仅 N 卡适用", theme::text_muted())
+            ("NVIDIA only", theme::text_muted())
         } else if mfg_active {
-            ("本次将开启 MFG", theme::good())
+            ("MFG will load", theme::good())
         } else {
-            ("本次关闭 MFG", theme::text_muted())
+            ("MFG off", theme::text_muted())
         };
-        item_heading(ui, "MFG 解锁器（MFGUnlocker）", mfg_badge, mfg_color);
+        item_heading(ui, "MFG Unlocker (MFGUnlocker)", mfg_badge, mfg_color);
         if !dlss_upscaling {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
@@ -1529,64 +1523,62 @@ fn framegen_card(app: &mut App, ui: &mut Ui) {
                     widgets::pill_locked(
                         ui,
                         mode.label(),
-                        "MFG 解锁器仅面向 NVIDIA RTX 20 / 30 / 40 系 DLSS 插帧，AMD / Intel 显卡绝不会加载。",
+                        "MFG Unlocker is only for NVIDIA RTX 20 / 30 / 40 DLSS FG and never loads on AMD / Intel GPUs.",
                     );
                 }
             });
-            explain(ui, "非 NVIDIA 显卡不会加载 MFG 解锁器。");
+            explain(ui, "Never loads on non-NVIDIA GPUs.");
         } else {
             pills(ui, &mut options.mfg_mode, &MfgMode::ALL, MfgMode::label);
             let card_rule = if dlss_mfg {
-                "检测到 RTX 50 系：原生支持 2x / 3x / 4x 多帧，「自动」模式下默认关闭 MFG（不挂第三方钩子）。"
+                "RTX 50 detected: native 2x/3x/4x support, so Auto leaves MFG off (no third-party hook)."
             } else if dlss_framegen {
-                "检测到 RTX 40 系：「自动」模式下 DLSS 2x 自动关闭 MFG（走原生更稳），选 DLSS 3x / 4x 自动开启 MFG。"
+                "RTX 40 detected: Auto leaves MFG off at 2x (native) and turns it on for 3x/4x."
             } else {
-                "检测到 RTX 20 / 30 系（无原生光流）：「自动」模式下开启 DLSS 插帧（2x/3x/4x）默认自动开启 MFG 解锁。"
+                "RTX 20/30 detected (no native optical flow): Auto enables MFG for 2x/3x/4x DLSS FG."
             };
             explain(ui, card_rule);
             explain(ui, options.mfg_mode.description());
             if options.mfg_mode == MfgMode::Off && !dlss_framegen && dlss_fg_active {
                 explain_warn(
                     ui,
-                    "⚠ 当前在 RTX 20 / 30 系上手动「强制关闭」了 MFG：无原生光流的显卡关掉 MFG 后 DLSS 插帧不会出帧，建议改回「自动（推荐）」。",
+                    "⚠ MFG is forced Off on an RTX 20/30 GPU: DLSS FG will not produce frames without MFG. Switch back to Auto.",
                 );
             }
         }
 
-        // 5. 帧率上限
+        // 5. FPS cap.
         ui.add_space(tokens::M);
-        item_heading(ui, "帧率上限", "一般保持不限", theme::good());
+        item_heading(ui, "FPS Cap", "Unlimited recommended", theme::good());
         pills(ui, &mut options.fps_cap, &FpsCap::ALL, FpsCap::label);
         explain(
             ui,
-            "帧数波动大、一顿一顿 → 可锁 60 稳帧时间；追求最低操作延迟 → 保持「不限」；30 帧为原版主机节奏。",
+            "Cap at 60 for steadier pacing when frame times swing; keep Unlimited for lowest latency; 30 matches original console cadence.",
         );
 
-        // 6. 江彻独家极速加速（Turbo）与社区实验 GPU 优化（均与游戏内 F1 双向同步）
+        // 6. JiangChe Turbo & Experimental Community GPU Opts.
         ui.add_space(tokens::M);
-        item_heading(ui, "江彻极速加速 (Turbo)（与 F1 同步）", "独家 CPU 录制减负", theme::accent());
+        item_heading(ui, "JiangChe Turbo (synced with F1)", "CPU recording speedup", theme::accent());
         toggle_row(
             ui,
-            "开启江彻极速加速（描述符 1024 分片锁 + 每线程纹理查找缓存 + 命令列表拷贝记忆化，下次启动生效）",
+            "Enable JiangChe Turbo (1024-shard descriptor locks + per-thread texture cache + command-list memoization; next launch)",
             &mut options.turbo_mode,
         );
         explain(
             ui,
-            "江彻整合包独家打包：将引擎 v1.2.3 内置的 3 项 CPU 录制热路径加速整合成一键开关，降低主城/高绘制数场景下的多线程锁争用；\
-             如极个别显卡不兼容，随时关闭即可无损回退。",
+            "Bundles 3 engine v1.2.3 CPU hot-path recording optimizations into one switch to cut lock contention in dense areas. Disable anytime to revert cleanly.",
         );
 
         ui.add_space(tokens::M);
-        item_heading(ui, "社区实验 GPU 优化（与 F1 同步）", "默认关闭 = CNF 官方稳定", theme::text_muted());
+        item_heading(ui, "Experimental Community GPU Opts (F1)", "Off = CNF stable", theme::text_muted());
         toggle_row(
             ui,
-            "开启社区版宽全局 GPU 拷贝屏障与 5 项实验性 GPU 优化（下次启动生效）",
+            "Enable wide global copy barriers and 5 experimental GPU optimizations (next launch)",
             &mut options.community_perf_opts,
         );
         explain(
             ui,
-            "关闭（推荐）：严格走 CNF 官方稳定屏障与默认路径，减少部分机器上的 Low 帧抖动；\
-             开启：启用社区版 5 项实验性 GPU CPU 开销优化（堆表缓存、拷贝批处理、视图镜像、列表复用、非阻塞释放）及宽拷贝屏障。",
+            "Off (recommended): uses official stable CNF barriers and defaults for steadier lows. On: enables 5 experimental CPU-side GPU optimizations (heap cache, copy batching, view mirror, list reuse, non-blocking release).",
         );
     });
 }
@@ -1596,13 +1588,13 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
     let vram_gb = vram as f64 / (1024.0 * 1024.0 * 1024.0);
 
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "4. 贴图、光追与锐化", "防爆显存与提帧关键", theme::accent());
+        card_title_with_badge(ui, "Textures, Ray Tracing & Sharpening", "VRAM & FPS", theme::accent());
 
-        // 3 档光线追踪开关（每次切换都弹出确认提示：需重新编译受影响的着色器管线）
+        // 3-tier ray tracing selector (prompts confirmation because affected pipelines recompile).
         let rt_tier = app.settings.rt_tier.min(2);
         item_heading(
             ui,
-            "光线追踪档位（3 档可选）",
+            "Ray Tracing Tier (3 options)",
             crate::larp_direct::rt_tier_short_label(rt_tier),
             match rt_tier {
                 1 => theme::accent(),
@@ -1612,15 +1604,15 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
-            if widgets::pill(ui, rt_tier == 0, "路线A（去重度光追阴影 · 均衡推荐）")
+            if widgets::pill(ui, rt_tier == 0, "Route A (no heavy RT shadows - rec.)")
                 && rt_tier != 0
             {
                 app.rt_confirm_pending = Some(0);
             }
-            if widgets::pill(ui, rt_tier == 1, "完整光追（10 GB+ 推荐 · 原版光影）") && rt_tier != 1 {
+            if widgets::pill(ui, rt_tier == 1, "Full RT (10 GB+ rec.)") && rt_tier != 1 {
                 app.rt_confirm_pending = Some(1);
             }
-            if widgets::pill(ui, rt_tier == 2, "关闭光追（室内补光 · 低配冲高帧 +40~80%）")
+            if widgets::pill(ui, rt_tier == 2, "RT Off (+40-80% FPS)")
                 && rt_tier != 2
             {
                 app.rt_confirm_pending = Some(2);
@@ -1628,9 +1620,9 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "• 路线A（画质均衡推荐）：跳过 31 组重度光追阴影，保留反射与 RTGI 全局光照，室内明亮；\n\
-             • 完整光追（10 GB+ 推荐）：原版全光追，光影最完整；\n\
-             • 关闭光追（室内补光冲高帧）：彻底卸载 RTGI/反射/BVH 算力并省 ~1.5 GB 显存，引擎呈现层自动开启智能暗部补光解决室内发黑。",
+            "• Route A (balanced): skips 31 heavy RT shadow passes while keeping reflections and bright indoor RTGI;\n\
+             • Full RT (10 GB+): full original ray tracing lighting;\n\
+             • RT Off (high FPS): removes RTGI/reflections/BVH (~1.5 GB VRAM saved) with automatic indoor fill lighting.",
         );
         ui.add_space(tokens::S);
 
@@ -1638,11 +1630,11 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
 
         item_heading(
             ui,
-            "DLSS 光线重构 / 光线重建（与 F1 同步）",
+            "DLSS Ray Reconstruction (synced with F1)",
             if options.dlss_rr {
-                "已开启 · RTX 专用"
+                "On - RTX only"
             } else {
-                "默认关闭 · 8G 显存慎开"
+                "Off - careful on 8 GB"
             },
             if options.dlss_rr {
                 theme::accent()
@@ -1652,27 +1644,27 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         );
         toggle_row(
             ui,
-            "开启 DLSS 光线重构降噪（Ray Reconstruction，替代原版光追降噪器，减少反射噪点与闪烁）",
+            "Enable DLSS Ray Reconstruction denoiser (replaces stock RT denoiser to cut reflection noise/flicker)",
             &mut options.dlss_rr,
         );
         explain(
             ui,
-            "仅 NVIDIA RTX 显卡在开启光追 + DLSS 超分时生效（非 N 卡自动忽略）；12 GB+ 显卡推荐开启，8 GB 显存同时开插帧时建议关闭以防显存高压掉帧。",
+            "Applies only to NVIDIA RTX GPUs with RT + DLSS enabled. Recommended on 12 GB+; leave off on 8 GB with frame gen.",
         );
         if options.dlss_rr && rt_tier == 2 {
             explain_warn(
                 ui,
-                "提示：当前光追档位为「关闭光追」，光线重构不会生效；切回「路线A」或「完整光追」即可生效。",
+                "Tip: ray tracing is currently Off, so Ray Reconstruction has no effect until you switch to Route A or Full RT.",
             );
         } else if options.dlss_rr && vram > 0 && vram <= EIGHT_GB_VRAM_CEIL {
             explain_warn(
                 ui,
-                "提示：当前显卡 ≤ 8 GB，同时开启光线重构 + 帧生成容易触发显存高压导致卡顿，如掉帧请关闭此项。",
+                "Tip: on <=8 GB GPUs, Ray Reconstruction + Frame Gen can saturate VRAM and stutter. Turn it off if FPS drops.",
             );
         }
         ui.add_space(tokens::S);
 
-        item_heading(ui, "智能光追远景剪枝（TLAS Prune）", "v4.2.0 提帧黑科技", theme::good());
+        item_heading(ui, "Smart RT Distance Pruning (TLAS Prune)", "v4.2.0 FPS boost", theme::good());
         pills(
             ui,
             &mut options.rt_tlas_prune,
@@ -1681,19 +1673,19 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         );
         explain(
             ui,
-            "开启光追时生效：GPU 侧仅剪除 220m / 140m 外远景光追实例，近中景阴影/RTGI/反射 100% 完整且绝不漂移。",
+            "Active when RT is on: prunes distant RT instances beyond 220m/140m on GPU while keeping near/mid shadows, RTGI, and reflections intact.",
         );
 
         ui.add_space(tokens::S);
-        item_heading(ui, "深度性能提帧开关", "稳帧提速 · 零闪退", theme::good());
+        item_heading(ui, "Performance Tweaks", "Steady FPS", theme::good());
         toggle_row(
             ui,
-            "体积云 / 体积流体中档省电提帧（隔帧更新 3D 云雾密度场，肉眼几乎无差、零闪屏）",
+            "Half-rate volumetric clouds & fluids (updates 3D density every other frame; virtually identical visuals)",
             &mut options.volumetrics_half_rate,
         );
         ui.add_space(tokens::M);
 
-        item_heading(ui, "纹理细节（与 F1 同步 · 不重译着色器）", "8 GB 卡推荐降 1 级", theme::warn());
+        item_heading(ui, "Texture Detail (F1 synced - no recompile)", "8 GB rec.: -1 Level", theme::warn());
         let mut td = options.texture_detail.normalized();
         pills(
             ui,
@@ -1708,7 +1700,7 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         explain(
             ui,
             &format!(
-                "当前本机显存 {vram_gb:.1} GB → 实际生效：{}。改低可显著防爆显存/掉帧，且不会重译着色器。",
+                "Detected VRAM {vram_gb:.1} GB -> active: {}. Lowering prevents VRAM exhaustion without recompiling shaders.",
                 options.texture_detail.resolved_label(vram),
             ),
         );
@@ -1716,11 +1708,11 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::M);
         item_heading(
             ui,
-            "各向异性过滤 16×（LARP_ANISO_16）",
+            "Anisotropic Filtering 16x (LARP_ANISO_16)",
             if options.aniso_16 {
-                "已开启 · 强制 16×"
+                "On - forced 16x"
             } else {
-                "默认关闭 · 防衣服闪烁"
+                "Off - prevents shimmer"
             },
             if options.aniso_16 {
                 theme::accent()
@@ -1730,41 +1722,40 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
         );
         toggle_row(
             ui,
-            "开启强制 16× 各向异性过滤（拉满远处路面与斜角贴图清晰度，下次启动生效）",
+            "Force 16x anisotropic filtering (sharper roads and oblique textures; next launch)",
             &mut options.aniso_16,
         );
         explain(
             ui,
-            "关闭（推荐）：按游戏原版各向异性采样，避免 NPC 衣服织物与精细材质摩尔纹闪烁；开启后所有各向异性采样器统一拉满至 16×。",
+            "Off (recommended): uses game default filtering to avoid moire shimmer on fabrics; On forces all anisotropic samplers to 16x.",
         );
 
         ui.add_space(tokens::M);
-        item_heading(ui, "超分锐化（与 F1 同步）", "几乎不掉帧", theme::good());
+        item_heading(ui, "Upscaler Sharpening (synced with F1)", "Virtually free", theme::good());
         pills(ui, &mut options.sharpen, &Sharpen::ALL, Sharpen::label);
         explain(
             ui,
             match options.sharpen {
-                Sharpen::Off => "关闭（0）：游戏原样输出，适合 1440p/4K 原生或 DLAA。",
-                Sharpen::Soft => "轻（0.3）：轻微提清晰度，观感自然无毛边（与 F1 0.3 对齐）。",
-                Sharpen::Crisp => "清晰（0.7）：推荐搭配 720p / 超分性能档，把糊边拉清晰（与 F1 0.7 对齐）。",
-                Sharpen::Max => "强（1.0）：锐度很硬，草木和铁丝网容易发白噪点，仅画面很糊时再用（与 F1 1 对齐）。",
+                Sharpen::Off => "Off (0): untouched output, best for native 1440p/4K or DLAA.",
+                Sharpen::Soft => "Soft (0.3): gentle crispness without halos (matches F1 0.3).",
+                Sharpen::Crisp => "Crisp (0.7): recommended for 720p / Performance upscaling (matches F1 0.7).",
+                Sharpen::Max => "Strong (1.0): very hard edges; may accentuate noise on foliage/fences (matches F1 1.0).",
             },
         );
         explain(
             ui,
-            "算法固定 NIS（边缘锐化）：只拉边缘的对比度，不跟着放大噪点。\
-             CAS 会把纹理细节和颗粒一起锐化，低内渲染分辨率下更容易出白点，所以不再提供。",
+            "Uses NIS edge sharpening only (avoids amplifying texture grain like CAS at low internal scales).",
         );
     });
 }
 
 fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "5. 光照与光线追踪（与 F1 同步）", "吃显卡大户", theme::warn());
+        card_title_with_badge(ui, "Lighting & Ray Tracing (synced with F1)", "Heavy GPU load", theme::warn());
         let options = &mut app.settings.options;
 
-        // 唯一的光追 3 档入口：同步更新 rt_mode 和旧布尔 raytracing，彻底杜绝状态打架。
-        item_heading(ui, "光线追踪模式", "默认关闭最流畅", theme::warn());
+        // Single 3-way RT selector keeps rt_mode and legacy raytracing bool synchronized.
+        item_heading(ui, "Ray Tracing Mode", "Off = smoothest", theme::warn());
         let mut rt = options.effective_rt();
         pills(ui, &mut rt, &RtMode::ALL, RtMode::label);
         options.rt_mode = rt;
@@ -1774,25 +1765,25 @@ fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
             RtMode::Off => {
                 explain(
                     ui,
-                    "当前关闭（推荐）：使用下方「间接光补偿（伪光追）」，观感接近且几乎零性能开销，最稳最流畅。",
+                    "Off (recommended): uses the indirect-light stand-in below for similar look at nearly zero cost.",
                 );
             }
             RtMode::Software => {
                 explain_warn(
                     ui,
-                    "⚠ 软件光追（BVH）：用着色器算光追，帧数会大幅下降且显存占用明显升高。掉帧严重请改回「关闭」。",
+                    "⚠ Software RT (BVH): computes RT in shaders with heavy FPS and VRAM cost. Switch back to Off if too slow.",
                 );
             }
             RtMode::Hardware => {
                 explain_warn(
                     ui,
-                    "⚠ 硬件光追（DXR 1.1，实验性）：需要 RTX 20 及以上显卡。室内反弹光与水面反射为真实计算，但首次开启会重译光追着色器、明显掉帧且显存需求大增；建议 12 GB+ 显卡或拍照看画面时开启，遇到水面噪点/卡顿请改回「关闭」。",
+                    "⚠ Hardware RT (DXR 1.1, experimental): requires RTX 20+. Real indoor bounce light and water reflections, but recompiles shaders and uses much more VRAM (12 GB+ rec.).",
                 );
             }
         }
 
         ui.add_space(tokens::S);
-        item_heading(ui, "智能光追远景剪枝（TLAS Prune）", "开光追提帧黑科技", theme::good());
+        item_heading(ui, "Smart RT Distance Pruning (TLAS Prune)", "RT speedup", theme::good());
         pills(
             ui,
             &mut options.rt_tlas_prune,
@@ -1801,18 +1792,18 @@ fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
         );
         explain(
             ui,
-            "开启光追时生效：仅在 GPU 侧剔除 220m / 140m 外的远景光追实例，近中景光追阴影、RTGI 与反射 100% 完整且绝不漂移，大幅降低复杂市区光追开销。",
+            "Prunes distant RT instances beyond 220m/140m on GPU while keeping near/mid shadows, RTGI, and reflections intact.",
         );
 
         ui.add_space(tokens::S);
         toggle_row(
             ui,
-            "真异步计算队列（LARP_ASYNC_COMPUTE：独显硬件并行跑计算与图形，提帧 +5~12%，旧驱动不稳可关）",
+            "Async compute queue (LARP_ASYNC_COMPUTE: +5-12% FPS on supported drivers)",
             &mut options.async_compute,
         );
         toggle_row(
             ui,
-            "体积云 / 体积流体中档省电提帧（隔帧更新 3D 云雾密度场，肉眼几乎无差、零闪屏）",
+            "Half-rate volumetric clouds & fluids (updates 3D density every other frame)",
             &mut options.volumetrics_half_rate,
         );
 
@@ -1820,19 +1811,19 @@ fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
         if rt != RtMode::Off {
             toggle_row_locked(
                 ui,
-                "间接光补偿（伪光追：已开光追，自动由光追接管）",
-                "开启软件/硬件光追后，暗部由光线追踪接管，这一项暂不参与；关掉光追会自动恢复原来的勾选。",
+                "Indirect-light stand-in (managed by ray tracing)",
+                "Handled automatically while software or hardware RT is enabled; restores your selection when RT is turned off.",
             );
         } else {
-            item_heading(ui, "间接光补偿（伪光追）", "推荐保持开启", theme::good());
+            item_heading(ui, "Indirect-Light Stand-In", "Keep On", theme::good());
             toggle_row(
                 ui,
-                "开启间接光补偿（让室内、建筑背光面不再死黑）",
+                "Enable indirect-light stand-in (prevents pitch-black interiors and shadows)",
                 &mut options.ambient,
             );
             if options.ambient {
                 ui.add_space(tokens::S);
-                item_heading(ui, "无光追室内防变黑策略（#305）", "防灯光转出视野黑房", theme::accent());
+                item_heading(ui, "Indoor Anti-Darkening (#305)", "Prevents dark rooms", theme::accent());
                 pills(
                     ui,
                     &mut options.ambient_mode,
@@ -1843,7 +1834,7 @@ fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
             } else {
                 explain(
                     ui,
-                    "不开光追时强烈建议保持开启；如果关掉它，室内和阴影处会变得漆黑一团。更细的雾效/暗部微调在「进阶与排错」里。",
+                    "Strongly recommended when RT is off; turning this off leaves interiors and shadows very dark.",
                 );
             }
         }
@@ -1851,27 +1842,27 @@ fn basic_lighting_card(app: &mut App, ui: &mut Ui) {
 }
 
 // ---------------------------------------------------------------------------
-// 分段 2：操控与键鼠
+// Section 2: Controls & Input
 // ---------------------------------------------------------------------------
 
 fn keyboard_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "操控设置", "手柄 / 键鼠均可", theme::good());
+        card_title_with_badge(ui, "Controls", "Controller / KBM", theme::good());
         match app.pad.as_deref() {
             Some(pad) => {
-                ui.label(tokens::body(format!("已检测到手柄（{pad}）")).color(theme::good()));
+                ui.label(tokens::body(format!("Controller detected ({pad})")).color(theme::good()));
             }
             None => {
-                ui.label(tokens::body("暂未检测到 XInput 手柄").color(theme::text_muted()));
+                ui.label(tokens::body("No XInput controller detected").color(theme::text_muted()));
                 explain(
                     ui,
-                    "引擎原生支持 Xbox（XInput）和有线/蓝牙 PS5 DualSense / PS4 手柄（无需 DS4Windows）。蓝牙 DualSense 直接配对进游戏即可识别，下方可选「PS5 DualSense（原生）」。",
+                    "Supports Xbox (XInput) and wired/Bluetooth PS5 DualSense / PS4 controllers natively (no DS4Windows needed).",
                 );
             }
         }
         ui.add_space(tokens::M);
 
-        item_heading(ui, "输入设备图标（与 F1 同步）", "默认自动即可", theme::good());
+        item_heading(ui, "Input Device Hint (synced with F1)", "Auto recommended", theme::good());
         pills(
             ui,
             &mut app.settings.options.controls_mode,
@@ -1881,15 +1872,15 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         explain(ui, app.settings.options.controls_mode.hint());
         ui.add_space(tokens::M);
 
-        item_heading(ui, "原生 1:1 键鼠与自定义键位", "支持 TrueKeys 切换", theme::accent());
+        item_heading(ui, "Native 1:1 KBM & Custom Bindings", "TrueKeys support", theme::accent());
         toggle_row(
             ui,
-            "启用汉化版 TKC 原生动作级键鼠（默认开启 · 游戏内按 F9 呼出中文改键菜单）",
+            "Enable TKC action-level mouse & keyboard (press F9 in-game for remapping menu)",
             &mut app.settings.options.tkc_controls,
         );
         explain(
             ui,
-            "由 mods\\tkc-controls.dll 直接注入游戏原生动作表（步行/载具/飞机独立键位 + 键盘渐进转向）。选「自动」时与物理手柄无缝共生；选「纯手柄 / DualSense」时自动互斥禁用；关闭此开关可随时切回 VODKA 内置固定单键位。",
+            "Injects mods\\tkc-controls.dll directly into native action tables (separate on-foot/vehicle/aircraft bindings). Coexists with controllers on Auto; disabled in controller-only modes.",
         );
         ui.add_space(tokens::S);
         let bindings_ini = app
@@ -1899,12 +1890,12 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         explain(
             ui,
             &format!(
-                "引擎已默认开启原生 1:1 鼠标视角与 GTA V PC 键位（进游戏按 F1 → 控制 可实时改键并自动保存）。真实生效键位文件：{bindings_ini}"
+                "Native 1:1 mouse look and GTA V PC bindings are enabled by default (rebind live in F1 -> Controls). Active file: {bindings_ini}"
             ),
         );
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "打开生效键位文件 (bindings.ini)") {
+            if widgets::pill(ui, false, "Open bindings.ini") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     let data_dir = app
                         .effective_data_dir()
@@ -1922,11 +1913,11 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
                     if file.is_file() {
                         crate::app_update::open_url(&file.display().to_string());
                     } else {
-                        app.notice = Some(format!("没找到 {}", file.display()));
+                        app.notice = Some(format!("Not found: {}", file.display()));
                     }
                 }
             }
-            if widgets::pill(ui, false, "一键重置默认键位") {
+            if widgets::pill(ui, false, "Reset Default Keybinds") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     let data_dir = app
                         .effective_data_dir()
@@ -1950,12 +1941,12 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
                     match res {
                         Ok(()) => {
                             app.notice = Some(
-                                "已重置为唯一固定 GTA V PC 键位（Space 跳 / Shift 冲刺 / Ctrl 蹲 / R 换弹 / F 上下车 / E 互动）。"
+                                "Reset to default GTA V PC keybinds (Space jump / Shift sprint / Ctrl crouch / R reload / F vehicle / E interact)."
                                     .to_string(),
                             );
                         }
                         Err(e) => {
-                            app.notice = Some(format!("重置键位失败：{e}"));
+                            app.notice = Some(format!("Failed to reset keybinds: {e}"));
                         }
                     }
                 }
@@ -1963,39 +1954,39 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::M);
 
-        item_heading(ui, "防打扰与操控手感（与 F1 同步）", "推荐默认", theme::good());
+        item_heading(ui, "Comfort & Feel (synced with F1)", "Recommended defaults", theme::good());
         toggle_row(
             ui,
-            "强制英文输入法（推荐开启：防止按 WASD 走路时弹出中文输入法候选框）",
+            "Force English IME on launch (prevents IME candidate popups while pressing WASD)",
             &mut app.settings.options.ime_english,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "载具视角自动回正（开车时环顾四周，松手后视角自动回到车头正前方）",
+            "Auto-center vehicle camera (recenters behind car when you stop moving the camera)",
             &mut app.settings.options.vehicle_auto_center,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "第一人称视角（实验性 · F7 切换；切回第三人称若人物隐身，上下车或按 V 切视角可恢复）",
+            "First-person camera (experimental - toggle F7; press V or enter/exit vehicle if invisible)",
             &mut app.settings.options.first_person,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "DualSense 自适应扳机（PS5 手柄有线/蓝牙连接时启用扳机阻力）",
+            "DualSense adaptive triggers (resistance on wired/Bluetooth PS5 controller)",
             &mut app.settings.options.ds_triggers,
         );
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("DualSense 扳机力度："));
+            ui.label(tokens::caption("DualSense trigger strength: "));
             for &(val, label) in &[
-                ("", "默认"),
-                ("strong", "强"),
-                ("medium", "中"),
-                ("weak", "弱"),
-                ("off", "关闭"),
+                ("", "Default"),
+                ("strong", "Strong"),
+                ("medium", "Medium"),
+                ("weak", "Weak"),
+                ("off", "Off"),
             ] {
                 if widgets::pill(ui, app.settings.options.ds_trigger_strength == val, label) {
                     app.settings.options.ds_trigger_strength = val.to_string();
@@ -2004,16 +1995,16 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("DualSense 灯条颜色："));
+            ui.label(tokens::caption("DualSense lightbar: "));
             for &(val, label) in &[
-                ("", "默认"),
-                ("dynamic", "动态"),
-                ("off", "关闭"),
-                ("blue", "蓝"),
-                ("red", "红"),
-                ("amber", "琥珀"),
-                ("magenta", "品红"),
-                ("white", "白"),
+                ("", "Default"),
+                ("dynamic", "Dynamic"),
+                ("off", "Off"),
+                ("blue", "Blue"),
+                ("red", "Red"),
+                ("amber", "Amber"),
+                ("magenta", "Magenta"),
+                ("white", "White"),
             ] {
                 if widgets::pill(ui, app.settings.options.ds_lightbar == val, label) {
                     app.settings.options.ds_lightbar = val.to_string();
@@ -2022,16 +2013,16 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("DualSense 触觉反馈："));
-            for &(val, label) in &[("", "默认"), ("auto", "自动"), ("1", "开启"), ("0", "关闭")] {
+            ui.label(tokens::caption("DualSense haptics: "));
+            for &(val, label) in &[("", "Default"), ("auto", "Auto"), ("1", "On"), ("0", "Off")] {
                 if widgets::pill(ui, app.settings.options.ds_haptics == val, label) {
                     app.settings.options.ds_haptics = val.to_string();
                 }
             }
             ui.add_space(tokens::S);
-            ui.label(tokens::caption("增益："));
+            ui.label(tokens::caption("Gain: "));
             for &(val, label) in &[
-                ("", "默认"),
+                ("", "Default"),
                 ("0", "0 dB"),
                 ("4", "+4 dB"),
                 ("6", "+6 dB"),
@@ -2047,7 +2038,7 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("鼠标视角灵敏度："));
+            ui.label(tokens::caption("Mouse look sensitivity: "));
             for &(pct, label) in &[
                 (25u16, "0.25"),
                 (50, "0.5"),
@@ -2064,7 +2055,7 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
             }
         });
         ui.add_space(tokens::S);
-        item_heading(ui, "开镜独立灵敏度（与 F1 同步）", "瞄准压枪更稳", theme::accent());
+        item_heading(ui, "ADS Sensitivity (synced with F1)", "Aiming precision", theme::accent());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 6.0);
             for (pct, label) in [
@@ -2072,7 +2063,7 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
                 (50, "0.5"),
                 (65, "0.65"),
                 (80, "0.8"),
-                (100, "1.0（同步）"),
+                (100, "1.0 (Sync)"),
                 (125, "1.25"),
                 (150, "1.5"),
             ] {
@@ -2084,48 +2075,48 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "键盘驾驶（开启后 WASD 控制载具油门/刹车/转向；关闭则用鼠标左右键控车）",
+            "Keyboard driving (WASD steers vehicles; off uses mouse buttons)",
             &mut app.settings.options.keyboard_driving,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "空手左键直接近战（徒手时点左键直接出拳，持枪时不影响开火）",
+            "Unarmed left-click melee (left-click punches when unarmed; guns unaffected)",
             &mut app.settings.options.lmb_melee,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "飞机鼠标直飞（驾驶飞机/直升机时用鼠标直接控制俯仰与滚转）",
+            "Mouse flight steering (direct pitch/roll control in aircraft)",
             &mut app.settings.options.flight_mouse,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "鼠标 Y 轴反转（向上推鼠标低头、向下拉抬头）",
+            "Invert mouse Y axis",
             &mut app.settings.options.mouse_invert_y,
         );
         ui.add_space(tokens::XS);
         toggle_row(
             ui,
-            "鼠标滚轮方向反转（武器/电台滚轮切换方向反向）",
+            "Invert mouse scroll wheel (weapon/radio cycle direction)",
             &mut app.settings.options.wheel_invert,
         );
         ui.add_space(tokens::M);
         explain(
             ui,
-            "游戏内常用快捷键：F1 中文设置菜单 · F2 瓶颈诊断 · F3 性能监测 · F4 中文修改器 · F8 立即清理显存 · 键盘备用：Enter/Space 确认，Backspace 返回，Esc 菜单。",
+            "In-game hotkeys: F1 Settings Menu | F2 Bottleneck Advisor | F3 Perf Overlay | F4 Trainer | F8 Flush VRAM | Enter/Space confirm, Backspace back, Esc pause.",
         );
     });
 }
 
 // ---------------------------------------------------------------------------
-// 分段 3：游戏内菜单 F1 / F2 / F3
+// Section 3: In-Game Menu F1 / F2 / F3
 // ---------------------------------------------------------------------------
 
 fn f1_sync_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "游戏内 F1 / F2 / F3 双向同步", "自动生效", theme::good());
+        card_title_with_badge(ui, "F1 / F2 / F3 Two-Way Sync", "Automatic", theme::good());
         let data_ini_dir = app
             .effective_data_dir()
             .map(|d| d.join("7952987A").display().to_string())
@@ -2133,35 +2124,35 @@ fn f1_sync_card(app: &mut App, ui: &mut Ui) {
         explain(
             ui,
             &format!(
-                "• 启动器 → 游戏：你在启动器里改的每一项设置都会自动同步到 {data_ini_dir}\\settings.ini 与 menu_style.ini，进游戏按 F1 第一眼就能看见对应状态。\n\
-                 • 游戏 → 启动器：你在游戏里按 F1 / F2 / F3 改完并保存，退出游戏后启动器会自动反向读回来，下次启动不会被覆盖。"
+                "• Launcher -> Game: changes here sync automatically to {data_ini_dir}\\settings.ini and menu_style.ini.\n\
+                 • Game -> Launcher: changes saved in F1 / F2 / F3 are imported back automatically when the game exits."
             ),
         );
         ui.add_space(tokens::M);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "立即从游戏内 F1 读取") {
+            if widgets::pill(ui, false, "Read from F1 Now") {
                 app.sync_from_darner_now();
             }
-            if widgets::pill(ui, false, "立即写入 F1 文件") {
+            if widgets::pill(ui, false, "Write to F1 Files") {
                 app.sync_to_darner(true);
             }
-            if widgets::pill(ui, false, "打开 F1 设置 (settings.ini)") {
+            if widgets::pill(ui, false, "Open settings.ini") {
                 if let Some(dir) = app.effective_data_dir() {
                     let path = dir.join("7952987A").join("settings.ini");
                     if path.is_file() {
                         crate::app_update::open_url(&path.display().to_string());
                     } else {
-                        app.notice = Some(format!("尚未生成 {}", path.display()));
+                        app.notice = Some(format!("Not yet created: {}", path.display()));
                     }
                 }
             }
-            if widgets::pill(ui, false, "打开 F1 菜单配置 (menu_style.ini)") {
+            if widgets::pill(ui, false, "Open menu_style.ini") {
                 if let Some(dir) = app.effective_data_dir() {
                     let path = dir.join("7952987A").join("menu_style.ini");
                     if path.is_file() {
                         crate::app_update::open_url(&path.display().to_string());
                     } else {
-                        app.notice = Some(format!("尚未生成 {}", path.display()));
+                        app.notice = Some(format!("Not yet created: {}", path.display()));
                     }
                 }
             }
@@ -2169,20 +2160,20 @@ fn f1_sync_card(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::M);
         ui.separator();
         ui.add_space(tokens::S);
-        item_heading(ui, "F1 菜单外观设置（与 F1 统计/菜单页同步）", "实时生效", theme::accent());
+        item_heading(ui, "F1 Menu Appearance (synced with F1)", "Live", theme::accent());
         let options = &mut app.settings.options;
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("菜单风格："));
-            if widgets::pill(ui, !options.menu_style_classic, "Darner 新版（默认）") {
+            ui.label(tokens::caption("Menu style: "));
+            if widgets::pill(ui, !options.menu_style_classic, "Darner Modern (default)") {
                 options.menu_style_classic = false;
             }
-            if widgets::pill(ui, options.menu_style_classic, "经典纯文字面板") {
+            if widgets::pill(ui, options.menu_style_classic, "Classic Text Panel") {
                 options.menu_style_classic = true;
             }
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("菜单背景透明度："));
+            ui.label(tokens::caption("Menu background opacity: "));
             for &pct in &[0u8, 10, 20, 30, 40, 50, 60, 70, 80] {
                 if widgets::pill(ui, options.menu_see_pct == pct, &format!("{pct}%")) {
                     options.menu_see_pct = pct;
@@ -2191,8 +2182,8 @@ fn f1_sync_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("菜单字号："));
-            for &(val, label) in &[("", "标准"), ("medium", "稍大"), ("large", "大"), ("xlarge", "特大")] {
+            ui.label(tokens::caption("Menu text size: "));
+            for &(val, label) in &[("", "Standard"), ("medium", "Medium"), ("large", "Large"), ("xlarge", "X-Large")] {
                 if widgets::pill(ui, options.menu_text_size == val, label) {
                     options.menu_text_size = val.to_string();
                 }
@@ -2203,12 +2194,12 @@ fn f1_sync_card(app: &mut App, ui: &mut Ui) {
 
 fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "帧率显示、F2 诊断 & F3 性能面板", "随时可开关", theme::accent());
+        card_title_with_badge(ui, "FPS Line, F2 Advisor & F3 Overlay", "Toggle anytime", theme::accent());
         let options = &mut app.settings.options;
 
         toggle_row(
             ui,
-            "帧率瓶颈诊断顾问（F2：实时告诉你当前卡在 GPU / CPU / 显存 / 还是编译）",
+            "Bottleneck advisor (F2: shows live GPU / CPU / VRAM / shader-compile limits)",
             &mut options.advisor,
         );
 
@@ -2218,13 +2209,13 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
 
         toggle_row(
             ui,
-            "进游戏默认展开详细性能监测面板（F3，进游戏后随时按 F3 开关）",
+            "Open detailed performance panel on launch (F3 toggles live in-game)",
             &mut options.panel,
         );
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("F3 监控层模式（与 F1 同步）："));
-            for &(val, label) in &[("0", "关闭"), ("mini", "迷你帧率条"), ("1", "详细面板")] {
+            ui.label(tokens::caption("F3 overlay mode (synced with F1): "));
+            for &(val, label) in &[("0", "Off"), ("mini", "Mini FPS bar"), ("1", "Full panel")] {
                 let active = if options.perf_overlay.is_empty() {
                     (val == "mini" && options.overlay) || (val == "0" && !options.overlay)
                 } else {
@@ -2238,13 +2229,13 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("监控面板位置："));
+            ui.label(tokens::caption("Panel corner: "));
             for &(val, label) in &[
-                ("", "默认"),
-                ("top-left", "左上"),
-                ("top-right", "右上"),
-                ("bottom-left", "左下"),
-                ("bottom-right", "右下"),
+                ("", "Default"),
+                ("top-left", "Top Left"),
+                ("top-right", "Top Right"),
+                ("bottom-left", "Bottom Left"),
+                ("bottom-right", "Bottom Right"),
             ] {
                 if widgets::pill(ui, options.panel_corner == val, label) {
                     options.panel_corner = val.to_string();
@@ -2253,9 +2244,9 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("面板缩放："));
+            ui.label(tokens::caption("Panel scale: "));
             for &(val, label) in &[
-                ("", "默认"),
+                ("", "Default"),
                 ("60", "60%"),
                 ("80", "80%"),
                 ("100", "100%"),
@@ -2269,7 +2260,7 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("面板不透明度："));
+            ui.label(tokens::caption("Panel opacity: "));
             for &pct in &[0u8, 25, 50, 75, 100] {
                 if widgets::pill(ui, options.panel_opacity == pct, &format!("{pct}%")) {
                     options.panel_opacity = pct;
@@ -2278,19 +2269,19 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("面板配色："));
+            ui.label(tokens::caption("Panel theme: "));
             for &(val, label) in &[
-                ("", "默认"),
-                ("black", "纯黑"),
-                ("graphite", "石墨"),
-                ("navy", "藏青"),
-                ("midnight", "午夜蓝"),
-                ("plum", "梅紫"),
-                ("violet", "紫罗兰"),
-                ("forest", "森绿"),
-                ("petrol", "青蓝"),
-                ("wine", "酒红"),
-                ("brown", "暖棕"),
+                ("", "Default"),
+                ("black", "Black"),
+                ("graphite", "Graphite"),
+                ("navy", "Navy"),
+                ("midnight", "Midnight"),
+                ("plum", "Plum"),
+                ("violet", "Violet"),
+                ("forest", "Forest"),
+                ("petrol", "Petrol"),
+                ("wine", "Wine"),
+                ("brown", "Brown"),
             ] {
                 if widgets::pill(ui, options.panel_color == val, label) {
                     options.panel_color = val.to_string();
@@ -2298,50 +2289,50 @@ fn f2_f3_overlay_card(app: &mut App, ui: &mut Ui) {
             }
         });
         ui.add_space(tokens::XS);
-        toggle_row(ui, "迷你面板显示详细指标（panel_small_detail）", &mut options.panel_small_detail);
+        toggle_row(ui, "Show detailed metrics in mini bar (panel_small_detail)", &mut options.panel_small_detail);
         ui.add_space(tokens::S);
-        ui.label(tokens::caption("F3 面板显示内容（按需勾选，只影响监控显示，不影响画质）："));
+        ui.label(tokens::caption("F3 panel sections (display only, zero quality impact):"));
         ui.add_space(tokens::XS);
-        toggle_row(ui, "帧率与单帧耗时（FPS）", &mut options.panel_fps);
-        toggle_row(ui, "主机模式与版本（Game）", &mut options.panel_game);
-        toggle_row(ui, "分辨率 / DLSS / 光追状态（Picture）", &mut options.panel_picture);
-        toggle_row(ui, "GPU 耗时与绘制数（GPU）", &mut options.panel_gpu);
-        toggle_row(ui, "游戏内存与显存占用（Memory）", &mut options.panel_memory);
-        toggle_row(ui, "CPU 占用与剩余内存（CPU）", &mut options.panel_cpu);
-        toggle_row(ui, "硬件型号概览（Specs）", &mut options.panel_specs);
-        toggle_row(ui, "最近 2 分钟帧率曲线图（Graphs）", &mut options.panel_graphs);
-        toggle_row(ui, "显示监控面板自身耗时（Cost）", &mut options.panel_cost);
+        toggle_row(ui, "FPS & frame time (FPS)", &mut options.panel_fps);
+        toggle_row(ui, "Console mode & build (Game)", &mut options.panel_game);
+        toggle_row(ui, "Resolution / DLSS / RT (Picture)", &mut options.panel_picture);
+        toggle_row(ui, "GPU time & draw calls (GPU)", &mut options.panel_gpu);
+        toggle_row(ui, "Game RAM & VRAM (Memory)", &mut options.panel_memory);
+        toggle_row(ui, "CPU usage & free RAM (CPU)", &mut options.panel_cpu);
+        toggle_row(ui, "Hardware overview (Specs)", &mut options.panel_specs);
+        toggle_row(ui, "2-minute FPS trend graphs (Graphs)", &mut options.panel_graphs);
+        toggle_row(ui, "Show overlay self-cost (Cost)", &mut options.panel_cost);
     });
 }
 
 // ---------------------------------------------------------------------------
-// 分段 4：系统与文件
+// Section 4: System & Files
 // ---------------------------------------------------------------------------
 
 fn window_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title(ui, "启动器窗口行为");
+        card_title(ui, "Launcher Window Behavior");
         toggle_row(
             ui,
-            "启动游戏后把启动器最小化到任务栏",
+            "Minimize launcher to taskbar after game starts",
             &mut app.settings.minimize_on_launch,
         );
         if !app.settings.minimize_on_launch {
             ui.add_space(tokens::XS);
             toggle_row(
                 ui,
-                "启动游戏后保持启动器开启（不自动退出）",
+                "Keep launcher open after game starts (do not auto-exit)",
                 &mut app.settings.keep_open_after_launch,
             );
         }
         explain(
             ui,
-            "开启最小化后，游戏启动时启动器缩到任务栏、暂停背景音乐；游戏退出后自动恢复窗口并反向同步 F1/F2/F3 设置。",
+            "When minimized, music pauses while the game runs; on exit, the launcher restores and reads back F1/F2/F3 changes.",
         );
         ui.add_space(tokens::M);
-        item_heading(ui, "琉璃液态玻璃外观（LiuLi 风格）", "即时生效 · 仅作用于上层控件", theme::brand());
+        item_heading(ui, "LiuLi Liquid Glass Theme", "Live - upper controls only", theme::brand());
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("主题色："));
+            ui.label(tokens::caption("Accent palette: "));
             for (idx, pal) in crate::theme::PALETTES.iter().enumerate() {
                 let selected = app.settings.theme_palette as usize == idx;
                 if widgets::pill(ui, selected, pal.name) {
@@ -2352,8 +2343,8 @@ fn window_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("玻璃强度："));
-            for &(label, val) in &[("弱 (55%)", 0.55_f32), ("标准 (78%)", 0.78_f32), ("强 (92%)", 0.92_f32)] {
+            ui.label(tokens::caption("Glass strength: "));
+            for &(label, val) in &[("Soft (55%)", 0.55_f32), ("Standard (78%)", 0.78_f32), ("Strong (92%)", 0.92_f32)] {
                 let active = (app.settings.glass_opacity - val).abs() < 0.05;
                 if widgets::pill(ui, active, label) {
                     app.settings.glass_opacity = val;
@@ -2363,7 +2354,7 @@ fn window_card(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(tokens::XS);
         ui.horizontal(|ui| {
-            ui.label(tokens::caption("微调透明度"));
+            ui.label(tokens::caption("Fine-tune opacity"));
             let mut op = app.settings.glass_opacity;
             if ui
                 .add(
@@ -2380,27 +2371,27 @@ fn window_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "参考开源「琉璃 LiuLi」iOS 26 液态玻璃规范：背景提供柔和主题色弥散光，顶部悬浮导航栏、主按钮与交互态开关采用四层液态玻璃折射，普通内容卡片保持干净深色哑光不糊字。",
+            "Liquid glass styling inspired by LiuLi: soft ambient glow behind the window, translucent glass on floating bars/primary buttons/toggles, crisp matte cards for readable text.",
         );
     });
 }
 
 fn paths_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "常用日志与配置文件（自动查找）", "反馈问题常用", theme::accent());
+        card_title_with_badge(ui, "Logs & Config Files (auto-located)", "For bug reports", theme::accent());
         explain(
             ui,
-            "遇到闪退或进不去游戏需要发日志排查时，直接点下方两个日志按钮即可自动定位到最新日志所在目录。",
+            "When reporting crashes or startup issues, click the log buttons below to jump straight to the latest logs.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "打开游戏日志文件夹") {
+            if widgets::pill(ui, false, "Open Game Logs") {
                 app.open_game_log_dir();
             }
-            if widgets::pill(ui, false, "打开启动器日志文件夹") {
+            if widgets::pill(ui, false, "Open Launcher Logs") {
                 app.open_launcher_log_dir();
             }
-            if widgets::pill(ui, false, "打开生效键位 (bindings.ini)") {
+            if widgets::pill(ui, false, "Open bindings.ini") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     let data_dir = app
                         .effective_data_dir()
@@ -2418,21 +2409,21 @@ fn paths_card(app: &mut App, ui: &mut Ui) {
                     if file.is_file() {
                         crate::app_update::open_url(&file.display().to_string());
                     } else {
-                        app.notice = Some(format!("没找到 {}", file.display()));
+                        app.notice = Some(format!("Not found: {}", file.display()));
                     }
                 }
             }
-            if widgets::pill(ui, false, "打开 F1 设置 (settings.ini)") {
+            if widgets::pill(ui, false, "Open settings.ini") {
                 if let Some(dir) = app.effective_data_dir() {
                     let file = dir.join("7952987A").join("settings.ini");
                     if file.is_file() {
                         crate::app_update::open_url(&file.display().to_string());
                     } else {
-                        app.notice = Some(format!("尚未生成 {}", file.display()));
+                        app.notice = Some(format!("Not yet created: {}", file.display()));
                     }
                 }
             }
-            if widgets::pill(ui, false, "打开启动器设置目录") {
+            if widgets::pill(ui, false, "Open Launcher Config Dir") {
                 if let Some(dir) = crate::store::current_path()
                     .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
                 {
@@ -2446,11 +2437,11 @@ fn paths_card(app: &mut App, ui: &mut Ui) {
 
 fn music_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title(ui, "背景音乐");
+        card_title(ui, "Background Music");
         let before = app.settings.music;
         toggle_row(
             ui,
-            "进入启动器时自动播放背景音乐（启动游戏后自动暂停）",
+            "Auto-play background music in launcher (pauses when game starts)",
             &mut app.settings.music,
         );
         if before != app.settings.music
@@ -2460,7 +2451,7 @@ fn music_card(app: &mut App, ui: &mut Ui) {
         }
         ui.add_space(tokens::S);
         ui.horizontal(|ui| {
-            ui.label(tokens::caption("音量"));
+            ui.label(tokens::caption("Volume"));
             let mut volume = app.settings.music_volume;
             if ui
                 .add(
@@ -2479,28 +2470,28 @@ fn music_card(app: &mut App, ui: &mut Ui) {
         let count = app.music.tracks().len();
         ui.label(
             RichText::new(if count == 0 {
-                "music 文件夹里还没有曲子。把 mp3 / flac / ogg / wav 放进去，按文件名顺序循环播放。"
+                "No tracks in the music folder yet. Drop mp3 / flac / ogg / wav files in to loop by filename."
                     .to_string()
             } else {
-                format!("music 文件夹里找到 {count} 首，按文件名顺序循环播放。")
+                format!("Found {count} track(s) in music folder; looping by filename.")
             })
             .color(if count == 0 { theme::warn() } else { theme::text_muted() })
             .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
         ui.horizontal(|ui| {
-            if widgets::pill(ui, false, "重新扫描") {
+            if widgets::pill(ui, false, "Rescan") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     app.music.rescan(&root);
                     let count = app.music.tracks().len();
                     app.notice = Some(if count == 0 {
-                        "music 文件夹里没找到能放的曲子（支持 mp3 / flac / ogg / wav）。".into()
+                        "No playable tracks found in music folder (supports mp3 / flac / ogg / wav).".into()
                     } else {
-                        format!("找到 {count} 首。")
+                        format!("Found {count} track(s).")
                     });
                 }
             }
-            if widgets::pill(ui, false, "打开 music 文件夹") {
+            if widgets::pill(ui, false, "Open music Folder") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     let dir = crate::music::folder(&root);
                     let _ = std::fs::create_dir_all(&dir);
@@ -2516,50 +2507,50 @@ fn music_card(app: &mut App, ui: &mut Ui) {
 
 fn userdata_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title(ui, "引擎数据目录与存档备份");
+        card_title(ui, "Engine Data Directory & Save Backup");
         let data_label = app
             .effective_data_dir()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "data\\".into());
-        ui.label(tokens::caption(format!("当前数据目录：{data_label}")));
+        ui.label(tokens::caption(format!("Active data dir: {data_label}")));
         let shown = app
             .user_dir
             .as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "（拿不到 %LOCALAPPDATA%）".into());
-        ui.label(tokens::caption(format!("备份目录位置：{shown}")));
+            .unwrap_or_else(|| "(%LOCALAPPDATA% unavailable)".into());
+        ui.label(tokens::caption(format!("Backup dir: {shown}")));
         explain(
             ui,
-            "存放游戏存档（7952987A\\saves）与 F1 配置文件（settings.ini / menu_style.ini）。更改目录后通过 LARP_DATA_DIR 生效，绝不覆盖目标目录已有存档。",
+            "Stores saves (7952987A\\saves) and F1 configs (settings.ini / menu_style.ini). Applied via LARP_DATA_DIR without overwriting existing saves.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "更改数据/存档目录…") {
+            if widgets::pill(ui, false, "Change Data/Save Dir...") {
                 app.browse_save_dir();
             }
-            if widgets::pill(ui, false, "恢复默认（文档\\data）") {
+            if widgets::pill(ui, false, "Reset Default (Documents\\data)") {
                 app.reset_save_dir();
             }
-            if widgets::pill(ui, false, "打开数据目录") {
+            if widgets::pill(ui, false, "Open Data Dir") {
                 if let Some(dir) = app.effective_data_dir() {
                     let _ = std::fs::create_dir_all(&dir);
                     crate::app_update::open_url(&dir.display().to_string());
                 }
             }
-            if widgets::pill(ui, false, "打开备份文件夹") {
+            if widgets::pill(ui, false, "Open Backup Dir") {
                 if let Some(dir) = &app.user_dir {
                     let _ = std::fs::create_dir_all(dir);
                     crate::app_update::open_url(&dir.display().to_string());
                 }
             }
-            if widgets::pill(ui, false, "立即备份数据") {
+            if widgets::pill(ui, false, "Back Up Data Now") {
                 if let Some(data_dir) = app.effective_data_dir() {
                     match crate::userdata::backup_dir_to_root(&data_dir, "data") {
-                        Ok(0) => app.notice = Some("数据目录已是最新，没有需要复制的文件。".into()),
+                        Ok(0) => app.notice = Some("Data directory is already up to date; no files copied.".into()),
                         Ok(count) => {
-                            app.notice = Some(format!("已备份 {count} 个文件到用户备份目录。"))
+                            app.notice = Some(format!("Backed up {count} file(s) to the backup directory."))
                         }
-                        Err(error) => app.notice = Some(format!("备份失败：{error}")),
+                        Err(error) => app.notice = Some(format!("Backup failed: {error}")),
                     }
                 }
             }
@@ -2567,10 +2558,7 @@ fn userdata_card(app: &mut App, ui: &mut Ui) {
     });
 }
 
-/// 把字节数写成「1.2 GB」这种给人看的单位。
-///
-/// 不用二进制前缀（GiB）：Windows 资源管理器显示的是 1024 进制但叫 GB，
-/// 玩家会拿这个数字和 Explorer 里的对照，叫 GiB 就对不上了。
+/// Format bytes as human-readable KB / MB / GB (matching Windows Explorer base-1024 naming).
 fn humansize(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
@@ -2589,73 +2577,73 @@ fn humansize(bytes: u64) -> String {
 
 pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title(ui, "着色器缓存位置与清理（与 F1 工具页同步）");
+        card_title(ui, "Shader Cache Location & Cleanup (F1 synced)");
         let shown = app
             .cache_dir
             .as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "（未确定）".into());
-        ui.label(tokens::caption(format!("当前位置：{shown}")));
+            .unwrap_or_else(|| "(unknown)".into());
+        ui.label(tokens::caption(format!("Current path: {shown}")));
         if app.cache_info_rx.is_some() {
-            ui.label(tokens::muted("正在统计占用…（文件很多时要几秒）"));
+            ui.label(tokens::muted("Calculating size... (may take a few seconds)"));
         } else {
             match &app.cache_info {
                 Some(info) if info.exists => {
                     ui.label(tokens::body(format!(
-                        "当前占用：{}（{} 个文件）",
+                        "Size: {} ({} files)",
                         humansize(info.bytes),
                         info.files
                     )));
                     for (name, bytes, files) in info.parts.iter().take(4) {
                         ui.label(tokens::caption(format!(
-                            "　· {name}：{}（{files} 个文件）",
+                            "  - {name}: {} ({files} files)",
                             humansize(*bytes)
                         )));
                     }
                 }
                 Some(_) => {
                     ui.label(tokens::muted(
-                        "这个目录还不存在——没预热过着色器，缓存是空的。",
+                        "Folder does not exist yet -- no shaders warmed, cache is empty.",
                     ));
                 }
                 None => {
-                    ui.label(tokens::muted("（未确定缓存目录）"));
+                    ui.label(tokens::muted("(cache directory unknown)"));
                 }
             }
         }
         match app.pipelines {
             Some(ledger) if !ledger.is_empty() => ui.label(tokens::caption(format!(
-                "管线账本：已生成 {} 条（跳过 {} 条）",
+                "Pipeline ledger: {} built ({} skipped)",
                 ledger.made, ledger.failed
             ))),
             Some(ledger) => ui.label(tokens::caption(format!(
-                "管线账本：尚无已生成管线（跳过 {} 条）",
+                "Pipeline ledger: no pipelines built yet ({} skipped)",
                 ledger.failed
             ))),
-            None => ui.label(tokens::caption("管线账本：当前目录尚未产生预热记录")),
+            None => ui.label(tokens::caption("Pipeline ledger: no warmup records in this folder yet")),
         };
         explain(
             ui,
-            "建议把缓存放在本机固态盘（SSD），外接盘或机械盘会让进图与贴图加载变慢。更改目录后会通过 LARP_CACHE_DIR 生效，新缓存将写入所选目录。",
+            "Keep the shader cache on a local SSD; HDDs or USB drives slow loading and texture streaming. Applied via LARP_CACHE_DIR.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "更改缓存目录…") {
+            if widgets::pill(ui, false, "Change Cache Dir...") {
                 app.pick_cache_folder();
             }
-            if widgets::pill(ui, false, "恢复默认位置") {
+            if widgets::pill(ui, false, "Reset Default") {
                 app.reset_cache_folder();
             }
-            if widgets::pill(ui, false, "打开缓存目录") {
+            if widgets::pill(ui, false, "Open Cache Dir") {
                 if let Some(dir) = &app.cache_dir {
                     let _ = std::fs::create_dir_all(dir);
                     crate::app_update::open_url(&dir.display().to_string());
                 }
             }
-            if widgets::pill(ui, false, "刷新占用") {
+            if widgets::pill(ui, false, "Refresh Size") {
                 app.refresh_cache_info();
             }
-            if widgets::secondary_button(ui, !app.is_busy(), "清除着色器缓存").clicked() {
+            if widgets::secondary_button(ui, !app.is_busy(), "Clear Shader Cache").clicked() {
                 app.confirm_clean = true;
             }
             let scanning = app.scanned_caches_rx.is_some();
@@ -2663,9 +2651,9 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                 ui,
                 !scanning && !app.is_busy(),
                 if scanning {
-                    "正在扫描全盘…"
+                    "Scanning drives..."
                 } else {
-                    "全盘检测残留缓存"
+                    "Scan All Drives for Leftovers"
                 },
             )
             .clicked()
@@ -2674,11 +2662,11 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
             }
         });
 
-        // 全盘多盘符残留着色器缓存检测结果（C/D/E/... 及 AppData）
+        // Multi-drive leftover shader cache scan results.
         if app.scanned_caches_rx.is_some() {
             ui.add_space(tokens::S);
             ui.label(tokens::muted(
-                "正在后台扫描 C/D/E 等本机盘符与 AppData 目录中的着色器缓存（仅扫描浅层目录，约 1–3 秒）…",
+                "Scanning local drives (C/D/E/...) and AppData for shader caches in the background (shallow scan, ~1-3 s)...",
             ));
         } else if let Some(list) = app.scanned_caches.clone() {
             ui.add_space(tokens::M);
@@ -2692,16 +2680,16 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                 .sum();
             ui.horizontal_wrapped(|ui| {
                 if list.is_empty() {
-                    ui.label(tokens::body("全盘检测结果：未发现任何着色器缓存目录。"));
+                    ui.label(tokens::body("Scan result: no shader cache directories found."));
                 } else if residual_count == 0 {
                     ui.label(tokens::body(format!(
-                        "全盘检测结果：共发现 {} 处（均为当前使用目录，无其他盘符旧版残留）。",
+                        "Scan result: found {} cache(s) (active directory only, no leftovers).",
                         list.len()
                     )));
                 } else {
                     ui.label(
                         tokens::body(format!(
-                            "全盘检测结果：共发现 {} 处着色器缓存，其中 {} 处为其他目录/盘符的旧版残留（共占 {}）。",
+                            "Scan result: {} cache(s) found, {} leftover(s) on other paths ({} total).",
                             list.len(),
                             residual_count,
                             humansize(residual_bytes)
@@ -2711,19 +2699,19 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                     let clean_all_id = egui::Id::new("cache_clean_all_confirm");
                     let clean_armed: bool = ui.ctx().data(|d| d.get_temp(clean_all_id)).unwrap_or(false);
                     if clean_armed {
-                        if widgets::secondary_button(ui, !app.is_busy(), "确认清理全部残留?")
+                        if widgets::secondary_button(ui, !app.is_busy(), "Confirm Clean All?")
                             .clicked()
                         {
                             ui.ctx().data_mut(|d| d.insert_temp(clean_all_id, false));
                             app.clean_all_residual_caches();
                         }
-                        if widgets::pill(ui, false, "取消") {
+                        if widgets::pill(ui, false, "Cancel") {
                             ui.ctx().data_mut(|d| d.insert_temp(clean_all_id, false));
                         }
                     } else if widgets::secondary_button(
                         ui,
                         !app.is_busy(),
-                        "一键清理全部旧版残留",
+                        "Clean All Leftovers",
                     )
                     .clicked()
                     {
@@ -2732,7 +2720,7 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                 }
             });
             ui.label(tokens::caption(
-                "安全提示：清理仅删除目录内的 pipelines / shaders / dstorage / images 及缓存账本，绝不删除游戏本体、存档或启动器。",
+                "Safety: only deletes pipelines / shaders / dstorage / images and ledger files; never touches game files, saves, or launcher.",
             ));
             ui.add_space(tokens::XS);
             let mut to_clean: Option<std::path::PathBuf> = None;
@@ -2745,9 +2733,9 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             let (badge, badge_color) = if item.is_current {
-                                ("[当前使用中]", theme::good())
+                                ("[Active]", theme::good())
                             } else {
-                                ("[旧版残留]", theme::warn())
+                                ("[Leftover]", theme::warn())
                             };
                             ui.label(
                                 egui::RichText::new(badge)
@@ -2761,14 +2749,14 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
                                     .color(theme::text()),
                             );
                             ui.label(tokens::muted(format!(
-                                "· {}（{} 个文件）",
+                                "- {} ({} files)",
                                 humansize(item.bytes),
                                 item.files
                             )));
-                            if widgets::pill(ui, false, "打开") {
+                            if widgets::pill(ui, false, "Open") {
                                 crate::app_update::open_url(&item.dir.display().to_string());
                             }
-                            if widgets::secondary_button(ui, !app.is_busy(), "安全清理").clicked() {
+                            if widgets::secondary_button(ui, !app.is_busy(), "Clean Safely").clicked() {
                                 to_clean = Some(item.dir.clone());
                             }
                         });
@@ -2783,7 +2771,7 @@ pub(crate) fn cache_card(app: &mut App, ui: &mut Ui) {
 }
 
 // ---------------------------------------------------------------------------
-// 分段 5：进阶与排错（慎改 · 高危/实验/底层参数全部集中收口于此）
+// Section 5: Advanced & Troubleshooting
 // ---------------------------------------------------------------------------
 
 fn advanced_warning_banner(app: &mut App, ui: &mut Ui) {
@@ -2798,7 +2786,7 @@ fn advanced_warning_banner(app: &mut App, ui: &mut Ui) {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("⚠ 进阶与排错区：不懂的开关千万不要全打开！")
+                    RichText::new("⚠ Advanced & Troubleshooting: do not toggle switches you do not need!")
                         .size(tokens::SUBTITLE)
                         .strong()
                         .color(theme::warn()),
@@ -2807,15 +2795,14 @@ fn advanced_warning_banner(app: &mut App, ui: &mut Ui) {
             ui.add_space(tokens::XS);
             ui.label(
                 RichText::new(
-                    "这里的很多开关并不是「开了就画质更好/帧数更高」——部分选项是拿帧率换排错（比如串行翻译、纹理即时复制），\
-                     还有的会触发重译 6 万条着色器或引发画面条纹。普通玩家请保持默认；如果不小心改乱了，直接点下方按钮复原。",
+                    "Many toggles here trade FPS for debugging (e.g. serial translation, eager textures), or invalidate 60k compiled pipelines. Leave defaults unless troubleshooting, or click below to restore recommended settings.",
                 )
                 .size(tokens::CAPTION)
                 .color(theme::text()),
             );
             ui.add_space(tokens::S);
             ui.horizontal_wrapped(|ui| {
-                if widgets::secondary_button(ui, !app.is_busy(), "一键恢复安全推荐默认").clicked() {
+                if widgets::secondary_button(ui, !app.is_busy(), "Restore Safe Recommended Defaults").clicked() {
                     app.apply_recommended_settings();
                 }
             });
@@ -2824,15 +2811,15 @@ fn advanced_warning_banner(app: &mut App, ui: &mut Ui) {
 
 fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "内存防崩与启动策略", "保持默认最稳", theme::good());
+        card_title_with_badge(ui, "Memory Safety & Startup", "Defaults recommended", theme::good());
         let settings = &mut app.settings;
 
         if !app.anticheat.is_empty() {
             explain_warn(
                 ui,
                 &format!(
-                    "⚠ 检测到本机正在运行 {}：若进游戏几秒闪退，请退出反作弊并重启 Windows 后再试。",
-                    app.anticheat.join("、")
+                    "⚠ Detected {} running: if the game crashes seconds after launch, exit anti-cheat and reboot Windows first.",
+                    app.anticheat.join(", ")
                 ),
             );
             ui.add_space(tokens::S);
@@ -2840,46 +2827,46 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
 
         toggle_row(
             ui,
-            "启动前清理系统闲置内存（8 GB / 16 GB 内存推荐开启）",
+            "Clean idle system memory before launch (recommended on 8 / 16 GB RAM)",
             &mut settings.options.clean_memory,
         );
         explain(
             ui,
-            "作用：把其他后台程序占着不用的待机内存还给系统，只清理闲置页，不影响正在运行的软件。",
+            "Returns unused standby pages held by other apps back to Windows without closing running programs.",
         );
         ui.add_space(tokens::S);
 
         toggle_row(
             ui,
-            "跳过人脸重定位与热浪后处理（LARP_LEAVE_OUT，推荐保持开启）",
+            "Skip face & heat-haze post-processing (LARP_LEAVE_OUT, recommended)",
             &mut settings.options.skip_face_heat,
         );
         explain(
             ui,
-            "作用：跳过已知会引发拖影花屏的两个主机后处理过程并提升帧率。关掉可能导致人物面部或热浪区域拖影异常。",
+            "Skips two console passes known to cause ghosting/artifacts and improves FPS.",
         );
         ui.add_space(tokens::S);
         explain(
             ui,
-            "提示：NVIDIA 着色器堆（8GB→1024 / 12–16GB→2048 / 24GB+→4096 MiB）已在「工具箱 → 系统优化」中自动管理，也可在游戏内 F1 → 内存页调整。",
+            "Note: NVIDIA shader heap (8GB->1024 / 12-16GB->2048 / 24GB+->4096 MiB) is managed automatically in Toolbox -> System or F1 -> Memory.",
         );
         ui.add_space(tokens::M);
 
-        ui.label(tokens::body("着色器预编译并发线程").strong());
+        ui.label(tokens::body("Shader Precompile Concurrency").strong());
         ui.add_space(tokens::XS);
         ui.add(
             egui::Slider::new(&mut settings.jobs, 0..=32)
-                .text("预编译线程数（0 = 自动按 CPU 核心数最大化）"),
+                .text("Precompile threads (0 = auto by CPU cores)"),
         );
         explain(
             ui,
-            "保持 0 即可自动使用最佳并发；16 GB 内存机器如果预编译时内存吃紧，可手动调低至 4～8。",
+            "Leave at 0 for automatic scaling; lower to 4-8 on 16 GB RAM PCs if memory gets tight during warmup.",
         );
         ui.add_space(tokens::M);
-        item_heading(ui, "显卡显存总量上限（card_budget，与 F1 内存页同步）", "默认自动", theme::accent());
+        item_heading(ui, "Total VRAM Budget Cap (card_budget, F1 Memory)", "Auto default", theme::accent());
         ui.horizontal_wrapped(|ui| {
             for &(mb, label) in &[
-                (0u32, "默认（自动）"),
+                (0u32, "Default (Auto)"),
                 (4096, "4096 MB"),
                 (6144, "6144 MB"),
                 (8192, "8192 MB"),
@@ -2893,30 +2880,30 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "限制引擎向显卡声明的总显存预算；仅在需要手动压低显存峰值防止爆显存时调整，普通玩家保持默认即可。",
+            "Caps the total VRAM budget reported to the engine; leave on Default unless troubleshooting VRAM spikes.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("NVIDIA 阴影着色器替换 (191ecaed66eea3b1)："));
-            if widgets::pill(ui, settings.options.nvidia_shadow_replace.is_empty(), "默认开启") {
+            ui.label(tokens::caption("NVIDIA Shadow Shader Replace (191ecaed66eea3b1): "));
+            if widgets::pill(ui, settings.options.nvidia_shadow_replace.is_empty(), "Enabled (default)") {
                 settings.options.nvidia_shadow_replace.clear();
             }
-            if widgets::pill(ui, settings.options.nvidia_shadow_replace == "0", "跳过替换（排查阴影黑块/616 驱动）") {
+            if widgets::pill(ui, settings.options.nvidia_shadow_replace == "0", "Skip (troubleshoot blocky shadows)") {
                 settings.options.nvidia_shadow_replace = "0".to_string();
             }
         });
         explain(
             ui,
-            "如在特定 NVIDIA 驱动下出现光影/阴影马赛克黑块，可尝试切换为「跳过替换」对比排查。",
+            "Try Skip if blocky/mosaic shadows appear on specific NVIDIA drivers.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("小物体剔除尺寸（small_cull_threshold，与 F1 同步）："));
+            ui.label(tokens::caption("Small Object Cull Threshold (small_cull_threshold): "));
             for (val, label) in [
-                ("", "默认"),
-                ("1", "1（轻度）"),
-                ("2", "2（6核推荐）"),
-                ("4", "4（强力省核）"),
+                ("", "Default"),
+                ("1", "1 (Light)"),
+                ("2", "2 (6-core rec.)"),
+                ("4", "4 (Aggressive)"),
             ] {
                 if widgets::pill(ui, settings.options.small_cull_threshold == val, label) {
                     settings.options.small_cull_threshold = val.to_string();
@@ -2925,11 +2912,11 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
         });
         explain(
             ui,
-            "跳过屏幕占比极小的远景杂物绘制（即时生效），显著减少主城 CPU 提交数量与 1% Low 掉帧；6 核 CPU 推荐选「2」。",
+            "Skips tiny distant clutter draws immediately, lowering city CPU draw calls and 1% low drops (2 recommended on 6-core CPUs).",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("画质一键预设（点击即刻高亮生效并写入 settings.ini）："));
+            ui.label(tokens::caption("One-click quality presets (writes settings.ini): "));
             let gpu = app.gpu;
             let data_dir = app.effective_data_dir();
             let is_ultra = app.settings.rt_tier == 1
@@ -2941,7 +2928,7 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
                 && !app.settings.options.dlss_rr;
             let busy = app.is_busy();
             ui.add_enabled_ui(!busy, |ui| {
-                if widgets::pill(ui, is_ultra, "极致光追画质（12GB+ · 4.3.3 锐利满光追）") {
+                if widgets::pill(ui, is_ultra, "Ultra RT Preset (12 GB+)") {
                     if let Some(dir) = data_dir.as_deref() {
                         match crate::larp_direct::apply_ultra_rt_preset(
                             dir,
@@ -2953,18 +2940,18 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
                         ) {
                             Ok(()) => {
                                 app.notice = Some(
-                                    "已应用「极致光追画质」：Series X + 完整光追 Ultra+ + 原尺寸贴图 + 质量超分 + 零远景剔除 + 关锐化防衣服闪烁，已写入 settings.ini（切换光追档位建议前往「着色器缓存」预编译）。".into(),
+                                    "Applied Ultra RT Preset (Series X + Full RT Ultra+ + Full textures + Quality upscaler + zero cull + sharpening off) to settings.ini. Consider warming shaders afterward.".into(),
                                 );
                             }
                             Err(e) => {
-                                app.notice = Some(format!("应用「极致光追画质」失败：{e}"));
+                                app.notice = Some(format!("Failed to apply Ultra RT Preset: {e}"));
                             }
                         }
                     } else {
-                        app.notice = Some("请先在「游戏目录」页设置游戏路径后再应用画质预设。".into());
+                        app.notice = Some("Set your game folder on the Files page before applying presets.".into());
                     }
                 }
-                if widgets::pill(ui, is_balanced, "恢复均衡默认画质（8GB 流畅）") {
+                if widgets::pill(ui, is_balanced, "Restore Balanced Default (8 GB)") {
                     if let Some(dir) = data_dir.as_deref() {
                         match crate::larp_direct::reset_ultra_rt_preset(
                             dir,
@@ -2976,116 +2963,107 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
                         ) {
                             Ok(()) => {
                                 app.notice = Some(
-                                    "已恢复「均衡默认画质」：路线 A + 均衡超分 + 高贴图 + 原生软阴影 + 关闭锐化/Mip 偏移，已写入 settings.ini。".into(),
+                                    "Restored Balanced Default Preset (Route A + Balanced upscaler + High textures + soft shadows + sharpening/Mip Bias off) to settings.ini.".into(),
                                 );
                             }
                             Err(e) => {
-                                app.notice = Some(format!("恢复「均衡默认画质」失败：{e}"));
+                                app.notice = Some(format!("Failed to restore Balanced Default Preset: {e}"));
                             }
                         }
                     } else {
-                        app.notice = Some("请先在「游戏目录」页设置游戏路径后再恢复预设。".into());
+                        app.notice = Some("Set your game folder on the Files page before restoring presets.".into());
                     }
                 }
             });
         });
         explain(
             ui,
-            "「极致光追画质」整合了 v4.3.3 高口碑清晰度与完整光追：自动切 Series X + 原尺寸贴图 + 质量超分 + 零远景剔除（0）+ 草地 LOD 1.5 + 光追阴影/BVH Ultra+（N 卡开光线重建），并保持锐化与 Mip 偏移关闭，彻底杜绝 NPC 衣服闪烁与布料摩尔纹。",
+            "Ultra RT Preset sets Series X + Full textures + Quality upscaler + zero culling + Grass LOD 1.5 + RT shadows/BVH Ultra+ (RR on NVIDIA) with sharpening/Mip Bias off to prevent clothing shimmer.",
         );
         ui.add_space(tokens::S);
         toggle_row(
             ui,
-            "ReBAR 显存直写（LARP_HEAP_DIRECT，需 Win11 24H2+ 且开启 Resizable BAR）",
+            "Direct ReBAR VRAM Writes (LARP_HEAP_DIRECT, Win11 24H2+ & ReBAR req.)",
             &mut app.settings.options.heap_direct,
         );
         explain(
             ui,
-            "默认关闭。开启后 CPU 直接通过 PCIe BAR 原地写入显存，减少图形队列等待拷贝队列的停顿；不支持 ReBAR 或非 Win11 24H2+ 的电脑会自动安全回退。",
+            "Off by default. Writes directly through PCIe BAR to reduce copy-queue stalls; safely falls back if unsupported.",
         );
     });
 }
 
 fn quality_fix_and_experimental_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "画面排错与实验性功能", "⚠ 默认全关 · 按需开启", theme::warn());
+        card_title_with_badge(ui, "Rendering Fixes & Experimental", "⚠ Defaults off", theme::warn());
         let options = &mut app.settings.options;
 
         toggle_row(
             ui,
-            "串行翻译（VICTORY_THIN=0）——仅在人物头发变三角扇 / 骨骼错位时开",
+            "Serial translation (VICTORY_THIN=0) -- only for hair triangle fans / bone glitches",
             &mut options.serial_translate,
         );
-        explain_warn(ui, "副作用：关闭并行翻译，会明显掉帧。画面正常切勿开启。");
+        explain_warn(ui, "Side effect: disables parallel translation with a heavy FPS drop. Leave off unless affected.");
         ui.add_space(tokens::S);
 
         toggle_row(
             ui,
-            "纹理即时复制（VICTORY_LAZY_TEXTURES=0）——仅在角色脸部出现彩虹噪点时开",
+            "Eager texture copy (VICTORY_LAZY_TEXTURES=0) -- only for rainbow noise on faces",
             &mut options.eager_textures,
         );
-        explain_warn(ui, "副作用：明显掉帧且大幅增加显存占用。无彩虹噪点切勿开启。");
+        explain_warn(ui, "Side effect: heavy FPS drop and higher VRAM usage. Leave off unless affected.");
         ui.add_space(tokens::S);
 
         toggle_row(
             ui,
-            "瞬态目标显存复用（DARNER_ALIAS_TARGETS=2，实验性）",
+            "Transient target aliasing (DARNER_ALIAS_TARGETS=2, experimental)",
             &mut options.alias_targets,
         );
         explain(
             ui,
-            "作用：8 GB 显卡可省约 430 MB 显存（不重译着色器）。已知风险：少数车漆、玻璃或过场会出现条纹/色边，遇到直接关掉即可。",
+            "Saves ~430 MB VRAM on 8 GB cards without recompiling shaders; may cause striping or fringes on glass/car paint.",
         );
         ui.add_space(tokens::S);
 
-        // 图形堆双胞胎：默认关。够不够格去问 D3D12（`CHECK_D3D12_FEATURE_GPU_UPLOAD_HEAP`），
-        // 不再只看 Windows 版本——24H2 但 BIOS 里 ReBAR 关着一样是「不能用」。
+        // Graphics heap twin: query D3D12 upload heap capability directly.
         let win_build = crate::specs::windows_build();
         let heap = upload_heap_cached();
         let twin_ok = heap_twin_ok(win_build, heap.clone());
         toggle_row(
             ui,
-            "图形堆双胞胎（VICTORY_HEAP_TWIN，实验性，默认关）",
+            "Graphics heap twin (VICTORY_HEAP_TWIN, experimental, off by default)",
             &mut options.heap_twin,
         );
         if !twin_ok {
-            let build = win_build.map_or_else(|| "读不到".to_string(), |b| b.to_string());
+            let build = win_build.map_or_else(|| "unknown".to_string(), |b| b.to_string());
             let why = match &heap {
-                Ok(false) => "系统版本够，但这台机器没有可被 CPU 映射的显存：\
-                    要么 BIOS 里的 Resizable BAR 没开（Above 4G Decoding + Re-Size BAR），\
-                    要么这张卡本身不支持 ReBAR。"
+                Ok(false) => "OS build is new enough, but no CPU-mappable GPU upload heap was exposed: \
+                    enable Above 4G Decoding + Resizable BAR in BIOS (or GPU lacks ReBAR)."
                     .to_string(),
-                Err(e) => format!("查不到：{e}"),
-                Ok(true) => "系统版本不够。".to_string(),
+                Err(e) => format!("Could not query: {e}"),
+                Ok(true) => "Windows build is too old.".to_string(),
             };
             explain_warn(
                 ui,
                 &format!(
-                    "你这台机器开了也没用，建议保持关闭。\n· 当前系统 build {build}（需要 26100 及以上）\n· {why}\n\
-                     引擎在这种情况下建不出副本，却已经把图形堆换成受内核监视的私有内存，\
-                     结果只剩开销、没有收益。"
+                    "Not supported on this PC -- keep off.\n- Windows build: {build} (needs 26100+)\n- {why}\n\
+                     Without an upload heap, the engine pays write-watch overhead with zero benefit."
                 ),
             );
         } else if options.heap_twin {
             explain_warn(
                 ui,
-                "已开启。前提是 BIOS 里的 Resizable BAR 已经打开（Above 4G Decoding + Re-Size BAR）：\
-                 满足时每帧可省十几毫秒；不满足时引擎会打出 \
-                 `no twin ... why=\"the driver has no GPU upload heaps\"`，\
-                 那时这个开关只剩开销，请关掉。开完进一次游戏，看日志里有没有这行。",
+                "Enabled. Confirm Resizable BAR is on in BIOS; if logs report `the driver has no GPU upload heaps`, disable this switch.",
             );
         } else {
             explain(
                 ui,
-                "作用：把游戏的图形堆在显存里建一份副本，GPU 直接读写副本，省掉每帧上万次写缺页\
-                 （作者实测一帧 71 ms → 59 ms）。\
-                 前提是 Windows 11 24H2 + BIOS 里 Resizable BAR 已开启；两个条件缺一个，\
-                 副本建不出来但开销照付，反而更卡。确认自己满足再打开。",
+                "Mirrors the graphics heap in VRAM to eliminate thousands of write faults/frame (author measured 71 -> 59 ms). Requires Win11 24H2 + BIOS ReBAR.",
             );
         }
         ui.add_space(tokens::S);
 
-        item_heading(ui, "采样优先驻留（DARNER_SAMPLED_MARKS）", "⚠ 会重译 6 万条管线！", theme::bad());
+        item_heading(ui, "Sampled Texture Residency (DARNER_SAMPLED_MARKS)", "⚠ Recompiles 60k pipelines!", theme::bad());
         pills(
             ui,
             &mut options.engine_features,
@@ -3095,12 +3073,12 @@ fn quality_fix_and_experimental_card(app: &mut App, ui: &mut Ui) {
         explain_warn(
             ui,
             &format!(
-                "强烈建议保持「关闭」！上游实测连 3090 24 GB 开启都会变慢 ~10.7 ms/帧，且切换它会使现有着色器缓存全部失效、重译 6 万多条管线。（本机显存 {} GB → 当前策略：{}）",
+                "Strongly keep Off! Measured ~10.7 ms/frame slower even on RTX 3090 24 GB and invalidates ~60k cached pipelines. (VRAM {} GB -> active: {})",
                 app.vram_bytes / (1024 * 1024 * 1024),
                 if options.engine_features.for_vram(app.vram_bytes) {
-                    "开启"
+                    "On"
                 } else {
-                    "关闭（推荐）"
+                    "Off (recommended)"
                 }
             ),
         );
@@ -3108,23 +3086,23 @@ fn quality_fix_and_experimental_card(app: &mut App, ui: &mut Ui) {
 
         toggle_row(
             ui,
-            "过场暂停插帧（DARNER_MOVIE_GATE，默认关）",
+            "Pause FG during video/cutscenes (DARNER_MOVIE_GATE, off by default)",
             &mut options.movie_gate,
         );
         explain_warn(
             ui,
-            "副作用：开放世界里广告牌/电视经常解码视频，开启后可能导致整局游戏都不触发插帧！",
+            "Side effect: in-world billboards/TVs also decode video and may keep FG disabled continuously!",
         );
         ui.add_space(tokens::XS);
 
         toggle_row(
             ui,
-            "RTX 40 强开 3X 多帧（DARNER_FORCE_MFG_RTX40，实验性第三方模块）",
+            "Force 3x MFG on RTX 40 (DARNER_FORCE_MFG_RTX40, experimental)",
             &mut options.force_mfg_rtx40,
         );
         toggle_row(
             ui,
-            "实验性 PC FSR 4（DARNER_PC_FSR，仅面向 RX 9000 等新 A 卡，默认关）",
+            "Experimental PC FSR 4 (DARNER_PC_FSR, RX 9000+ GPUs, off by default)",
             &mut options.pc_fsr4,
         );
     });
@@ -3132,33 +3110,33 @@ fn quality_fix_and_experimental_card(app: &mut App, ui: &mut Ui) {
 
 fn advanced_lighting_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "光照与阴影微调（F1 同步）", "进阶微调", theme::text_muted());
+        card_title_with_badge(ui, "Lighting & Shadow Tweaks (F1 synced)", "Advanced", theme::text_muted());
         let options = &mut app.settings.options;
 
         if options.effective_rt() == RtMode::Off && options.ambient {
             toggle_row(
                 ui,
-                "中性探针补光（DARNER_PROBE_NEUTRAL）：无探针数据时用中性灰替代杂色",
+                "Neutral probe fill (DARNER_PROBE_NEUTRAL): replace noisy color probes with neutral gray",
                 &mut options.probe_neutral,
             );
             toggle_row(
                 ui,
-                "伪反射估算（DARNER_AMBIENT_SPECULAR）：无光追时估算环境反射（车身发绿发紫请关）",
+                "Estimated ambient specular (DARNER_AMBIENT_SPECULAR): disable if cars tint green/purple",
                 &mut options.ambient_specular,
             );
             toggle_row(
                 ui,
-                "旧版相机与法线（仅排查老版本光影差异用，默认关）",
+                "Legacy camera & normals (for comparing older builds, off by default)",
                 &mut options.ambient_precise,
             );
             ui.add_space(tokens::XS);
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::caption("雾效亮度上限（DARNER_AMBIENT_AIR）："));
+                ui.label(tokens::caption("Fog brightness cap (DARNER_AMBIENT_AIR): "));
                 for (val, label) in [
-                    ("1", "1.0 (默认)"),
+                    ("1", "1.0 (default)"),
                     ("1.5", "1.5"),
                     ("2", "2.0"),
-                    ("", "无限制"),
+                    ("", "Unlimited"),
                 ] {
                     if widgets::pill(ui, options.ambient_air == val, label) {
                         options.ambient_air = val.to_string();
@@ -3169,16 +3147,16 @@ fn advanced_lighting_card(app: &mut App, ui: &mut Ui) {
         } else {
             explain(
                 ui,
-                "当前已开启光追或已关闭间接光补偿，上述伪光追微调项暂不参与。",
+                "Ray tracing is on or ambient stand-in is off; these tweaks are currently inactive.",
             );
             ui.add_space(tokens::S);
         }
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("暗部阴影提亮（DARNER_SHADOW_LIFT，夜晚太黑可适当调高）："));
+            ui.label(tokens::caption("Shadow lift (DARNER_SHADOW_LIFT): "));
             for pct in [0u8, 10, 20, 30, 50, 70, 100] {
                 let lbl = if pct == 0 {
-                    "关闭".to_string()
+                    "Off".to_string()
                 } else {
                     format!("{pct}%")
                 };
@@ -3191,13 +3169,13 @@ fn advanced_lighting_card(app: &mut App, ui: &mut Ui) {
 
         toggle_row(
             ui,
-            "水体深度光照（DARNER_WATER_LIGHT，默认关：部分显卡水下易出现黑块）",
+            "Water depth lighting (DARNER_WATER_LIGHT, off by default: may show dark blocks)",
             &mut options.water_light,
         );
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("重绘贴图刷新频率（DARNER_PAINTED_EVERY，越高越吃性能）："));
-            for (val, label) in [(0u8, "关闭 (默认)"), (1, "每帧"), (4, "每 4 帧")] {
+            ui.label(tokens::caption("Painted texture refresh (DARNER_PAINTED_EVERY): "));
+            for (val, label) in [(0u8, "Off (default)"), (1, "Every frame"), (4, "Every 4 frames")] {
                 if widgets::pill(ui, options.painted_every == val, label) {
                     options.painted_every = val;
                 }
@@ -3208,13 +3186,13 @@ fn advanced_lighting_card(app: &mut App, ui: &mut Ui) {
 
 fn f1_memory_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "F1 显存流式预算", "与 F1 双向同步", theme::accent());
+        card_title_with_badge(ui, "F1 VRAM Streaming Budget", "Synced with F1", theme::accent());
         let options = &mut app.settings.options;
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("显存流式预算（stream_budget，8 GB 卡默认自动 3400 MB）："));
+            ui.label(tokens::caption("Streaming budget (stream_budget, 8 GB auto 3400 MB): "));
             for (mb, label) in [
-                (0u32, "默认(自动)"),
+                (0u32, "Default (Auto)"),
                 (2600, "2600 MB"),
                 (3000, "3000 MB"),
                 (3400, "3400 MB"),
@@ -3228,46 +3206,46 @@ fn f1_memory_card(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
-        explain(ui, "控制游戏流式贴图与网格预算；8 GB 显存卡默认自动套用 3400 MB（兼顾不爆显存与减少贴图流式拒绝），12 GB+ 可保持默认或调至 4200–5500 MB。");
+        explain(ui, "Controls the streaming texture/mesh budget. 8 GB GPUs auto-use 3400 MB; 12 GB+ can stay on Default or raise to 4200-5500 MB.");
     });
 }
 
 fn f1_pipeline_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "F1 高级管线提交（底层调试）", "⚠ 非排错勿动", theme::bad());
+        card_title_with_badge(ui, "F1 Pipeline Debug Switches", "⚠ Debug only", theme::bad());
         let options = &mut app.settings.options;
         explain(
             ui,
-            "与游戏内 F1 → 高级调试完全同步。默认档已经是最高流畅度且经过大量测试；仅在出现破面/缺块时逐项下调排查。",
+            "Synced with F1 -> Advanced Debug. Defaults are fastest and thoroughly tested; lower only when isolating rendering bugs.",
         );
         ui.add_space(tokens::S);
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("提交中继级数（DARNER_RELAY，默认 2 级）："));
-            for (v, l) in [(2u8, "2 级"), (1, "1 级"), (0, "关闭")] {
+            ui.label(tokens::caption("Submit relay stage (DARNER_RELAY, default 2): "));
+            for (v, l) in [(2u8, "Stage 2"), (1, "Stage 1"), (0, "Off")] {
                 if widgets::pill(ui, options.relay_stage == v, l) {
                     options.relay_stage = v;
                 }
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("显卡顺序步骤（DARNER_CARD_STEPS，默认 2 级）："));
-            for (v, l) in [(2u8, "2 级"), (1, "1 级"), (0, "关闭")] {
+            ui.label(tokens::caption("Card sequence steps (DARNER_CARD_STEPS, default 2): "));
+            for (v, l) in [(2u8, "Stage 2"), (1, "Stage 1"), (0, "Off")] {
                 if widgets::pill(ui, options.card_steps == v, l) {
                     options.card_steps = v;
                 }
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("间接绘制批处理（DARNER_INDIRECT_BATCH，默认 2 级）："));
-            for (v, l) in [(2u8, "2 级"), (1, "1 级"), (0, "关闭")] {
+            ui.label(tokens::caption("Indirect draw batch (DARNER_INDIRECT_BATCH, default 2): "));
+            for (v, l) in [(2u8, "Stage 2"), (1, "Stage 1"), (0, "Off")] {
                 if widgets::pill(ui, options.indirect_batch == v, l) {
                     options.indirect_batch = v;
                 }
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::caption("显卡比对阈值（DARNER_CARD_BUFFERS_MIN_KB）："));
-            for (kb, l) in [(64u32, "64 KB (默认/省CPU)"), (1024, "1024 KB (省显存)")] {
+            ui.label(tokens::caption("Buffer diff threshold (DARNER_CARD_BUFFERS_MIN_KB): "));
+            for (kb, l) in [(64u32, "64 KB (Default / CPU)"), (1024, "1024 KB (VRAM)")] {
                 if widgets::pill(ui, options.card_buffers_min_kb == kb, l) {
                     options.card_buffers_min_kb = kb;
                 }
@@ -3276,27 +3254,27 @@ fn f1_pipeline_card(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::S);
         toggle_row(
             ui,
-            "合并提交段数 8（DARNER_JOIN_PARTS=8，默认开启）",
+            "Join 8 submission parts (DARNER_JOIN_PARTS=8, default on)",
             &mut options.join_parts,
         );
         toggle_row(
             ui,
-            "异步提交线程（DARNER_ASYNC_SUBMIT，默认开启）",
+            "Async submission thread (DARNER_ASYNC_SUBMIT, default on)",
             &mut options.async_submit,
         );
         toggle_row(
             ui,
-            "放置拷贝后直接填充（DARNER_PLACED_FILLS，测试项，默认关）",
+            "Direct fill after placed copy (DARNER_PLACED_FILLS, experimental)",
             &mut options.placed_fills,
         );
         toggle_row(
             ui,
-            "窄化 GPU 同步屏障（DARNER_NARROW_BARRIERS，测试项，默认关，易闪烁）",
+            "Narrow GPU sync barriers (DARNER_NARROW_BARRIERS, experimental, may flicker)",
             &mut options.narrow_barriers,
         );
         toggle_row(
             ui,
-            "常量堆原地驻留（DARNER_PORT_CONSTANTS，测试项，默认关）",
+            "Keep constant heap resident (DARNER_PORT_CONSTANTS, experimental)",
             &mut options.port_constants,
         );
     });
@@ -3304,32 +3282,32 @@ fn f1_pipeline_card(app: &mut App, ui: &mut Ui) {
 
 fn overrides_and_diagnostics_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        card_title_with_badge(ui, "自定义覆盖项与日志级别", "开发者/排错", theme::text_muted());
+        card_title_with_badge(ui, "Custom Overrides & Log Level", "Dev / Debug", theme::text_muted());
 
-        // 自定义覆盖项与实时环境变量弹窗入口
+        // Custom overrides and live env viewer.
         crate::ui_play::advanced(app, ui);
         ui.add_space(tokens::M);
 
-        // 日志级别与跳过进程检查
-        ui.label(tokens::caption("引擎日志详细程度（默认即可，排错时可调高）："));
+        // Log verbosity and process check bypass.
+        ui.label(tokens::caption("Engine log verbosity (raise only when troubleshooting):"));
         pills(ui, &mut app.settings.options.log, &LogLevel::ALL, LogLevel::label);
         ui.add_space(tokens::S);
         toggle_row(
             ui,
-            "跳过游戏进程存活检查",
+            "Skip game process liveness check",
             &mut app.settings.skip_process_check,
         );
-        explain(ui, "仅在精简版系统缺少 tasklist.exe 时开启，普通系统保持关闭即可。");
+        explain(ui, "Only needed on stripped Windows builds lacking tasklist.exe.");
 
         ui.add_space(tokens::M);
         egui::CollapsingHeader::new(
-            RichText::new("实验性：DLSS 5 神经渲染（按 Home 调参）")
+            RichText::new("Experimental: DLSS 5 Neural Rendering (press Home in-game)")
                 .color(theme::warn())
                 .size(tokens::BODY),
         )
         .default_open(app.settings.dlss5_enabled)
         .show(ui, |ui| {
-            explain(ui, "ReShade 引擎内载 · 全系 N/A/I 显卡兼容。");
+            explain(ui, "ReShade engine-loaded - supports NVIDIA, AMD, and Intel GPUs.");
             dlss5_experimental_section(app, ui);
         });
     });
@@ -3343,18 +3321,18 @@ fn dlss5_experimental_section(app: &mut App, ui: &mut Ui) {
     let model_ok = model_mb.is_some();
     let busy = app.dlss5.busy();
     let gpu_plugin = match app.gpu {
-        crate::host::GpuVendor::Nvidia => "NVIDIA 插件",
-        crate::host::GpuVendor::Amd => "AMD 插件",
-        crate::host::GpuVendor::Intel => "Intel Arc 兼容插件",
-        _ => "通用兼容插件",
+        crate::host::GpuVendor::Nvidia => "NVIDIA plugin",
+        crate::host::GpuVendor::Amd => "AMD plugin",
+        crate::host::GpuVendor::Intel => "Intel Arc compat plugin",
+        _ => "Generic compat plugin",
     };
 
     let (badge, badge_color) = match (rt_ok, model_mb) {
-        (false, _) => ("缺少 bin\\dlss5 运行库".to_owned(), theme::bad()),
-        (true, Some(mb)) => (format!("已就绪 {mb:.0} MB · {gpu_plugin}"), theme::good()),
-        (true, None) => (format!("需下载或导入 nvngx_dlssnr.dll · {gpu_plugin}"), theme::warn()),
+        (false, _) => ("Missing bin\\dlss5 runtime".to_owned(), theme::bad()),
+        (true, Some(mb)) => (format!("Ready {mb:.0} MB - {gpu_plugin}"), theme::good()),
+        (true, None) => (format!("Download or import nvngx_dlssnr.dll - {gpu_plugin}"), theme::warn()),
     };
-    item_heading(ui, "DLSS 5 神经渲染（ReShade 引擎内载）", &badge, badge_color);
+    item_heading(ui, "DLSS 5 Neural Rendering (ReShade)", &badge, badge_color);
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(tokens::S, tokens::S);
@@ -3363,13 +3341,13 @@ fn dlss5_experimental_section(app: &mut App, ui: &mut Ui) {
             widgets::toggle(ui, &mut on);
         });
         app.settings.dlss5_enabled = on;
-        // 避免与 VODKA 原生 neural_rendering 冲突
+        // Avoid conflicting with native VODKA neural_rendering.
         app.settings.options.neural_rendering = false;
         ui.label(
             RichText::new(if on && model_ok {
-                "已开启（进游戏按 Home 键呼出 DLSS 5 / ReShade 调参面板）"
+                "Enabled (press Home in-game to open DLSS 5 / ReShade panel)"
             } else {
-                "已关闭（纯净启动）"
+                "Disabled (clean launch)"
             })
             .color(if on && model_ok { theme::warn() } else { theme::text_muted() })
             .size(tokens::BODY),
@@ -3377,17 +3355,17 @@ fn dlss5_experimental_section(app: &mut App, ui: &mut Ui) {
 
         if let Some(dir) = root.as_deref() {
             if !busy {
-                if widgets::pill(ui, false, if model_ok { "重下模型" } else { "下载模型 DLL" }) {
+                if widgets::pill(ui, false, if model_ok { "Re-download Model" } else { "Download Model DLL" }) {
                     app.dlss5.start_download(dir.to_path_buf());
                 }
-                if widgets::pill(ui, false, "本地导入…") {
+                if widgets::pill(ui, false, "Import Local...") {
                     app.dlss5.start_import(dir.to_path_buf());
                 }
                 if model_ok {
                     let del_id = egui::Id::new("dlss5_del_confirm");
                     let armed: bool = ui.ctx().data(|d| d.get_temp(del_id)).unwrap_or(false);
                     if armed {
-                        if widgets::pill(ui, true, "确认删除模型?") {
+                        if widgets::pill(ui, true, "Confirm Delete Model?") {
                             ui.ctx().data_mut(|d| d.insert_temp(del_id, false));
                             app.settings.dlss5_enabled = false;
                             match crate::dlss5::remove_model(dir) {
@@ -3395,14 +3373,14 @@ fn dlss5_experimental_section(app: &mut App, ui: &mut Ui) {
                                 Err(err) => app.dlss5.notice = Some((err, false)),
                             }
                         }
-                        if widgets::pill(ui, false, "取消") {
+                        if widgets::pill(ui, false, "Cancel") {
                             ui.ctx().data_mut(|d| d.insert_temp(del_id, false));
                         }
-                    } else if widgets::pill(ui, false, "删除模型") {
+                    } else if widgets::pill(ui, false, "Delete Model") {
                         ui.ctx().data_mut(|d| d.insert_temp(del_id, true));
                     }
                 }
-            } else if app.dlss5.can_cancel() && widgets::pill(ui, true, "取消下载") {
+            } else if app.dlss5.can_cancel() && widgets::pill(ui, true, "Cancel Download") {
                 app.dlss5.cancel_download();
             }
         }
@@ -3410,7 +3388,7 @@ fn dlss5_experimental_section(app: &mut App, ui: &mut Ui) {
 
     explain(
         ui,
-        "全系显卡兼容：NVIDIA 自动加载 renodx-dlss5-Chs，AMD / Intel Arc 自动加载 dlssnr_amd。启动前按真实绝对路径生成 bin\\ReShade.ini 并由引擎在 D3D12 初始化前直接内载 ReShade64.dll（不覆盖 bin\\dxgi.dll）；模型永久保存在 data\\dlss5\\nvngx_dlssnr.dll，退出游戏不会删除。进游戏按 Home 键调参；若与帧生成或 Menyoo 同时开启遇闪退，请关闭其中一项。",
+        "Works across GPUs: NVIDIA loads renodx-dlss5-Chs; AMD / Intel Arc load dlssnr_amd. Writes bin\\ReShade.ini before launch and loads ReShade64.dll natively (never overwrites dxgi.dll). Model stays in data\\dlss5\\nvngx_dlssnr.dll. Press Home in-game to tune; disable if conflicting with FG or Menyoo.",
     );
 
     if let Some(prog) = &app.dlss5.progress {

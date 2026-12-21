@@ -1,12 +1,12 @@
-//! 引擎级「一键日志深度体检 & 自动修复」分析器。
+//! Engine-level one-click deep log diagnostics and quick-fix analyzer.
 //!
-//! 直接扫描 `%LOCALAPPDATA%\JiangChe VI\logs\game-*.log`（最多读取最近 2 份有效游戏日志），
-//! 零第三方依赖、纯 Rust 极速解析：
-//! - 原生底帧（最低 / 10% 低 / 中位数 / 最高）、`prep_ms`、归一化 `prep_ms / 1k draws`、`draws/frame`；
-//! - 帧生成后端（Direct NGX / Streamline / FSR / XeSS / 关）、`hudless`、雨天修复状态；
-//! - 显存水位、紧缩次数（`compacted`）、`no_room`、`dropped`、内存与虚拟提交（`committed_mb`、`pc_ram_free_mb`）；
-//! - 卡顿（`hitch:`）精确归因（`thin_wait_ms` CPU 交帧等待 vs `gpu_wait_ms` vs `prep_ms`）；
-//! - 自动产出带实测数据支撑的「处方」与一键自动修复动作（[`QuickFix`]），并支持最近两局并排对比。
+//! Scans `%LOCALAPPDATA%\JiangChe VI\logs\game-*.log` (reads up to the 2 most recent valid logs)
+//! with zero extra dependencies in pure Rust:
+//! - Native FPS (min / p10 / median / max), `prep_ms`, normalized `prep_ms / 1k draws`, `draws/frame`;
+//! - Frame generation backend (Direct NGX / Streamline / FSR / XeSS / Off), `hudless`, rain fix state;
+//! - VRAM watermark, `compacted`, `no_room`, `dropped`, RAM, and commit (`committed_mb`, `pc_ram_free_mb`);
+//! - Hitch attribution (`thin_wait_ms` CPU submit wait vs `gpu_wait_ms` vs `prep_ms`);
+//! - Data-backed prescriptions with one-click fixes ([`QuickFix`]) and side-by-side comparison of the last two sessions.
 
 use std::path::{Path, PathBuf};
 
@@ -14,26 +14,26 @@ use crate::telemetry::Severity;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickFix {
-    /// 8 GB 显存掉卡 / 爆显存：纹理降到省显存（Low）并把 3x/4x 帧生成稳锁回 2x。
+    /// 8 GB VRAM crash / out-of-memory: lower textures to Low and lock 3x/4x FG back to 2x.
     LowerTextureAndLock2x,
-    /// 显存高频紧缩：纹理切到「中（降 1 级）」，画质几乎无损且大幅减少紧缩卡顿。
+    /// Frequent VRAM compaction: switch textures to Balanced (1 tier down) with minimal quality loss.
     SwitchToBalancedTexture,
-    /// 解除 30 FPS 静默锁帧：设置帧率上限为 60 FPS。
+    /// Clear silent 30 FPS cap: set FPS cap to 60 FPS.
     Unlock60Fps,
-    /// 隔离 `bin\dxgi.dll`（解决 AMD 预热/运行 0x887A0005 冲突）。
+    /// Quarantine `bin\dxgi.dll` (fixes AMD warm-up/runtime 0x887A0005 conflicts).
     DisableDxgiProxy,
-    /// 清理 `bin\winmm.dll` 残留（防止干扰 RTX 40/50 直连 NGX 或 DLSS 超分）。
+    /// Remove leftover `bin\winmm.dll` (avoids interfering with RTX 40/50 direct NGX or DLSS upscaling).
     CleanStrayWinmm,
 }
 
 impl QuickFix {
     pub fn button_label(self) -> &'static str {
         match self {
-            QuickFix::LowerTextureAndLock2x => "一键降纹理 + 稳锁 2x",
-            QuickFix::SwitchToBalancedTexture => "一键设为均衡纹理",
-            QuickFix::Unlock60Fps => "一键解锁 60 帧",
-            QuickFix::DisableDxgiProxy => "一键隔离 dxgi.dll",
-            QuickFix::CleanStrayWinmm => "一键清理 winmm.dll",
+            QuickFix::LowerTextureAndLock2x => "Lower textures + lock 2x FG",
+            QuickFix::SwitchToBalancedTexture => "Use balanced textures",
+            QuickFix::Unlock60Fps => "Unlock 60 FPS",
+            QuickFix::DisableDxgiProxy => "Quarantine dxgi.dll",
+            QuickFix::CleanStrayWinmm => "Remove winmm.dll",
         }
     }
 }
@@ -85,11 +85,11 @@ impl LogSummary {
     pub fn duration_text(&self) -> String {
         let s = self.duration_secs;
         if s >= 3600 {
-            format!("{} 小时 {} 分", s / 3600, (s % 3600) / 60)
+            format!("{}h {}m", s / 3600, (s % 3600) / 60)
         } else if s >= 60 {
-            format!("{} 分 {} 秒", s / 60, s % 60)
+            format!("{}m {}s", s / 60, s % 60)
         } else {
-            format!("{s} 秒")
+            format!("{s}s")
         }
     }
 }
@@ -102,10 +102,10 @@ pub struct LogDiagBundle {
     pub prescriptions: Vec<Prescription>,
 }
 
-/// 扫描 `log_dir` 内最新的 1–2 份含有效游戏内数据的 `game-*.log`，返回深度体检结果。
+/// Scans the newest 1-2 `game-*.log` files in `log_dir` containing gameplay data.
 pub fn analyze_dir(log_dir: &Path, launcher_dir: Option<&Path>) -> Result<LogDiagBundle, String> {
     let entries = std::fs::read_dir(log_dir)
-        .map_err(|e| format!("无法读取日志目录 {}：{e}", log_dir.display()))?;
+        .map_err(|e| format!("Failed to read log directory {}: {e}", log_dir.display()))?;
 
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
@@ -129,7 +129,7 @@ pub fn analyze_dir(log_dir: &Path, launcher_dir: Option<&Path>) -> Result<LogDia
 
     if files.is_empty() {
         return Err(format!(
-            "目录 {} 中尚未找到 game-*.log（请先启动并进入游戏游玩一会儿）。",
+            "No game-*.log found in {} yet (launch and play briefly first).",
             log_dir.display()
         ));
     }
@@ -148,7 +148,7 @@ pub fn analyze_dir(log_dir: &Path, launcher_dir: Option<&Path>) -> Result<LogDia
     }
 
     let Some(latest) = parsed.first().cloned() else {
-        return Err("最近的 game-*.log 仅有启动画面或预编译记录，尚未采集到游戏内帧率样本。".to_string());
+        return Err("Recent game-*.log files contain only startup or precompile entries; no in-game FPS samples yet.".to_string());
     };
     let previous = parsed.get(1).cloned();
     let prescriptions = diagnose(&latest, launcher_dir);
@@ -197,7 +197,7 @@ fn extract_u64_kv(line: &str, key: &str) -> Option<u64> {
     rest[..end].parse::<u64>().ok()
 }
 
-/// 解析 `larp_gpu::host: 27.1 fps, 36.9 ms/frame (8.0 ms preparing: ...), 6854 draws/frame`
+/// Parses `larp_gpu::host: 27.1 fps, 36.9 ms/frame (8.0 ms preparing: ...), 6854 draws/frame`.
 fn parse_host_fps_line(line: &str) -> Option<(f32, f32, u32)> {
     let tag = "larp_gpu::host:";
     let pos = line.find(tag)?;
@@ -245,7 +245,7 @@ pub fn parse_game_log(path: &Path) -> Result<LogSummary, String> {
             .unwrap_or("game.log")
             .to_string(),
         path: path.to_path_buf(),
-        fg_backend: "未启用".to_string(),
+        fg_backend: "Disabled".to_string(),
         pc_ram_free_min_mb: u64::MAX,
         ..Default::default()
     };
@@ -275,22 +275,22 @@ pub fn parse_game_log(path: &Path) -> Result<LogSummary, String> {
             sum.rain_fix_active = true;
         }
         if line.contains("DLSS frame generation (direct NGX): feature created") {
-            sum.fg_backend = "DLSS-G（直连 NGX）".to_string();
+            sum.fg_backend = "DLSS-G (direct NGX)".to_string();
         } else if line.contains("DLSS frame generation: running") {
-            if sum.fg_backend == "未启用" {
-                sum.fg_backend = "DLSS-G（Streamline）".to_string();
+            if sum.fg_backend == "Disabled" {
+                sum.fg_backend = "DLSS-G (Streamline)".to_string();
             }
             if line.contains("hudless=true") {
                 sum.hudless_active = true;
             }
-        } else if line.contains("FSR frame generation: context made") && sum.fg_backend == "未启用" {
-            sum.fg_backend = "FSR 3 帧生成".to_string();
-        } else if line.contains("XeSS frame generation") && sum.fg_backend == "未启用" {
-            sum.fg_backend = "XeSS 帧生成".to_string();
+        } else if line.contains("FSR frame generation: context made") && sum.fg_backend == "Disabled" {
+            sum.fg_backend = "FSR 3 Frame Gen".to_string();
+        } else if line.contains("XeSS frame generation") && sum.fg_backend == "Disabled" {
+            sum.fg_backend = "XeSS Frame Gen".to_string();
         }
 
         if let Some((fps, prep_ms, draws)) = parse_host_fps_line(&line) {
-            // 排除菜单/加载画面（draws < 1000）
+            // Skip menus and loading screens (draws < 1000).
             if draws >= 1000 {
                 fps_list.push(fps);
                 prep_list.push(prep_ms);
@@ -386,9 +386,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if s.device_removed {
         out.push(Prescription {
             severity: Severity::Error,
-            title: "检测到显卡设备移除（0x887A0005 / TDR 掉卡）".to_string(),
+            title: "GPU device removed detected (0x887A0005 / TDR reset)".to_string(),
             detail: format!(
-                "本局显存峰值 {} MB / 预算 {} MB（no_room={}）。通常是显存打满或外部 dxgi.dll 冲突导致 Windows 重置显卡。",
+                "Peak VRAM was {} MB / {} MB budget (no_room={}). Usually caused by VRAM exhaustion or an external dxgi.dll conflict triggering a Windows GPU reset.",
                 s.vram_peak_mb, s.vram_budget_mb, s.vram_no_room
             ),
             fix: Some(QuickFix::LowerTextureAndLock2x),
@@ -398,9 +398,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if s.locked_30_hint {
         out.push(Prescription {
             severity: Severity::Warn,
-            title: "疑似触发了 30 FPS 静默锁帧".to_string(),
+            title: "Possible silent 30 FPS cap detected".to_string(),
             detail: format!(
-                "本局帧率中位数 {:.1} FPS、最高仅 {:.1} FPS，符合旧版 settings.ini 回退 Xbox 30 帧默认档的特征。",
+                "Median FPS was {:.1} with a max of only {:.1}, matching an older settings.ini falling back to the Xbox 30 FPS default.",
                 s.fps_med, s.fps_max
             ),
             fix: Some(QuickFix::Unlock60Fps),
@@ -410,9 +410,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if !s.device_removed && (s.vram_no_room > 0 || s.vram_compacted >= 8000) {
         out.push(Prescription {
             severity: Severity::Warn,
-            title: format!("显存贴顶触发高频紧缩（{} 次）", s.vram_compacted),
+            title: format!("VRAM near ceiling caused frequent compaction ({} times)", s.vram_compacted),
             detail: format!(
-                "显存峰值 {} / {} MB，触发了 {} 次显存紧缩、{} 次 no_room。虽然未崩溃，但高频搬运显存会抢占 CPU 并制造微卡顿。",
+                "Peak VRAM {} / {} MB with {} compactions and {} no_room events. No crash occurred, but constant eviction uses CPU time and causes micro-stutter.",
                 s.vram_peak_mb, s.vram_budget_mb, s.vram_compacted, s.vram_no_room
             ),
             fix: Some(QuickFix::SwitchToBalancedTexture),
@@ -422,9 +422,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if s.pc_ram_free_min_mb > 0 && s.pc_ram_free_min_mb < 750 {
         out.push(Prescription {
             severity: Severity::Warn,
-            title: format!("系统物理内存逼近见底（最低仅剩 {} MB）", s.pc_ram_free_min_mb),
+            title: format!("System RAM critically low ({} MB free minimum)", s.pc_ram_free_min_mb),
             detail: format!(
-                "虚拟内存提交峰值达到 {:.1} GB。建议关闭浏览器/录屏等大内存程序，防止系统吃分页文件引发大幅掉帧或重启。",
+                "Peak virtual memory commit reached {:.1} GB. Close heavy background apps (browsers, recorders) to avoid page-file thrashing or restarts.",
                 s.commit_peak_mb as f32 / 1024.0
             ),
             fix: None,
@@ -434,9 +434,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if s.hitch_total >= 40 && s.hitch_cpu_wait_pct >= 70 && s.hitch_gpu_wait_pct <= 10 {
         out.push(Prescription {
             severity: Severity::Warn,
-            title: format!("本局主要瓶颈在 CPU 逻辑与提交（占卡顿 {}%）", s.hitch_cpu_wait_pct),
+            title: format!("Primary bottleneck is CPU logic and submission ({}% of hitches)", s.hitch_cpu_wait_pct),
             detail: format!(
-                "本局共记录 {} 次 >65ms 帧尖刺，其中 {}% 耗在等待游戏 CPU 交帧（GPU 等待仅 {}%），每帧绘制峰值 {} draws。此场景下单纯降画质收益有限，建议稳用 2x 帧生成并减少后台高 CPU 程序（如录屏）。",
+                "Recorded {} frame spikes >65ms: {}% spent waiting for game CPU submission (GPU wait only {}%), peak {} draws/frame. Lowering graphics alone helps little; stick to 2x frame gen and close high-CPU background apps.",
                 s.hitch_total, s.hitch_cpu_wait_pct, s.hitch_gpu_wait_pct, s.draws_max
             ),
             fix: None,
@@ -448,16 +448,16 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
         if s.device_removed && bin.join("dxgi.dll").is_file() {
             out.push(Prescription {
                 severity: Severity::Warn,
-                title: "掉卡期间检测到 bin\\dxgi.dll（Menyoo）处于启用状态".to_string(),
-                detail: "如排查 AMD 显卡或 DXGI 代理冲突，可先一键将其安全隔离为 dxgi.dll.disabled 再试。".to_string(),
+                title: "bin\\dxgi.dll (Menyoo) was active during the GPU reset".to_string(),
+                detail: "To rule out AMD or DXGI proxy conflicts, quarantine it as dxgi.dll.disabled and retry.".to_string(),
                 fix: Some(QuickFix::DisableDxgiProxy),
             });
         }
-        if bin.join("winmm.dll").is_file() && s.fg_backend.contains("直连 NGX") {
+        if bin.join("winmm.dll").is_file() && s.fg_backend.contains("direct NGX") {
             out.push(Prescription {
                 severity: Severity::Warn,
-                title: "检测到冗余 bin\\winmm.dll".to_string(),
-                detail: "RTX 40/50 系已原生支持直连 NGX 帧生成，不需要 30 系代理 winmm.dll，建议清理以防冲突。".to_string(),
+                title: "Redundant bin\\winmm.dll detected".to_string(),
+                detail: "RTX 40/50 GPUs support direct NGX frame generation natively without the RTX 30-series winmm.dll proxy. Removing it avoids conflicts.".to_string(),
                 fix: Some(QuickFix::CleanStrayWinmm),
             });
         }
@@ -466,9 +466,9 @@ fn diagnose(s: &LogSummary, launcher_dir: Option<&Path>) -> Vec<Prescription> {
     if out.is_empty() {
         out.push(Prescription {
             severity: Severity::Ok,
-            title: "本局运行状态健康，未检出明显瓶颈或报错".to_string(),
+            title: "Session looks healthy with no major bottlenecks or errors".to_string(),
             detail: format!(
-                "原生底帧中位 {:.1} FPS（10% 低 {:.1} FPS），CPU 准备耗时 {:.2} ms（{:.2} ms/千绘制），显存峰值 {} / {} MB，0 次设备移除。",
+                "Native FPS median {:.1} (10% low {:.1}), CPU prep {:.2} ms ({:.2} ms/1k draws), peak VRAM {} / {} MB, 0 device removals.",
                 s.fps_med,
                 s.fps_p10,
                 s.prep_med_ms,
@@ -524,7 +524,7 @@ mod tests {
         let fixes: Vec<QuickFix> = bundle.prescriptions.iter().filter_map(|p| p.fix).collect();
         assert!(bundle.latest.device_removed);
         assert!(bundle.latest.locked_30_hint);
-        assert!(bundle.latest.fg_backend.contains("直连 NGX"));
+        assert!(bundle.latest.fg_backend.contains("direct NGX"));
         assert_eq!(bundle.latest.vram_compacted, 22357);
         assert_eq!(bundle.latest.pc_ram_free_min_mb, 519);
         assert!(fixes.contains(&QuickFix::LowerTextureAndLock2x));

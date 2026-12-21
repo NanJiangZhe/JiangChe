@@ -673,7 +673,7 @@ fn screenshot_marker_failures_report_unsuccessful() {
             assert_eq!(j.get("Successful").num(), 0.0);
             assert!(result_code(&j) < 0);
         }
-        let (hr, text) = call(mark_screenshot_taken_handler, Some(r#"{"SourceNameInitiatingScreenshot":"中"}"#));
+        let (hr, text) = call(mark_screenshot_taken_handler, Some(r#"{"SourceNameInitiatingScreenshot":"☃"}"#));
         assert_eq!(hr, S_OK);
         let j = parse(&text);
         assert_eq!(j.keys(), ["Successful"]);

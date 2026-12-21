@@ -12,27 +12,27 @@ pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub enum Pick {
     GameFolder,
     XgLibrary,
-    /// Darner 数据文件夹（存档/配置/日志）。
+    /// Darner data folder (saves/config/logs).
     HomeFolder,
-    /// 着色器缓存目录。
+    /// Shader cache directory.
     CacheFolder,
-    /// 自定义存档文件夹（纯定向切换，绝不覆盖目标内已有存档）。
+    /// Custom save folder (pure redirection; never overwrites existing saves at the target).
     SaveFolder,
-    /// 存档：导出成哪个 zip。
+    /// Saves: destination zip to export to.
     SavesExportZip,
-    /// 存档：从哪个 zip 导入。
+    /// Saves: source zip to import from.
     SavesImportZip,
-    /// 存档：从哪个文件夹导入。
+    /// Saves: source folder to import from.
     SavesImportFolder,
 }
 
 /// Checks that `dir` is the game folder.
 pub fn validate_game_folder(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
-        return Err(format!("{} 不是目录", dir.display()));
+        return Err(format!("{} is not a directory", dir.display()));
     }
     if !dir.join(GAME_EXE).is_file() {
-        return Err(format!("在 {} 中找不到 {GAME_EXE}", dir.display()));
+        return Err(format!("{GAME_EXE} not found in {}", dir.display()));
     }
     Ok(())
 }
@@ -76,32 +76,32 @@ pub fn open(kind: Pick, start_in: Option<PathBuf>) -> Receiver<(Pick, Option<Pat
         }
         let chosen = match kind {
             Pick::GameFolder => dialog
-                .set_title("选择包含 game_scarlett_master.exe 的游戏目录")
+                .set_title("Select game folder containing game_scarlett_master.exe")
                 .pick_folder(),
             Pick::HomeFolder => dialog
-                .set_title("选择 Darner 数据文件夹（存放存档/配置/日志）")
+                .set_title("Select Darner data folder (saves/config/logs)")
                 .pick_folder(),
             Pick::CacheFolder => dialog
-                .set_title("选择着色器缓存目录（建议放本机固态盘）")
+                .set_title("Select shader cache directory (local SSD recommended)")
                 .pick_folder(),
             Pick::SaveFolder => dialog
-                .set_title("选择自定义存档文件夹（仅切换读写位置，不会覆盖已有存档）")
+                .set_title("Select custom save folder (switches path only, never overwrites existing saves)")
                 .pick_folder(),
             Pick::XgLibrary => dialog
-                .set_title("选择你的 xg_xs.dll")
+                .set_title("Select your xg_xs.dll")
                 .add_filter("xg_xs.dll", &["dll"])
                 .pick_file(),
             Pick::SavesExportZip => dialog
-                .set_title("把存档导出成一个 zip")
-                .set_file_name("江彻GTA6存档.zip")
-                .add_filter("存档压缩包", &["zip"])
+                .set_title("Export saves to a zip archive")
+                .set_file_name("JiangChe-Saves.zip")
+                .add_filter("Save Archive", &["zip"])
                 .save_file(),
             Pick::SavesImportZip => dialog
-                .set_title("选择要导入的存档 zip")
-                .add_filter("存档压缩包", &["zip"])
+                .set_title("Select save zip archive to import")
+                .add_filter("Save Archive", &["zip"])
                 .pick_file(),
             Pick::SavesImportFolder => dialog
-                .set_title("选择要导入的存档文件夹（里面应有 saves）")
+                .set_title("Select save folder to import (should contain saves)")
                 .pick_folder(),
         };
         let _ = tx.send((kind, chosen));
@@ -134,7 +134,7 @@ mod tests {
         assert!(
             validate_game_folder(&missing)
                 .expect_err("no folder")
-                .contains("不是目录")
+                .contains("is not a directory")
         );
     }
 

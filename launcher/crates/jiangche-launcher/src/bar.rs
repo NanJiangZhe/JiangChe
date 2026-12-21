@@ -1,4 +1,4 @@
-//! 进度条：一根石墨色的填充配一道扫过的高光；长度未知时改用一根滑动的光带。
+//! Progress bar: a graphite-toned fill with a sweeping highlight; when length is unknown, a sliding light band is shown.
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, Stroke, Ui, pos2, vec2};
 
@@ -22,7 +22,7 @@ pub fn sized_bar(ui: &mut Ui, fraction: Option<f32>, text: &str, height: f32) {
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
     let painter = ui.painter().clone();
-    // 轻盈半透磨砂进度条底槽（自动适配亮白/暗黑模式）
+    // Light translucent frosted track background (adapts automatically to light/dark mode).
     painter.rect_filled(rect, radius, theme::track_bg());
     painter.rect_stroke(
         rect,
@@ -47,7 +47,7 @@ pub fn sized_bar(ui: &mut Ui, fraction: Option<f32>, text: &str, height: f32) {
     };
     if let Some((fx0, fx1)) = fill {
         let pal = theme::palette();
-        // 严格按圆角胶囊半圆弧裁剪填充层（左右起止端绝不突出方角！）
+        // Clip the fill strictly to the pill semicircle caps (no protruding square corners).
         if let Some(mesh) = theme::pill_band_mesh(rect.shrink(0.5), fx0, fx1, |t| {
             let c = theme::lerp_color(pal.brand, pal.brand_light, t);
             Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 165)

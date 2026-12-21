@@ -187,12 +187,15 @@ pub(crate) fn host_list<'a>(this: This) -> Option<&'a crate::host::HostList> {
     unsafe { (*this.cast::<List>()).host.as_ref() }
 }
 
-/// (移植自 VIctory-NVIDIA，GPL-3.0-or-later) 在录制 `this` 的那个宿主列表上执行 `work`，
-/// 用于帧生成要在一帧中间插入的工作（记下相机、把这一帧的取景交给插帧器）。
+/// (Ported from VIctory-NVIDIA, GPL-3.0-or-later) Run `work` on the host list recording `this`,
+/// used for frame-generation work inserted mid-frame (recording the camera and handing this frame's
+/// view to the frame generator).
 ///
-/// 与上游的差别：那边把 `work` 排进 thin 的队列、由负责该列表的翻译线程执行（`put_external`）。
-/// 这里把两条路都接上：列表已经有宿主列表（非 thin）就同步执行；还是 thin（录制中、没有宿主
-/// 列表）就把 `work` 排进录制流，翻译线程会在同一个位置执行它，顺序与上游一致。
+/// Difference from upstream: upstream queues `work` on the thin queue to be executed by the
+/// translation thread owning that list (`put_external`). Here both paths are wired up: if `this`
+/// already has a host list (non-thin), run it synchronously; if it is still thin (recording without
+/// a host list yet), queue `work` into the recording stream so the translation thread runs it at
+/// the same position in the same order as upstream.
 #[cfg(windows)]
 pub(crate) fn external(
     this: This,

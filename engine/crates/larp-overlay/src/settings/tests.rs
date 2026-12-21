@@ -249,10 +249,10 @@ fn menu_hud_and_notices_share_background_opacity() {
 #[test]
 fn zh_liquid_glass_presets_render_cleanly() {
     let mut view = page();
-    view.tabs = ["画面", "显示", "操控", "键位绑定", "进阶"].map(String::from).into();
-    view.info.title = "超分辨率引擎".into();
-    view.info.about = "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS。".into();
-    view.info.facts = vec![("生效时机".into(), "立即生效".into()), ("默认值".into(), "DLSS".into())];
+    view.tabs = ["Graphics", "Display", "Controls", "Key bindings", "Advanced"].map(String::from).into();
+    view.info.title = "Upscaler".into();
+    view.info.about = "Choose NVIDIA DLSS, AMD FSR, or Intel XeSS.".into();
+    view.info.facts = vec![("Applies".into(), "Now".into()), ("Default".into(), "DLSS".into())];
     for spec in ["jiangche-dark,accent=4d6bfe", "jiangche-light,accent=4d6bfe"] {
         let theme = Theme::parse(spec);
         let p = view.draw_with_opacity(&theme, 1.0, 80);

@@ -9,7 +9,7 @@ use crate::host::GpuVendor;
 use crate::widgets::{self, Status};
 use crate::{cover, shade, splash, theme, tokens, ui_states};
 
-/// Height of the hero: Apple Studio 单屏全幅主视觉占比，留足呼吸感且不裁剪底部按钮。
+/// Height of the hero: Apple Studio full-bleed proportion leaving breathing room without clipping bottom buttons.
 const HERO_MIN: f32 = 410.0;
 const HERO_MIN_NARROW: f32 = 430.0;
 const HERO_MAX: f32 = 580.0;
@@ -23,7 +23,7 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     session_report_card(app, ui);
     let readiness = home::folder_readiness(app.settings.game_path().is_some(), &app.verify);
     let layers = app.splash.layers(ui.ctx());
-    // 主视觉按自己的时钟循环（10 秒一圈），和启动画面不是同一段片子。
+    // Hero clip loops on its own clock (10 s cycle), separate from the startup splash.
     let clip_time = ui.input(|i| i.time);
     let avail_w = ui.available_width();
     let narrow = avail_w < 1120.0;
@@ -36,10 +36,10 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     child.set_clip_rect(hero.intersect(ui.clip_rect()));
     hero_text(app, &mut child, readiness, narrow);
-    // Apple Studio 纯净标准材质一体化仪表台（4 段 1px 细线分隔，零荧光白边框）
+    // Apple Studio unified 4-segment dock separated by 1 px hairlines.
     ui.add_space(14.0);
     liquid_glass_dock(app, ui);
-    // 仅在真正发现新版、正在下载或更新失败时展开紧凑更新条，平日已在底部状态栏常驻，彻底告别 120px 巨型空卡片。
+    // Show compact update bar only when an update is found, downloading, or failed.
     if matches!(
         app.update,
         crate::app_update::Update::Available(_, _)
@@ -52,8 +52,8 @@ pub fn home(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// v4 Apple 浅色磨砂液态玻璃一体化仪表台：
-/// 一整块通透液态玻璃承载 4 段 1px 细线分隔的硬件画像 / 渲染方案 / 预估帧率 / 自动重调与重算。
+/// v4 Apple light frosted liquid-glass unified dock:
+/// 4 hairline-separated segments for hardware profile / render plan / est. FPS / auto-tune & recompute.
 fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
     let hw = app.hw_report.clone();
     let fps = app.fps_estimate.clone();
@@ -101,12 +101,12 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                 gpu_short
             };
             let screen = if hw.screen_width > 0 && hw.screen_height > 0 {
-                format!(" · 主屏 {}×{}", hw.screen_width, hw.screen_height)
+                format!(" - Display {}x{}", hw.screen_width, hw.screen_height)
             } else {
                 String::new()
             };
             let hw_sub = format!(
-                "{} · {}核{}线程{screen}",
+                "{} - {}C/{}T{screen}",
                 hw.cpu_short, hw.physical_cores, hw.logical_threads
             );
 
@@ -116,7 +116,7 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                 options.framegen.label()
             );
             let plan_sub = format!(
-                "{} · {} · {} · F1 同步",
+                "{} - {} - {} - F1 sync",
                 options.console.label(),
                 options.resolution.label(),
                 crate::larp_direct::rt_tier_short_label(rt_tier),
@@ -129,17 +129,17 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
             };
             let fps_val = format!("{} – {} FPS", est_range.0, est_range.1);
             let cap_txt = match options.fps_cap {
-                crate::options::FpsCap::Unlimited => "不限帧",
-                crate::options::FpsCap::Sixty => "锁 60 FPS",
-                crate::options::FpsCap::Thirty => "锁 30 FPS",
+                crate::options::FpsCap::Unlimited => "Uncapped",
+                crate::options::FpsCap::Sixty => "Cap 60 FPS",
+                crate::options::FpsCap::Thirty => "Cap 30 FPS",
             };
-            let fps_sub = format!("{cap_txt} · {} · 无隐性锁帧", fps.tier_name);
+            let fps_sub = format!("{cap_txt} - {} - no hidden cap", fps.tier_name);
 
             let mut do_recompute = false;
 
             if wide {
                 ui.columns(4, |cols| {
-                    draw_seg(&mut cols[0], "硬件自动调优", &hw_val, &hw_sub);
+                    draw_seg(&mut cols[0], "Auto Hardware Tuning", &hw_val, &hw_sub);
                     let sep1_x = cols[1].max_rect().left() - 8.0;
                     let r1 = cols[1].max_rect();
                     cols[1].painter().vline(
@@ -147,7 +147,7 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                         (r1.top() + 4.0)..=(r1.bottom() - 4.0),
                         Stroke::new(1.0, divider_color),
                     );
-                    draw_seg(&mut cols[1], "当前渲染方案", &plan_val, &plan_sub);
+                    draw_seg(&mut cols[1], "Active Render Plan", &plan_val, &plan_sub);
 
                     let sep2_x = cols[2].max_rect().left() - 8.0;
                     let r2 = cols[2].max_rect();
@@ -156,7 +156,7 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                         (r2.top() + 4.0)..=(r2.bottom() - 4.0),
                         Stroke::new(1.0, divider_color),
                     );
-                    draw_seg(&mut cols[2], "预估 2× 流畅度", &fps_val, &fps_sub);
+                    draw_seg(&mut cols[2], "Est. 2x Smoothness", &fps_val, &fps_sub);
 
                     let sep3_x = cols[3].max_rect().left() - 8.0;
                     let r3 = cols[3].max_rect();
@@ -168,7 +168,7 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                     cols[3].vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         ui.label(
-                            egui::RichText::new("硬件变化自动重调")
+                            egui::RichText::new("Re-tune on HW change")
                                 .size(11.0)
                                 .strong()
                                 .color(theme::text_faint()),
@@ -176,27 +176,27 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             widgets::toggle(ui, &mut app.settings.auto_hw_opt);
-                            if widgets::secondary_button(ui, !busy, "重算").clicked() {
+                            if widgets::secondary_button(ui, !busy, "Recompute").clicked() {
                                 do_recompute = true;
                             }
                         });
                     });
                 });
             } else {
-                draw_seg(ui, "硬件自动调优", &hw_val, &hw_sub);
+                draw_seg(ui, "Auto Hardware Tuning", &hw_val, &hw_sub);
                 ui.add_space(10.0);
-                draw_seg(ui, "当前渲染方案", &plan_val, &plan_sub);
+                draw_seg(ui, "Active Render Plan", &plan_val, &plan_sub);
                 ui.add_space(10.0);
-                draw_seg(ui, "预估 2× 流畅度", &fps_val, &fps_sub);
+                draw_seg(ui, "Est. 2x Smoothness", &fps_val, &fps_sub);
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("硬件变化自动重调")
+                        egui::RichText::new("Re-tune on HW change")
                             .size(12.5)
                             .color(theme::text_muted()),
                     );
                     widgets::toggle(ui, &mut app.settings.auto_hw_opt);
-                    if widgets::secondary_button(ui, !busy, "重算").clicked() {
+                    if widgets::secondary_button(ui, !busy, "Recompute").clicked() {
                         do_recompute = true;
                     }
                 });
@@ -218,7 +218,7 @@ fn liquid_glass_dock(app: &mut App, ui: &mut Ui) {
                 }
                 app.settings.last_hw_fingerprint = app.hw_report.fingerprint();
                 app.notice = Some(format!(
-                    "已按 {}核{}线程 + {} 重新应用最优配置。",
+                    "Re-applied optimal config for {}C/{}T + {}.",
                     app.hw_report.physical_cores,
                     app.hw_report.logical_threads,
                     app.hw_report.gpu_name
@@ -299,7 +299,7 @@ fn paint_hero(
 ) {
     let radius = tokens::radius(tokens::R_HERO);
     let ink = Color32::from_rgb(0x0b, 0x0c, 0x10);
-    // 电影卡片轻柔投影（在浅色磨砂底上呈现 Apple TV+ 级悬浮质感）
+    // Soft cinematic card drop shadow over the light frosted backdrop.
     if theme::is_light() {
         ui.painter().rect_filled(
             hero.translate(vec2(0.0, 10.0)).expand(2.0),
@@ -329,7 +329,7 @@ fn paint_hero(
             }
         }
     }
-    // 全幅边到边铺满主视觉视频，彻底去除旧版左侧 12% 死黑遮罩。
+    // Edge-to-edge full-bleed hero video without the old left dark mask.
     clip.paint_rounded_view(
         ui,
         hero,
@@ -347,7 +347,7 @@ fn paint_hero(
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(interval));
     }
-    // 电影级底部柔光暗角（上 0..0.22 轻压保证顶部胶囊可读；中 0.22..0.46 完全通透；下 0.46..1.0 平滑沉暗衬托底部标题与白胶囊）
+    // Soft cinematic vignette (top 0..0.22 light shade for chips; mid clear; bottom 0.46..1.0 darkened for title and CTA).
     let vignette = shade::rounded_vertical(hero, f32::from(tokens::R_HERO), |t| {
         let alpha = if t < 0.22 {
             let k = (t / 0.22).clamp(0.0, 1.0);
@@ -382,7 +382,7 @@ fn paint_hero(
 fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
     let inner = ui.max_rect();
 
-    // 1. 顶部区：至多 2 颗极简磨砂状态胶囊（彻底告别 5 颗胶囊横穿画面）
+    // 1. Top strip: at most 2 minimal frosted status chips.
     let top_rect = Rect::from_min_max(
         inner.min,
         pos2(inner.right(), (inner.top() + 40.0).min(inner.bottom())),
@@ -393,7 +393,7 @@ fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
         status_chips(app, ui, readiness);
     });
 
-    // 2. 底部区：显式预留底部高度并垂直居中，数学上彻底杜绝按钮被裁切！
+    // 2. Bottom strip: fixed reserved height, vertically centered so buttons never clip.
     let bot_h = if narrow { 132.0 } else { 84.0 };
     let bot_rect = Rect::from_min_max(
         pos2(inner.left(), (inner.bottom() - bot_h).max(top_rect.bottom() + 8.0)),
@@ -403,7 +403,7 @@ fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
 
     let options = app.settings.options.clone();
     let up_label = match options.upscaler {
-        crate::options::UpscalerKind::Off => "无超分",
+        crate::options::UpscalerKind::Off => "No Upscale",
         crate::options::UpscalerKind::Dlss if app.gpu == GpuVendor::Nvidia => "DLSS",
         crate::options::UpscalerKind::Fsr => "AMD FSR",
         crate::options::UpscalerKind::Xess => "Intel XeSS",
@@ -414,7 +414,7 @@ fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
         },
     };
     let summary = format!(
-        "{} · {} · {} · {} · {} · 与游戏内 F1 双向同步",
+        "{} - {} - {} - {} - {} - synced with in-game F1",
         options.console.label(),
         options.resolution.label(),
         up_label,
@@ -458,7 +458,7 @@ fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
         });
     } else {
         bot_ui.horizontal_centered(|ui| {
-            // 左下：JiangChe GTA VI 标题 + 单行配置摘要
+            // Bottom-left: JiangChe GTA VI title + single-line config summary
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.label(
@@ -495,7 +495,7 @@ fn hero_text(app: &mut App, ui: &mut Ui, readiness: Readiness, narrow: bool) {
 }
 
 fn status_chips(app: &App, ui: &mut Ui, readiness: Readiness) {
-    // 合并显卡 + 缓存 + 目录状态为 1 颗高信息密度状态胶囊（悬停展示完整明细），保持画面极致克制
+    // Merge GPU + cache + folder status into one dense status chip (full details on hover).
     let (status, short_txt) = match (app.gpu, readiness, app.cache_ready) {
         (GpuVendor::Unknown, _, _) => (Status::Warn, "No GPU Detected"),
         (_, Readiness::Problem, _) => (Status::Bad, "Game Folder Issue"),
@@ -528,24 +528,24 @@ fn status_chips(app: &App, ui: &mut Ui, readiness: Readiness) {
     let tip = format!("GPU: {gpu_detail}\nCache: {cache_detail}\nFolder: {dir_detail}");
     widgets::hero_chip(ui, status, short_txt, &tip);
 
-    // 若检测到内核反作弊或高显存后台进程，合并为 1 颗安静的提醒胶囊（悬停看具体进程名与建议）
+    // Merge kernel anti-cheat and high-VRAM background process warnings into one quiet chip.
     let mut warns = Vec::new();
     if !app.anticheat.is_empty() && !app.settings.options.read_bounce {
         warns.push(format!(
-            "内核反作弊：{}（可能引起 0x80000003 断点闪退，建议退出并重启 Windows）",
-            app.anticheat.join("、")
+            "Kernel anti-cheat: {} (may cause 0x80000003 breakpoint crash; quit and restart Windows)",
+            app.anticheat.join(", ")
         ));
     }
     if !app.vram_hogs.is_empty() {
         let vram_gb = crate::specs::round_gb(app.vram_bytes);
         warns.push(format!(
-            "高显存后台：{}（当前显存约 {} GB，游戏前关闭可减少进城卡顿）",
-            app.vram_hogs.join("、"),
+            "High-VRAM background: {} (~{} GB VRAM; closing before launch reduces traversal stutter)",
+            app.vram_hogs.join(", "),
             vram_gb
         ));
     }
     if !warns.is_empty() {
-        widgets::hero_chip(ui, Status::Warn, "后台环境提醒", &warns.join("\n"));
+        widgets::hero_chip(ui, Status::Warn, "Background Warning", &warns.join("\n"));
     }
 }
 
@@ -562,7 +562,7 @@ fn press_play(app: &mut App, readiness: Readiness) {
     }
 }
 
-/// 检测到上次游戏异常退出时在首页展示「安全模式启动」与「导出脱敏诊断包」引导条。
+/// Banner shown on the home page after an abnormal game exit, offering Safe Mode Launch and diagnostic export.
 fn crash_safe_launch_banner(app: &mut App, ui: &mut Ui) {
     let Some(reason) = app.last_crash_reason.clone() else {
         return;
@@ -572,10 +572,10 @@ fn crash_safe_launch_banner(app: &mut App, ui: &mut Ui) {
     let mut do_dismiss = false;
     let busy = app.is_busy();
     let exporting = app.diag_export_rx.is_some();
-    ui_states::outcome_card(ui, Status::Warn, "检测到上次游戏异常退出", &reason, |ui| {
+    ui_states::outcome_card(ui, Status::Warn, "Previous game exit was abnormal", &reason, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        if widgets::glow_button(ui, !busy, "安全模式启动（排错）", vec2(170.0, 34.0), false)
-            .on_hover_text("本次临时关闭第三方 Mod、帧生成、光线重构、社区实验优化与 DLSS 5（不改动已保存设置）")
+        if widgets::glow_button(ui, !busy, "Safe Mode Launch", vec2(170.0, 34.0), false)
+            .on_hover_text("Temporarily disables third-party mods, frame gen, ray reconstruction, experimental tweaks, and DLSS 5 (saved settings stay unchanged)")
             .clicked()
         {
             do_safe_launch = true;
@@ -584,16 +584,16 @@ fn crash_safe_launch_banner(app: &mut App, ui: &mut Ui) {
             ui,
             !exporting,
             if exporting {
-                "正在打包…"
+                "Packing..."
             } else {
-                "导出脱敏诊断包"
+                "Export Diagnostics"
             },
         )
         .clicked()
         {
             do_export = true;
         }
-        if widgets::secondary_button(ui, true, "忽略").clicked() {
+        if widgets::secondary_button(ui, true, "Ignore").clicked() {
             do_dismiss = true;
         }
     });
@@ -607,7 +607,7 @@ fn crash_safe_launch_banner(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// 退出游戏后在首页展示精简快捷条，点击直达「性能诊断」完整波形与归因页面。
+/// Compact strip shown after exiting the game, linking straight to the full Diagnostics page.
 fn session_report_card(app: &mut App, ui: &mut Ui) {
     let Some(report) = app.last_session_report.clone() else {
         return;
@@ -621,7 +621,7 @@ fn session_report_card(app: &mut App, ui: &mut Ui) {
                 .causes
                 .first()
                 .map(|c| c.title.as_str())
-                .unwrap_or("已生成诊断报告");
+                .unwrap_or("Diagnostic report generated");
             let color = report
                 .causes
                 .first()
@@ -633,23 +633,23 @@ fn session_report_card(app: &mut App, ui: &mut Ui) {
                 .unwrap_or(theme::text());
             ui.label(
                 egui::RichText::new(format!(
-                    "● 本次游玩诊断（{}）：{lead}",
+                    "* Session diagnostics ({}): {lead}",
                     report.duration_text()
                 ))
                 .strong()
                 .color(color),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("关闭").clicked() {
+                if ui.small_button("Close").clicked() {
                     dismiss = true;
                 }
-                if ui.small_button("查看完整图表与归因 →").clicked() {
+                if ui.small_button("View Charts & Findings ->").clicked() {
                     open_diag = true;
                 }
                 if ui
                     .add_enabled(
                         app.diag_export_rx.is_none(),
-                        egui::Button::new("导出诊断包").small(),
+                        egui::Button::new("Export Bundle").small(),
                     )
                     .clicked()
                 {

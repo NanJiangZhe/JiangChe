@@ -30,16 +30,16 @@ pub fn folder_readiness(has_path: bool, verify: &Verify) -> Readiness {
 /// The text of the hero button.
 pub fn play_label(readiness: Readiness, busy: bool, verifying: bool) -> &'static str {
     if verifying {
-        return "正在检查游戏目录…";
+        return "Checking game folder...";
     }
     if busy {
-        return "正在启动…";
+        return "Launching...";
     }
     match readiness {
-        Readiness::Ready => "启动游戏",
-        Readiness::NeedsFolder => "选择游戏目录",
-        Readiness::NeedsCheck => "检查游戏目录",
-        Readiness::Problem => "修复游戏目录",
+        Readiness::Ready => "Launch Game",
+        Readiness::NeedsFolder => "Select Game Folder",
+        Readiness::NeedsCheck => "Check Game Folder",
+        Readiness::Problem => "Repair Game Folder",
     }
 }
 
@@ -102,15 +102,15 @@ mod tests {
 
     #[test]
     fn the_button_says_what_comes_next() {
-        assert_eq!(play_label(Readiness::Ready, false, false), "启动游戏");
-        assert_eq!(play_label(Readiness::Ready, true, false), "正在启动…");
+        assert_eq!(play_label(Readiness::Ready, false, false), "Launch Game");
+        assert_eq!(play_label(Readiness::Ready, true, false), "Launching...");
         assert_eq!(
             play_label(Readiness::NeedsFolder, false, false),
-            "选择游戏目录"
+            "Select Game Folder"
         );
         assert_eq!(
             play_label(Readiness::NeedsCheck, true, true),
-            "正在检查游戏目录…"
+            "Checking game folder..."
         );
     }
 
@@ -120,7 +120,7 @@ mod tests {
         assert!(!cache_filled(Some(dir.path())));
         std::fs::write(dir.path().join("a.bin"), b"x").expect("write");
         assert!(cache_filled(Some(dir.path())));
-        assert!(!cache_filled(Some(&dir.path().join("缺失"))));
+        assert!(!cache_filled(Some(&dir.path().join("missing"))));
         assert!(!cache_filled(None));
     }
 }

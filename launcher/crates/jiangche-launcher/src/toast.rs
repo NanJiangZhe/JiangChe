@@ -90,14 +90,14 @@ pub fn classify(text: &str) -> Kind {
         "no cache folder",
         "refused",
         "error",
-        "无法",
-        "失败",
-        "未找到",
-        "找不到",
-        "未能",
-        "退出代码",
-        "请先填写",
-        "正在运行。请先关闭",
+        "unable to",
+        "cannot",
+        "failed",
+        "not found",
+        "missing",
+        "exit code",
+        "please fill in",
+        "already running",
     ];
     if failed.iter().any(|w| lower.contains(w)) {
         Kind::Error
@@ -106,11 +106,11 @@ pub fn classify(text: &str) -> Kind {
         "removed",
         "exited normally",
         "saved",
-        "已保存",
-        "已清除",
-        "完成",
-        "已生成",
-        "正常退出",
+        "cleared",
+        "complete",
+        "completed",
+        "generated",
+        "exited cleanly",
     ]
     .iter()
     .any(|w| lower.contains(w))
@@ -136,9 +136,9 @@ mod tests {
         assert_eq!(classify("Could not run: boom"), Kind::Error);
         assert_eq!(classify("Type the game folder first."), Kind::Error);
         assert_eq!(classify("No shader cache to remove."), Kind::Info);
-        assert_eq!(classify("着色器预加载完成。"), Kind::Success);
-        assert_eq!(classify("无法保存设置：访问被拒绝"), Kind::Error);
-        assert_eq!(classify("已取消启动。"), Kind::Info);
+        assert_eq!(classify("Shader preload complete."), Kind::Success);
+        assert_eq!(classify("Unable to save settings: access denied"), Kind::Error);
+        assert_eq!(classify("Launch cancelled."), Kind::Info);
     }
 
     #[test]

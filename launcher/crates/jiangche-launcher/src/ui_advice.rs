@@ -1,8 +1,7 @@
-//! 「画质建议」页（宽屏重构版）：
-//! - 顶部双列看板：综合评分 + 显卡/CPU/内存可视化瓶颈条 | 本机配置 + 实时系统体检 + 社区实测；
-//! - 四套一键场景方案（均衡推荐 / 极致流畅 / 清晰画质 / 旗舰拍照），小白按需求直接点；
-//! - 四大清爽子分页（逐项推荐详解 / 系统与 BIOS 提帧清单 / 各档显卡速查 / 画面与帧率排错速查），
-//!   彻底告别拥挤窄表格与一页堆太长的问题。
+//! Advice & Graphics Recommendations page (widescreen layout):
+//! - Top 2-column dashboard: bottleneck score + GPU/CPU/RAM bars | hardware summary + system checks + community data;
+//! - One-click scenario presets (Recommended / Max Smoothness / Crisp Visuals / Flagship Native);
+//! - Four clean sub-tabs (Breakdown / System & BIOS / GPU Tier Guide / Troubleshooting).
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Stroke, Ui, vec2};
 
@@ -31,33 +30,33 @@ impl AdviceTab {
 
     fn label(self) -> &'static str {
         match self {
-            AdviceTab::Details => "逐项推荐详解",
-            AdviceTab::SystemGuide => "系统与 BIOS 提帧清单",
-            AdviceTab::TierGuide => "各档显卡推荐速查",
-            AdviceTab::Troubleshoot => "画面与帧率排错速查",
+            AdviceTab::Details => "Detailed Breakdown",
+            AdviceTab::SystemGuide => "System & BIOS Checklist",
+            AdviceTab::TierGuide => "GPU Tier Guide",
+            AdviceTab::Troubleshoot => "Troubleshooting",
         }
     }
 
     fn subtitle(self) -> &'static str {
         match self {
             AdviceTab::Details => {
-                "把本机推荐配置拆成「画质清晰度」「流畅与显存」「默认优化与实验风险」三块讲透，不再挤在一张窄表里。"
+                "Breaks your recommended setup into Rendering & Clarity, Smoothness & VRAM, and Safety & Experimental choices."
             }
             AdviceTab::SystemGuide => {
-                "比改画质更关键的硬件/系统级优化：Resizable BAR、HAGS、虚拟内存、电源计划、SSD 与后台清理。"
+                "Hardware and OS tweaks that often matter more than graphics settings: Resizable BAR, HAGS, pagefile, power plan, SSD, and background apps."
             }
             AdviceTab::TierGuide => {
-                "按显卡显存（8 GB / 12 GB / 16 GB / 24 GB+ / A卡与I卡）横向对照参考档位、预期帧数与避坑点。"
+                "Side-by-side reference settings, expected FPS, and pitfalls across 8 GB / 12 GB / 16 GB / 24 GB+ NVIDIA, AMD, and Intel GPUs."
             }
             AdviceTab::Troubleshoot => {
-                "遇到画面糊、掉帧、发白闪退、阴影方块、黑边或修改器不弹出？按症状直接找对应开关。"
+                "Blurry visuals, stuttering, white screens, crashes, blocky shadows, black bars, or trainer not opening? Find the exact fix by symptom."
             }
         }
     }
 }
 
 pub fn advice(app: &mut App, ui: &mut egui::Ui) {
-    // 社区数据与系统自检均走后台异步缓存，避免切到「画质建议」页时阻塞 UI 主线程。
+    // Poll community data and system checks asynchronously so opening this tab never stalls the UI.
     app.poll_portwatch();
     app.ensure_toolbox_async();
     let checks = app.toolbox.clone().unwrap_or_default();
@@ -71,13 +70,13 @@ pub fn advice(app: &mut App, ui: &mut egui::Ui) {
 
     ui_pages::header(
         ui,
-        "画质建议",
-        "全面检测本机 6 项核心硬件，按 v10 引擎纸面性能曲线推断预期帧率，并一键套用为本机量身定制的推荐配置。",
+        "Graphics Advice",
+        "Checks 6 core hardware specs, estimates expected FPS from the v10 engine curve, and applies a tailored preset in one click.",
     );
 
     let wide = ui.available_width() >= 860.0;
 
-    // 1. 顶部双列看板（零重复）：左列评分 + v10 纸面帧率推断 + 一键专属推荐，右列 6 项硬件检测 + 系统快速体检。
+    // 1. Top 2-column dashboard: score + FPS estimate + one-click apply | 6-item hardware + quick checks.
     if wide {
         ui.columns(2, |cols| {
             score_card(app, &mut cols[0], &advice);
@@ -100,12 +99,12 @@ pub fn advice(app: &mut App, ui: &mut egui::Ui) {
 
     ui.add_space(tokens::L);
 
-    // 2. 四套一键场景预设（宽松卡片，不挤成一排按钮）。
+    // 2. One-click scenario presets.
     preset_scenarios(app, ui, &machine, &advice, wide);
 
     ui.add_space(tokens::L);
 
-    // 3. 四大内容子分页：信息量大但每一屏都很清爽。
+    // 3. Four sub-tabs for detailed reading.
     let tab_id = egui::Id::new("advice_active_subtab");
     let mut active_tab: AdviceTab = ui
         .ctx()
@@ -120,13 +119,13 @@ pub fn advice(app: &mut App, ui: &mut egui::Ui) {
             active_tab = picked;
         }
         ui.add_space(tokens::S);
-        if widgets::secondary_button(ui, true, "在线测帧率 ↗").clicked() {
+        if widgets::secondary_button(ui, true, "FPS Test ↗").clicked() {
             crate::app_update::open_url("https://portwatch-vi.xyz/fps/");
         }
-        if widgets::secondary_button(ui, true, "帧率排行榜 ↗").clicked() {
+        if widgets::secondary_button(ui, true, "FPS Leaderboard ↗").clicked() {
             crate::app_update::open_url("https://portwatch-vi.xyz/");
         }
-        if widgets::secondary_button(ui, true, "去「启动设置」→").clicked() {
+        if widgets::secondary_button(ui, true, "Open Launch Settings ->").clicked() {
             app.settings_open = false;
             app.tab = Tab::Play;
         }
@@ -167,7 +166,7 @@ pub fn advice(app: &mut App, ui: &mut egui::Ui) {
 }
 
 // ---------------------------------------------------------------------------
-// 通用小组件
+// Shared helper widgets
 // ---------------------------------------------------------------------------
 
 fn badge(ui: &mut Ui, text: &str, color: Color32) {
@@ -212,13 +211,13 @@ fn status_row(ui: &mut Ui, ok: bool, warn_only: bool, label: &str, detail: &str)
 }
 
 // ---------------------------------------------------------------------------
-// 1. 顶部看板卡片
+// 1. Top dashboard cards
 // ---------------------------------------------------------------------------
 
 fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::subtitle("本机性能短板评估"));
+            ui.label(tokens::subtitle("Bottleneck Score"));
             ui.add_space(tokens::XS);
             badge(ui, advice.tier, theme::accent());
         });
@@ -239,7 +238,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
                         .color(score_color),
                 );
                 ui.label(
-                    RichText::new("短板得分 / 100")
+                    RichText::new("Bottleneck score / 100")
                         .size(tokens::CAPTION)
                         .color(theme::text_muted()),
                 );
@@ -256,7 +255,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
                 );
                 ui.add_space(tokens::XS);
                 ui.label(
-                    RichText::new("评分取显卡、CPU、内存三项里的最弱一环（木桶效应），避免大内存掩盖小显存瓶颈。")
+                    RichText::new("Score equals the weakest component among GPU, CPU, and RAM so abundant RAM never hides a low-VRAM bottleneck.")
                         .size(tokens::CAPTION)
                         .color(theme::text_faint()),
                 );
@@ -283,11 +282,11 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
             ui.horizontal(|ui| {
                 ui.label(tokens::body(part.name).strong());
                 if is_weak {
-                    badge(ui, "当前短板", theme::warn());
+                    badge(ui, "Bottleneck", theme::warn());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
-                        RichText::new(format!("{}/{}（{}%）", part.points, part.max, pct))
+                        RichText::new(format!("{}/{} ({}%)", part.points, part.max, pct))
                             .size(tokens::CAPTION)
                             .color(if is_weak { theme::warn() } else { theme::text_muted() }),
                     );
@@ -314,7 +313,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
                 .show(ui, |ui| {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(format!("⚠ 显存临界提醒：{caution}"))
+                            RichText::new(format!("⚠ VRAM caution: {caution}"))
                                 .size(tokens::CAPTION)
                                 .color(theme::text()),
                         )
@@ -323,21 +322,21 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
                 });
         }
 
-        // 融合：v10 引擎纸面帧率推断 + 一键应用本机专属推荐配置（零重复卡片）
+        // Combined v10 engine FPS estimate + one-click tailored recommendation.
         ui.add_space(tokens::M);
         hairline(ui);
         ui.add_space(tokens::M);
         let est = app.fps_estimate.clone();
         let rec = app.hw_rec.clone();
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::body("v10 引擎纸面帧率推断").strong());
+            ui.label(tokens::body("v10 Engine FPS Estimate").strong());
             badge(ui, est.tier_name, theme::brand());
         });
         ui.add_space(tokens::XS);
         ui.add(
             egui::Label::new(
                 RichText::new(format!(
-                    "· Series S 1080p：原生 {}–{} FPS  /  2x 插帧 {}–{} FPS",
+                    "- Series S 1080p: native {}-{} FPS  /  2x FG {}-{} FPS",
                     est.series_s_1080p_native.0,
                     est.series_s_1080p_native.1,
                     est.series_s_1080p_fg2x.0,
@@ -351,7 +350,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         ui.add(
             egui::Label::new(
                 RichText::new(format!(
-                    "· Series X 1080p：原生 {}–{} FPS  /  2x 插帧 {}–{} FPS",
+                    "- Series X 1080p: native {}-{} FPS  /  2x FG {}-{} FPS",
                     est.series_x_1080p_native.0,
                     est.series_x_1080p_native.1,
                     (est.series_x_1080p_native.0 as f32 * 1.78).round() as u32,
@@ -365,7 +364,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         ui.add(
             egui::Label::new(
                 RichText::new(format!(
-                    "· Series X 2K (1440p)：原生 {}–{} FPS  /  2x 插帧 {}–{} FPS",
+                    "- Series X 2K (1440p): native {}-{} FPS  /  2x FG {}-{} FPS",
                     est.series_x_2k_native.0,
                     est.series_x_2k_native.1,
                     est.series_x_2k_fg2x.0,
@@ -379,7 +378,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         ui.add_space(tokens::XS);
         ui.add(
             egui::Label::new(
-                RichText::new(format!("瓶颈提示：{}", est.bottleneck_note))
+                RichText::new(format!("Bottleneck note: {}", est.bottleneck_note))
                     .size(tokens::CAPTION)
                     .color(theme::warn()),
             )
@@ -388,7 +387,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         ui.add_space(tokens::XS);
         ui.add(
             egui::Label::new(
-                RichText::new(format!("专属推荐：{}", rec.summary_line))
+                RichText::new(format!("Tailored pick: {}", rec.summary_line))
                     .size(tokens::CAPTION)
                     .color(theme::text_muted()),
             )
@@ -398,7 +397,7 @@ fn score_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         if widgets::glow_button(
             ui,
             !app.is_busy(),
-            "一键应用本机专属推荐配置",
+            "Apply Recommended Settings",
             vec2(220.0, 38.0),
             false,
         )
@@ -413,13 +412,13 @@ fn hardware_and_checks_card(app: &mut App, ui: &mut Ui, machine: &Machine, check
     let hw = app.hw_report.clone();
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::subtitle("本机 6 项核心硬件 & 系统体检"));
+            ui.label(tokens::subtitle("Core Hardware (6) & System Health"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::secondary_button(ui, true, "去工具箱").clicked() {
+                if widgets::secondary_button(ui, true, "Open Toolbox").clicked() {
                     app.tab = Tab::Toolbox;
                 }
                 ui.add_space(tokens::XS);
-                if widgets::secondary_button(ui, true, "重新检测").clicked() {
+                if widgets::secondary_button(ui, true, "Rescan").clicked() {
                     app.refresh_setup();
                 }
             });
@@ -429,22 +428,22 @@ fn hardware_and_checks_card(app: &mut App, ui: &mut Ui, machine: &Machine, check
         let igpu_text = hw
             .igpu_name
             .clone()
-            .unwrap_or_else(|| "无独立核显（纯独显平台）".to_string());
+            .unwrap_or_else(|| "None detected (discrete GPU only)".to_string());
         let vram_text = if hw.gpu_vram_mb > 0 {
-            format!("{} GB（{} MB）", hw.gpu_vram_gb, hw.gpu_vram_mb)
+            format!("{} GB ({} MB)", hw.gpu_vram_gb, hw.gpu_vram_mb)
         } else {
-            "未能读取显存".to_string()
+            "Could not read VRAM".to_string()
         };
         for (label, value) in [
-            ("1. CPU 处理器：", hw.cpu_full.clone()),
-            ("2. 独立显卡：", hw.gpu_name.clone()),
-            ("3. CPU 核显：", igpu_text),
-            ("4. 物理内存：", format!("{} GB   ·   系统：{}", hw.ram_gb, checks.os)),
+            ("1. CPU: ", hw.cpu_full.clone()),
+            ("2. Discrete GPU: ", hw.gpu_name.clone()),
+            ("3. Integrated GPU: ", igpu_text),
+            ("4. System RAM: ", format!("{} GB   |   OS: {}", hw.ram_gb, checks.os)),
             (
-                "5. 核心 / 线程：",
-                format!("{} 物理核心 / {} 逻辑线程", hw.physical_cores, hw.logical_threads),
+                "5. Cores / Threads: ",
+                format!("{} physical cores / {} logical threads", hw.physical_cores, hw.logical_threads),
             ),
-            ("6. 独立显存：", vram_text),
+            ("6. Dedicated VRAM: ", vram_text),
         ] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
@@ -468,39 +467,40 @@ fn hardware_and_checks_card(app: &mut App, ui: &mut Ui, machine: &Machine, check
             ui,
             vc_ok,
             false,
-            "VC++ 运行库",
+            "VC++ Runtime",
             if vc_ok {
-                "x64 / x86 齐全"
+                "x64 / x86 installed"
             } else {
-                "缺失运行库，请先去工具箱补齐"
+                "Missing runtime; install it from Toolbox"
             },
         );
         ui.add_space(tokens::XS);
 
         let hags_on = checks.hw_sched == Some(2);
         let hags_text = match checks.hw_sched {
-            Some(2) => "已开启（RTX 40/50 DLSS 帧生成可用）",
-            Some(_) => "未开启！RTX 40/50 系不开它会导致 DLSS 帧生成被禁用",
-            None => "未读取到状态（建议在 Windows 图形设置中确认开启）",
+            Some(2) => "Enabled (RTX 40/50 DLSS Frame Gen available)",
+            Some(_) => "Disabled! RTX 40/50 requires HAGS for DLSS Frame Gen",
+            None => "Unknown (check Windows Graphics Settings)",
         };
-        status_row(ui, hags_on, !machine.is_nvidia(), "硬件加速 GPU 计划 (HAGS)", hags_text);
+        status_row(ui, hags_on, !machine.is_nvidia(), "Hardware-Accelerated GPU Scheduling (HAGS)", hags_text);
         ui.add_space(tokens::XS);
 
-        let plan_ok = checks.plan.contains("高性能")
-            || checks.plan.contains("卓越")
+        // Match both English and localized Chinese Windows power plan names without CJK literals.
+        let plan_ok = checks.plan.contains("\u{9ad8}\u{6027}\u{80fd}")
+            || checks.plan.contains("\u{5353}\u{8d8a}")
             || checks.plan.contains("High")
             || checks.plan.contains("Ultimate");
         status_row(
             ui,
             plan_ok,
             true,
-            "电源计划",
+            "Power Plan",
             if checks.plan.is_empty() {
-                "未读取到（建议切高性能/卓越性能减少 CPU 掉频）"
+                "Not detected (switch to High or Ultimate Performance to avoid CPU downclocking)"
             } else if plan_ok {
                 &checks.plan
             } else {
-                "当前为平衡/节能模式，建议去工具箱一键切高性能"
+                "Currently Balanced/Power Saver; switch to High Performance in Toolbox"
             },
         );
         ui.add_space(tokens::XS);
@@ -510,11 +510,11 @@ fn hardware_and_checks_card(app: &mut App, ui: &mut Ui, machine: &Machine, check
             ui,
             dvr_off,
             true,
-            "Windows 后台录制 (DVR)",
+            "Windows Game DVR",
             if dvr_off {
-                "已关闭（不白占编码器与显存）"
+                "Disabled (no wasted encoder or VRAM overhead)"
             } else {
-                "可能处于开启状态，建议去工具箱一键关闭省帧数"
+                "May be enabled; disable it in Toolbox to free GPU resources"
             },
         );
         ui.add_space(tokens::XS);
@@ -524,29 +524,29 @@ fn hardware_and_checks_card(app: &mut App, ui: &mut Ui, machine: &Machine, check
             ui,
             rtss_ok,
             true,
-            "RTSS 锁帧稳帧工具",
+            "RTSS Frame Limiter",
             if rtss_ok {
-                "已安装，帧时间波动时可配合压平帧时"
+                "Installed (useful for smoothing frame pacing)"
             } else {
-                "未安装（可选，不影响正常游玩）"
+                "Not installed (optional)"
             },
         );
         ui.add_space(tokens::XS);
 
         let ac_ok = checks.anticheat.is_empty();
         let ac_detail = if ac_ok {
-            "未检测到正在运行的腾讯 ACE / Riot Vanguard".to_string()
+            "No active Tencent ACE / Riot Vanguard detected".to_string()
         } else {
             format!(
-                "检测到 {} 运行中：若开机几秒 0x80000003 闪退，请彻底关闭反作弊并重启 Windows 后再启动游戏",
-                checks.anticheat.join("、")
+                "Detected {} running: if the game crashes with 0x80000003 right after launch, close anti-cheat and reboot Windows first",
+                checks.anticheat.join(", ")
             )
         };
         status_row(
             ui,
             ac_ok,
             true,
-            "内核级反作弊（ACE / Vanguard）",
+            "Kernel Anti-Cheat (ACE / Vanguard)",
             &ac_detail,
         );
     });
@@ -556,9 +556,9 @@ fn community_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
     let Some(c) = &advice.community else { return };
     theme::card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(tokens::subtitle("社区实测参考（PortWatch Lab）"));
+            ui.label(tokens::subtitle("Community Benchmarks (PortWatch Lab)"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::secondary_button(ui, true, "刷新数据").clicked() {
+                if widgets::secondary_button(ui, true, "Refresh").clicked() {
                     app.refresh_portwatch();
                 }
             });
@@ -567,26 +567,26 @@ fn community_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
         let share = c.out_of_vram * 100 / c.reports.max(1);
         if let Some(card) = &c.card {
             ui.label(tokens::body(format!(
-                "你的 {}：{} 份社区报告，原生帧率中位 {:.1} fps。",
+                "Your {}: {} reports, median {:.1} fps native.",
                 card.name, card.reports, card.median_fps
             )));
         }
         ui.label(tokens::body(format!(
-            "同档 {} GB 显存：{} 份报告，中位 {:.1} fps；{} 份（{}%）出现显存告急。",
+            "{} GB VRAM tier: {} reports, median {:.1} fps; {} ({}%) reported low VRAM.",
             c.vram_gb, c.reports, c.median_fps, c.out_of_vram, share
         )));
         ui.add_space(tokens::XS);
         let age = crate::portwatch::age_text(c.at);
         let source = if c.live {
-            format!("联网实时数据 · {age}")
+            format!("Live data - {age}")
         } else if c.bundled {
-            "随包离线快照".to_string()
+            "Bundled offline snapshot".to_string()
         } else {
-            format!("本地缓存 · {age}")
+            format!("Local cache - {age}")
         };
         ui.label(
             RichText::new(format!(
-                "说明：社区基准为「1440p 渲染 → 4K 输出、不开插帧」；本整合包开 DLSS + 插帧后实际观感帧率会高出许多。来源：{source}"
+                "Note: community baseline is 1440p render -> 4K output with no frame gen; enabling DLSS + FG gives significantly higher effective FPS. Source: {source}"
             ))
             .color(theme::text_faint())
             .size(tokens::CAPTION),
@@ -595,7 +595,7 @@ fn community_card(app: &mut App, ui: &mut Ui, advice: &Advice) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. 四套一键场景方案
+// 2. One-click scenario presets
 // ---------------------------------------------------------------------------
 
 fn preset_scenarios(
@@ -605,17 +605,17 @@ fn preset_scenarios(
     advice: &Advice,
     _wide: bool,
 ) {
-    let nvidia = machine.is_nvidia();
+    let _nvidia = machine.is_nvidia();
     let rec = app.hw_rec.clone();
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(tokens::subtitle("快捷场景方案（与「启动设置」及游戏内 F1 统一同步）"));
-            badge(ui, "一键切换", theme::good());
+            ui.label(tokens::subtitle("Quick Scenarios (synced with Launch Settings & F1)"));
+            badge(ui, "One-click", theme::good());
         });
         ui.add_space(tokens::XS);
         ui.add(
             egui::Label::new(
-                RichText::new(format!("当前本机专属推荐：{}", rec.summary_line))
+                RichText::new(format!("Tailored pick for this PC: {}", rec.summary_line))
                     .size(tokens::CAPTION)
                     .color(theme::text_muted()),
             )
@@ -627,11 +627,11 @@ fn preset_scenarios(
             if widgets::glow_button(
                 ui,
                 !app.is_busy(),
-                "本机专属推荐",
-                vec2(140.0, 36.0),
+                "Recommended for This PC",
+                vec2(180.0, 36.0),
                 false,
             )
-            .on_hover_text(format!("按本机 6 项硬件量身定制：{}", rec.summary_line))
+            .on_hover_text(format!("Tailored to your 6 core specs: {}", rec.summary_line))
             .clicked()
             {
                 app.apply_recommended_settings();
@@ -648,8 +648,8 @@ fn preset_scenarios(
                 FrameGen::Fsr3
             };
 
-            if widgets::secondary_button(ui, !app.is_busy(), "极致流畅（Series S · 1080p · 路线A）")
-                .on_hover_text("更低显存占用与更高稳帧（路线A 去重度光追阴影，保留室内 RTGI 不发黑），适合 6–8 GB 显卡")
+            if widgets::secondary_button(ui, !app.is_busy(), "Max Smoothness (Series S | 1080p | Route A)")
+                .on_hover_text("Lower VRAM usage and steadier FPS (Route A drops heavy RT shadows while keeping indoor RTGI bright). Ideal for 6-8 GB GPUs.")
                 .clicked()
             {
                 let mut picks = advice.picks.clone();
@@ -668,11 +668,11 @@ fn preset_scenarios(
                     let _ = crate::larp_direct::push_to_larp_ini(&d, &app.settings.options, app.gpu, app.settings.dlss_framegen);
                     app.larp_ini_mtime = crate::larp_direct::larp_ini_max_mtime(&d);
                 }
-                app.notice = Some("已切换至「极致流畅」：Series S · 1080p · 路线A（去重度光追阴影）。".to_string());
+                app.notice = Some("Switched to Max Smoothness: Series S | 1080p | Route A (no heavy RT shadows).".to_string());
             }
 
-            if widgets::secondary_button(ui, !app.is_busy(), "清晰画质（Series X · 2K）")
-                .on_hover_text("兼顾 2K 细节与稳帧，8 GB 卡搭配路线A去重度光追阴影")
+            if widgets::secondary_button(ui, !app.is_busy(), "Crisp Visuals (Series X | 2K)")
+                .on_hover_text("Balances 2K detail with steady FPS; 8 GB cards pair with Route A")
                 .clicked()
             {
                 let mut picks = advice.picks.clone();
@@ -704,11 +704,11 @@ fn preset_scenarios(
                     let _ = crate::larp_direct::push_to_larp_ini(&d, &app.settings.options, app.gpu, app.settings.dlss_framegen);
                     app.larp_ini_mtime = crate::larp_direct::larp_ini_max_mtime(&d);
                 }
-                app.notice = Some("已切换至「清晰画质」：Series X · 2K (1440p)。".to_string());
+                app.notice = Some("Switched to Crisp Visuals: Series X | 2K (1440p).".to_string());
             }
 
-            if widgets::secondary_button(ui, !app.is_busy(), "旗舰原生（16 GB+ 完整光追）")
-                .on_hover_text("适合 16–24 GB 旗舰卡：Series X 原尺寸贴图 + 完整光追")
+            if widgets::secondary_button(ui, !app.is_busy(), "Flagship Native (16 GB+ Full RT)")
+                .on_hover_text("For 16-24 GB flagship GPUs: Series X full-size textures + full ray tracing")
                 .clicked()
             {
                 let use_4k = machine.vram_gb >= 20;
@@ -729,7 +729,7 @@ fn preset_scenarios(
                     app.larp_ini_mtime = crate::larp_direct::larp_ini_max_mtime(&d);
                 }
                 app.notice = Some(format!(
-                    "已切换至「旗舰原生」：Series X · {} · 完整光追。",
+                    "Switched to Flagship Native: Series X | {} | Full RT.",
                     picks.resolution.label()
                 ));
             }
@@ -737,7 +737,7 @@ fn preset_scenarios(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, dead_code)]
 fn scenario_box(
     ui: &mut Ui,
     title: &str,
@@ -802,7 +802,7 @@ fn apply_clean(app: &mut App, picks: &advice::Picks) {
 }
 
 // ---------------------------------------------------------------------------
-// 3A. 子分页一：逐项推荐详解（双列卡片，彻底告别挤窄表）
+// 3A. Sub-tab 1: Detailed recommendation breakdown
 // ---------------------------------------------------------------------------
 
 fn details_section(ui: &mut Ui, advice: &Advice, wide: bool) {
@@ -810,18 +810,17 @@ fn details_section(ui: &mut Ui, advice: &Advice, wide: bool) {
         (Vec::new(), Vec::new(), Vec::new());
 
     for row in &advice.rows {
-        if row.item.contains("主机")
-            || row.item.contains("分辨率") && !row.item.contains("贴图")
-            || row.item.contains("超分")
-            || row.item.contains("DLSS 模型")
-            || row.item.contains("锐化")
+        if row.item.contains("Console")
+            || (row.item.contains("resolution") && !row.item.contains("Texture"))
+            || row.item.contains("Upscaler")
+            || row.item.contains("DLSS model")
+            || row.item.contains("Sharpening")
         {
             render_rows.push(row);
-        } else if row.item.contains("帧生成")
-            || row.item.contains("帧率上限")
-            || row.item.contains("贴图")
-            || row.item.contains("纹理")
-            || row.item.contains("阴影")
+        } else if row.item.contains("Frame generation")
+            || row.item.contains("FPS cap")
+            || row.item.contains("Texture")
+            || row.item.contains("Shadow")
         {
             memory_rows.push(row);
         } else {
@@ -831,21 +830,21 @@ fn details_section(ui: &mut Ui, advice: &Advice, wide: bool) {
 
     if wide {
         ui.columns(2, |cols| {
-            advice_group_card(&mut cols[0], "核心渲染与清晰度", "决定画面清不清", theme::accent(), &render_rows);
-            advice_group_card(&mut cols[1], "流畅度、贴图与显存", "决定稳不稳、爆不爆显存", theme::good(), &memory_rows);
+            advice_group_card(&mut cols[0], "Rendering & Clarity", "Controls sharpness", theme::accent(), &render_rows);
+            advice_group_card(&mut cols[1], "Smoothness, Textures & VRAM", "Controls stability", theme::good(), &memory_rows);
         });
     } else {
-        advice_group_card(ui, "核心渲染与清晰度", "决定画面清不清", theme::accent(), &render_rows);
+        advice_group_card(ui, "Rendering & Clarity", "Controls sharpness", theme::accent(), &render_rows);
         ui.add_space(tokens::M);
-        advice_group_card(ui, "流畅度、贴图与显存", "决定稳不稳、爆不爆显存", theme::good(), &memory_rows);
+        advice_group_card(ui, "Smoothness, Textures & VRAM", "Controls stability", theme::good(), &memory_rows);
     }
 
     ui.add_space(tokens::M);
     if !safety_rows.is_empty() {
         advice_group_card(
             ui,
-            "防崩策略与实验性功能取舍",
-            "为什么有些默认开、有些默认关",
+            "Stability & Experimental Trade-offs",
+            "Why defaults are on or off",
             theme::warn(),
             &safety_rows,
         );
@@ -870,9 +869,9 @@ fn advice_group_card(ui: &mut Ui, title: &str, tag: &str, tag_color: Color32, ro
             ui.horizontal_wrapped(|ui| {
                 ui.label(tokens::body(row.item).strong());
                 ui.add_space(tokens::XS);
-                let val_color = if row.value.contains("关闭") {
+                let val_color = if row.value.contains("Off") {
                     theme::text_muted()
-                } else if row.value.contains("开启") || row.value.contains("自动") {
+                } else if row.value.contains("On") || row.value.contains("Auto") {
                     theme::good()
                 } else {
                     theme::accent()
@@ -896,30 +895,30 @@ fn experimental_card(ui: &mut Ui, wide: bool) {
     let draw_safe = |ui: &mut Ui| {
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::subtitle("已默认开启的底层提帧/防崩优化"));
-                badge(ui, "无需手动改", theme::good());
+                ui.label(tokens::subtitle("Default Under-the-Hood Optimizations"));
+                badge(ui, "Automatic", theme::good());
             });
             ui.add_space(tokens::S);
             for (name, desc) in [
                 (
-                    "Darner 同款 NVIDIA Streamline 帧生成 + Reflex",
-                    "开启 DLSS 帧生成时默认自动选用整合包内置的 NVIDIA 官方签名 Streamline 运行库（sl.dlss_g + sl.reflex），亦可在 F1 → 帧生成页随时切回 NGX。",
+                    "NVIDIA Streamline Frame Gen + Reflex",
+                    "Automatically uses the bundled signed NVIDIA Streamline libraries (sl.dlss_g + sl.reflex) when DLSS Frame Gen is on. Switch back to NGX anytime in F1 -> Frame Gen.",
                 ),
                 (
-                    "NVIDIA 着色器堆自动扩容（1024 / 2048 / 4096 MiB）",
-                    "启动器按显存自动写入 0x001ABC0F（≤10 GB→1024、12–20 GB→2048、24 GB+→4096 MiB），彻底防止默认 512 MiB 溢出导致 0x887A0005 设备丢失。",
+                    "Auto-Sized NVIDIA Shader Heap (1024 / 2048 / 4096 MiB)",
+                    "Automatically writes 0x001ABC0F by VRAM (<=10 GB -> 1024, 12-20 GB -> 2048, 24 GB+ -> 4096 MiB) to prevent 0x887A0005 device-lost crashes from the 512 MiB driver default.",
                 ),
                 (
-                    "上游安全硬修合集（内存防泄漏 / 双显卡优先独显 / DSC 防无信号）",
-                    "已合入原生 32:9（5120×1440）输出、长时间游玩内存泄漏修复、双显卡笔记本优先高性能独显、DualSense R2 扳机防卡死与 240Hz+ DSC 防无信号修复。",
+                    "Upstream Safety Fixes (leak fix / dGPU preference / DSC)",
+                    "Includes native 32:9 (5120x1440) output, long-session memory leak fixes, preferring discrete GPUs on laptops, DualSense R2 anti-stick, and 240Hz+ DSC no-signal fixes.",
                 ),
                 (
-                    "跳过人脸与热浪异常后处理（LARP_LEAVE_OUT）",
-                    "跳过已知会导致人脸拖影和热浪花屏的两个主机后处理过程，兼顾清晰度与帧率。",
+                    "Skip Face & Heat-Haze Post-Processing (LARP_LEAVE_OUT)",
+                    "Skips two console post-process passes known to cause facial ghosting and heat-haze artifacts while improving frame rate.",
                 ),
                 (
-                    "强制英文输入法 + F1/F2/F3 全量双向同步 + 安全自定义存档目录",
-                    "防按 WASD 弹中文候选框，支持 21:9/32:9 原生铺满，游戏内 F1 改设置后退出自动同步回启动器。",
+                    "English IME Lock + F1/F2/F3 Two-Way Sync + Safe Save Dir",
+                    "Prevents IME popups on WASD, supports native 21:9/32:9, and reads back in-game F1 changes on exit.",
                 ),
             ] {
                 ui.label(tokens::body(format!("• {name}")).strong());
@@ -932,30 +931,30 @@ fn experimental_card(ui: &mut Ui, wide: bool) {
     let draw_risk = |ui: &mut Ui| {
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::subtitle("进阶设置与注意事项"));
-                badge(ui, "按需调整", theme::warn());
+                ui.label(tokens::subtitle("Advanced Settings & Notes"));
+                badge(ui, "Optional", theme::warn());
             });
             ui.add_space(tokens::S);
             for (name, desc) in [
                 (
-                    "帧生成倍率上限（2x / 3x / 4x）",
-                    "larp 引擎最高支持 4x 帧生成；RTX 40 系原生 2x、RTX 50 系支持 4x，RTX 20/30 系需放 mfg\\winmm.dll 走 Streamline 解锁。8 GB 显存卡建议只开 2x。",
+                    "Frame Generation Multiplier (2x / 3x / 4x)",
+                    "Supports up to 4x FG: native 2x on RTX 40, native 4x on RTX 50; RTX 20/30 needs mfg\\winmm.dll via Streamline. Stick to 2x on 8 GB cards.",
                 ),
                 (
-                    "硬件加速 GPU 计划（HAGS）",
-                    "NVIDIA Streamline DLSS 帧生成依赖 Windows 系统开启 HAGS（设置 → 系统 → 显示 → 图形 → 默认图形设置）。",
+                    "Hardware-Accelerated GPU Scheduling (HAGS)",
+                    "NVIDIA Streamline DLSS Frame Gen requires Windows HAGS (Settings -> System -> Display -> Graphics -> Default graphics settings).",
                 ),
                 (
-                    "显存流式预算（stream_budget）",
-                    "8 GB 显卡实测 3600 MB 最稳；12 GB+ 可在「启动设置 → 进阶」或 F1 → 内存页改为「默认」或 4500–5000 MB。",
+                    "VRAM Streaming Budget (stream_budget)",
+                    "3600 MB is most stable on 8 GB GPUs. On 12 GB+, leave on Auto or raise to 4500-5000 MB in Advanced Settings or F1 -> Memory.",
                 ),
                 (
-                    "DLSS 模型预设（M / K / J / E / F）",
-                    "默认 M 为最新 Transformer 4.5 模型；若想对比旧版观感，可在启动器或 F1 → 画面页切换 K（Transformer 4.0）等预设（重启生效）。",
+                    "DLSS Model Preset (M / K / J / E / F)",
+                    "Default M is the latest Transformer 4.5 model; switch to K (Transformer 4.0) or others in the launcher or F1 -> Display (requires restart).",
                 ),
                 (
-                    "内置预编译着色器（LARP_PRELOAD=1）",
-                    "larp 平时在游戏内异步编译；如需一次性全量预热，点启动器「预编译着色器」或 F1 → 工具 → 预编译着色器即可。",
+                    "Built-in Shader Precompilation (LARP_PRELOAD=1)",
+                    "Shaders normally compile asynchronously in-game; run the launcher's Precompile Shaders button or F1 -> Tools to warm everything up front.",
                 ),
             ] {
                 ui.label(tokens::body(format!("• {name}")).strong());
@@ -978,7 +977,7 @@ fn experimental_card(ui: &mut Ui, wide: bool) {
 }
 
 // ---------------------------------------------------------------------------
-// 3B. 子分页二：系统与 BIOS 级提帧清单（按本机状态动态给建议）
+// 3B. Sub-tab 2: System & BIOS FPS checklist
 // ---------------------------------------------------------------------------
 
 fn system_guide_section(
@@ -991,8 +990,8 @@ fn system_guide_section(
     let ram = machine.specs.ram_gb;
     let vram = machine.vram_gb;
     let hags_on = checks.hw_sched == Some(2);
-    let plan_ok = checks.plan.contains("高性能")
-        || checks.plan.contains("卓越")
+    let plan_ok = checks.plan.contains("\u{9ad8}\u{6027}\u{80fd}")
+        || checks.plan.contains("\u{5353}\u{8d8a}")
         || checks.plan.contains("High")
         || checks.plan.contains("Ultimate");
     let dvr_off = checks.game_dvr == Some(0);
@@ -1000,70 +999,70 @@ fn system_guide_section(
     let card_rebar = |ui: &mut Ui| {
         guide_card(
             ui,
-            "1. 主板 BIOS 开启 Resizable BAR（AMD 叫 SAM）",
-            "提帧 +15%～30% · 强烈推荐",
+            "1. Enable Resizable BAR / SAM in BIOS",
+            "+15-30% FPS - Strongly recommended",
             theme::good(),
-            "本引擎的两大核心加速（图形堆双生直传 HEAP_TWIN 与窗口缓冲直放显存）都直接依赖 ReBAR。\n\
-             • 16 GB+ 显存卡开启后合计约提帧 20%～30%，并少占约 2 GB 共享显存；\n\
-             • 16 GB 内存小主机开启后可显著降低进图几分钟爆共享显存（0x8007000E）闪退的概率。\n\
-             怎么开：开机进主板 BIOS → 打开「Above 4G Decoding」与「Resizable BAR / Smart Access Memory」→ 保存重启，用 GPU-Z 看 Resizable BAR 显示 Yes 即生效。",
+            "Both major engine accelerations (HEAP_TWIN and direct VRAM window buffers) depend directly on ReBAR.\n\
+             • On 16 GB+ GPUs it boosts FPS by ~20-30% and saves ~2 GB of shared VRAM;\n\
+             • On 16 GB RAM PCs it sharply reduces 0x8007000E out-of-shared-memory crashes.\n\
+             How to enable: enter BIOS -> turn on Above 4G Decoding and Resizable BAR / Smart Access Memory -> save & reboot. Confirm Resizable BAR shows Yes in GPU-Z.",
         );
     };
 
     let card_hags = |ui: &mut Ui| {
         let (tag, color, body) = if hags_on {
             (
-                "本机已开启 ✓",
+                "Enabled ✓",
                 theme::good(),
-                "检测到你的 Windows 已开启「硬件加速 GPU 计划（HAGS）」，RTX 40 / 50 系列可直接正常启用 DLSS 2x/3x/4x 帧生成，无需再改。",
+                "Windows Hardware-Accelerated GPU Scheduling (HAGS) is already enabled. RTX 40 / 50 series can use DLSS 2x/3x/4x Frame Gen right away.",
             )
         } else {
             (
-                "本机未开启 ⚠",
+                "Disabled ⚠",
                 theme::warn(),
-                "检测到你的 Windows 尚未开启「硬件加速 GPU 计划（HAGS）」！\n\
-                 RTX 40 / 50 系列如果不开启它，Streamline 会直接禁用 DLSS 帧生成（日志会报 OS hardware scheduling disabled）。\n\
-                 怎么开：打开 Windows 设置 → 系统 → 显示 → 图形 → 更改默认图形设置 → 打开「硬件加速 GPU 计划」→ 重启电脑（也可在启动器「工具箱」里一键设置）。",
+                "Windows Hardware-Accelerated GPU Scheduling (HAGS) is currently off!\n\
+                 Without it, Streamline disables DLSS Frame Gen on RTX 40 / 50 (logs show OS hardware scheduling disabled).\n\
+                 How to enable: Settings -> System -> Display -> Graphics -> Change default graphics settings -> turn on HAGS -> reboot (or toggle in Toolbox).",
             )
         };
-        guide_card(ui, "2. Windows 硬件加速 GPU 计划（HAGS）", tag, color, body);
+        guide_card(ui, "2. Windows HAGS (GPU Scheduling)", tag, color, body);
     };
 
     let card_pagefile = |ui: &mut Ui| {
         let (tag, color, body) = if ram > 0 && ram <= 16 {
             (
-                "16 GB 内存必看 ⚠",
+                "Important for 16 GB RAM ⚠",
                 theme::warn(),
-                "检测到本机内存 ≤ 16 GB！Xbox 主机统一内存模型在 PC 上会产生大量提交内存（Commit），虚拟内存设太小极易弹出 WerFault.exe 或进图闪退。\n\
-                 建议做法：右键此电脑 → 属性 → 高级系统设置 → 性能设置 → 高级 → 虚拟内存 → 选一块剩余空间充足的固态盘（SSD），设为「系统管理的大小」或手动设 24576～32768 MB，然后重启电脑。",
+                "System RAM is <= 16 GB. The Xbox unified memory model produces heavy commit usage on PC, so a small pagefile easily causes WerFault.exe or loading crashes.\n\
+                 Recommended: System -> About -> Advanced system settings -> Performance Settings -> Advanced -> Virtual Memory -> pick an SSD with free space and set System Managed or 24576-32768 MB, then reboot.",
             )
         } else {
             (
-                "32 GB+ 内存宽裕 ✓",
+                "32 GB+ RAM comfortable ✓",
                 theme::good(),
-                "本机内存充裕，建议保持 Windows 虚拟内存为「系统自动管理」且放在固态盘（SSD）上，不要彻底关闭虚拟内存（完全禁用页面文件仍可能导致提交上限不足闪退）。",
+                "You have plenty of RAM. Keep Windows Virtual Memory on System Managed on an SSD; do not disable the pagefile completely or commit limits can still crash the game.",
             )
         };
-        guide_card(ui, "3. 虚拟内存（页面文件）设置", tag, color, body);
+        guide_card(ui, "3. Virtual Memory (Pagefile)", tag, color, body);
     };
 
     let card_power_dvr = |app: &mut App, ui: &mut Ui| {
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::subtitle("4. 电源计划与后台录制（减少卡顿毛刺）"));
+                ui.label(tokens::subtitle("4. Power Plan & Background Recording"));
                 if plan_ok && dvr_off {
-                    badge(ui, "状态良好 ✓", theme::good());
+                    badge(ui, "Good ✓", theme::good());
                 } else {
-                    badge(ui, "建议优化", theme::warn());
+                    badge(ui, "Action suggested", theme::warn());
                 }
             });
             ui.add_space(tokens::S);
             ui.add(
                 egui::Label::new(
                     RichText::new(
-                        "• 电源计划：本移植非常吃 CPU 单核提交，平衡/节能模式容易让 CPU 降频导致帧时间忽高忽低，建议切「高性能」或「卓越性能」。\n\
-                         • Windows 游戏 DVR（后台录制）：开启时会持续占用显卡视频编码器与显存，建议关闭。\n\
-                         • 后台吃显存程序：8～12 GB 显卡进游戏前建议关掉 Wallpaper Engine（动态壁纸）、浏览器多个视频页、OBS/录屏回放，可立省 1～2.5 GB 显存。",
+                        "• Power plan: this port is heavy on single-core CPU submission. Balanced/Power Saver causes frequency dips and uneven frame pacing; switch to High or Ultimate Performance.\n\
+                         • Windows Game DVR: continuously reserves GPU video encoder and VRAM; turn it off.\n\
+                         • Background VRAM hogs: on 8-12 GB cards, close Wallpaper Engine, extra browser video tabs, and OBS replay buffers to free 1-2.5 GB VRAM.",
                     )
                     .size(tokens::CAPTION)
                     .color(theme::text_muted()),
@@ -1071,7 +1070,7 @@ fn system_guide_section(
                 .wrap(),
             );
             ui.add_space(tokens::S);
-            if widgets::secondary_button(ui, true, "前往「工具箱」一键切换").clicked() {
+            if widgets::secondary_button(ui, true, "Open Toolbox").clicked() {
                 app.tab = Tab::Toolbox;
             }
         });
@@ -1080,16 +1079,16 @@ fn system_guide_section(
     let card_ssd_shaders = |app: &mut App, ui: &mut Ui| {
         theme::card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(tokens::subtitle("5. 固态盘存放 & 首次着色器预编译"));
-                badge(ui, "消除边玩边卡", theme::accent());
+                ui.label(tokens::subtitle("5. SSD Placement & Shader Precompilation"));
+                badge(ui, "Eliminate stutter", theme::accent());
             });
             ui.add_space(tokens::S);
             ui.add(
                 egui::Label::new(
                     RichText::new(
-                        "• 游戏本体目录与着色器缓存目录务必放在本机 NVMe / SATA 固态盘；放机械硬盘或外接 U 盘会导致加载极慢、开车贴图糊成马赛克。\n\
-                         • 首次装好或更新显卡驱动后，建议先去「着色器」页跑一次完整预编译（同游戏内 F1 预编译），后续进图就不再边走边编译掉帧。\n\
-                         • 进游戏后按 F2 可开启瓶颈诊断顾问，实时提示当前卡在 GPU、CPU、显存还是编译。",
+                        "• Keep both the game folder and shader cache on a local NVMe / SATA SSD. Running from an HDD or USB drive slows loading and causes blurry streaming textures while driving.\n\
+                         • After first install or a GPU driver update, run a full precompile on the Shaders page so you do not stutter compiling in-game.\n\
+                         • Press F2 in-game to open the bottleneck advisor and see whether GPU, CPU, VRAM, or compilation is limiting you.",
                     )
                     .size(tokens::CAPTION)
                     .color(theme::text_muted()),
@@ -1098,11 +1097,11 @@ fn system_guide_section(
             );
             ui.add_space(tokens::S);
             ui.horizontal_wrapped(|ui| {
-                if widgets::secondary_button(ui, true, "去「着色器」页预编译").clicked() {
+                if widgets::secondary_button(ui, true, "Go to Shaders Page").clicked() {
                     app.tab = Tab::Shaders;
                 }
                 if vram > 0 && vram <= 8 {
-                    badge(ui, "8 GB 卡特别建议先关后台再进图", theme::warn());
+                    badge(ui, "8 GB: close background apps first", theme::warn());
                 }
             });
         });
@@ -1111,14 +1110,14 @@ fn system_guide_section(
     let card_cpu_limit = |ui: &mut Ui| {
         guide_card(
             ui,
-            "6. 为什么 5080 / 5090 也会遇到帧率天花板？",
-            "高配卡必读",
+            "6. Why Do RTX 5080 / 5090 Still Hit a Ceiling?",
+            "High-end note",
             theme::accent(),
-            "本移植把 Xbox Series 主机整套图形指令实时翻译到 PC D3D12，单帧 CPU 提交与内存页同步本身有固定开销（约 30～55 ms，对应原生 18～35 fps 左右），因此就算显卡是 5090 32 GB、GPU 占用不到 60%，原生帧率也会受 CPU 提交线程上限约束。\n\
-             高配卡最佳体验姿势：\n\
-             1. BIOS 确认开启 Resizable BAR（原生帧率立涨 20%～30%）；\n\
-             2. 开启 DLSS 4x（50 系原生支持 2x/3x/4x）把观感丝滑度拉到 90～140+ fps；\n\
-             3. 拉高分辨率（1440p / 4K）、贴图原尺寸、DLSS 质量或 DLAA，把闲置的 GPU 算力全部换成极致画质。",
+            "Translating Xbox Series graphics commands to PC D3D12 has a fixed per-frame CPU submission and memory-sync cost (~30-55 ms, or ~18-35 native FPS). Even on an RTX 5090 under 60% GPU load, native FPS hits that CPU limit.\n\
+             Best setup on high-end cards:\n\
+             1. Enable Resizable BAR in BIOS (+20-30% native FPS);\n\
+             2. Enable DLSS 4x (native 2x/3x/4x on RTX 50) for 90-140+ smooth FPS;\n\
+             3. Max out resolution (1440p / 4K), full textures, and DLSS Quality or DLAA to turn spare GPU power into image clarity.",
         );
     };
 
@@ -1170,7 +1169,7 @@ fn guide_card(ui: &mut Ui, title: &str, tag: &str, tag_color: Color32, body: &st
 }
 
 // ---------------------------------------------------------------------------
-// 3C. 子分页三：各档显卡推荐速查（自动高亮本机所在档）
+// 3C. Sub-tab 3: GPU tier guide (auto-highlights this PC's tier)
 // ---------------------------------------------------------------------------
 
 fn tier_guide_section(ui: &mut Ui, machine: &Machine, wide: bool) {
@@ -1191,39 +1190,39 @@ fn tier_guide_section(ui: &mut Ui, machine: &Machine, wide: bool) {
 
     let tiers: [(&str, &str, &str, &str, &str); 5] = [
         (
-            "6～8 GB 显存 N 卡（3060 Ti / 3070 / 4060 / 5060 等）",
-            "Series S · 1080p · DLSS 超级性能 (0.33) · 2x 插帧（30系可选 MVFG/FSR3）· 贴图 高 · 流式预算 3600 MB · 着色器堆 1024 MiB",
-            "原生约 18～28 fps → 2x 插帧约 36～56 fps",
-            "临界显存档：默认推荐超级性能（若觉得阴影/远景略软可切「性能」档）；保持流式预算 3600 MB、着色器堆 1024 MiB，只开 2x 帧生成；务必关闭浏览器和动态壁纸，16 GB 内存建议虚拟内存 24～32 GB。",
-            "显存最敏感",
+            "6-8 GB NVIDIA (3060 Ti / 3070 / 4060 / 5060)",
+            "Series S | 1080p | DLSS Ultra Perf (0.33) | 2x FG (MVFG/FSR3 optional on 30-series) | High textures | 3600 MB budget | 1024 MiB shader heap",
+            "~18-28 FPS native -> ~36-56 FPS with 2x FG",
+            "Tight VRAM tier: Ultra Performance is recommended (switch to Performance if distant details look soft). Keep stream_budget at 3600 MB, shader heap at 1024 MiB, and FG at 2x. Close browsers and Wallpaper Engine; set pagefile to 24-32 GB on 16 GB RAM.",
+            "VRAM sensitive",
         ),
         (
-            "10～12 GB 显存 N 卡（3080 / 4070 / 4070S / 5070 等）",
-            "Series X · 1440p（或 1080p）· DLSS 质量 (M/K) · Streamline 2x/4x · 贴图 原尺寸 · 着色器堆 2048 MiB",
-            "原生约 18～30 fps → 插帧后约 45～90 fps",
-            "甜点均衡档：启动器自动配置 2048 MiB 着色器堆；先用 2x 最稳妥，显存余量充足再试 4x，开启主板 ReBAR 与 Windows HAGS 可显著稳帧。",
-            "性价比甜点",
+            "10-12 GB NVIDIA (3080 / 4070 / 4070S / 5070)",
+            "Series X | 1440p (or 1080p) | DLSS Quality (M/K) | Streamline 2x/4x | Full textures | 2048 MiB shader heap",
+            "~18-30 FPS native -> ~45-90 FPS with FG",
+            "Balanced sweet spot: launcher sets a 2048 MiB shader heap automatically. Start with 2x for safety, then try 4x if VRAM headroom allows. ReBAR + HAGS help pacing substantially.",
+            "Sweet spot",
         ),
         (
-            "16 GB 显存 N 卡（4070 Ti S / 4080 / 5070 Ti / 5080 等）",
-            "Series X · 1440p / 3440×1440 · DLSS 质量 (M/K) · Streamline 4x · 贴图 原尺寸 · 着色器堆 2048 MiB",
-            "原生约 22～35 fps → 4x 插帧约 85～130 fps",
-            "高配爽玩档：显存流式预算可保持「默认」或调至 4500–5000 MB，强烈建议 BIOS 开 ReBAR 与 Windows 开 HAGS。",
-            "主流高配",
+            "16 GB NVIDIA (4070 Ti S / 4080 / 5070 Ti / 5080)",
+            "Series X | 1440p / 3440x1440 | DLSS Quality (M/K) | Streamline 4x | Full textures | 2048 MiB shader heap",
+            "~22-35 FPS native -> ~85-130 FPS with 4x FG",
+            "High-end tier: leave stream_budget on Auto or set 4500-5000 MB. Strongly recommend ReBAR in BIOS and Windows HAGS.",
+            "High-end",
         ),
         (
-            "24～32 GB 旗舰 N 卡（3090 / 4090 / 5090 等）",
-            "Series X · 4K / 5120×1440 · DLAA 原生 1.0 · Streamline 4x · 贴图 原尺寸 · 着色器堆 4096 MiB",
-            "原生约 22～38 fps（受 CPU 提交上限）→ 4x 插帧约 90～145 fps",
-            "旗舰拉满档：启动器自动配置 4096 MiB 着色器堆，显存完全富余，请放心拉满 4K / 32:9 + DLAA 换画质；想进一步拔高原生帧率请重点确保 BIOS 开启 ReBAR 并切高性能电源计划。",
-            "画质拉满",
+            "24-32 GB Flagship NVIDIA (3090 / 4090 / 5090)",
+            "Series X | 4K / 5120x1440 | DLAA 1.0 | Streamline 4x | Full textures | 4096 MiB shader heap",
+            "~22-38 FPS native (CPU-limited) -> ~90-145 FPS with 4x FG",
+            "Max-quality tier: launcher sets a 4096 MiB shader heap automatically. Run 4K / 32:9 + DLAA freely; to raise native FPS further, enable ReBAR in BIOS and use High Performance power plan.",
+            "Max quality",
         ),
         (
-            "AMD / Intel 独立显卡（RX 6000 / 7000 / 9000 / Arc）",
-            "8 GB 用 Series S 1080p；12 GB+ 用 Series X 1080p/1440p · AMD FSR 3.1/4 或 Intel XeSS 2.0 超分 · FSR 3 (2x) / MVFG (2x–6x) 插帧",
-            "原生约 16～32 fps → 开 FSR 3 / MVFG 插帧约 32～90 fps",
-            "已内置官方 AMD FidelityFX 3.1 与 Intel XeSS 2.0.2 签名运行库，无需 DLSS 即可独立使用超分与插帧；BIOS 开 SAM/ReBAR 同样可获 +15%～30% 原生提帧。",
-            "A/I 卡专配",
+            "AMD / Intel Discrete GPUs (RX 6000 / 7000 / 9000 / Arc)",
+            "Series S 1080p on 8 GB; Series X 1080p/1440p on 12 GB+ | AMD FSR 3.1/4 or Intel XeSS 2.0 | FSR 3 (2x) / MVFG (2x-6x)",
+            "~16-32 FPS native -> ~32-90 FPS with FSR 3 / MVFG",
+            "Ships with official signed AMD FidelityFX 3.1 and Intel XeSS 2.0.2 runtimes so upscaling and FG work without DLSS. Enabling SAM/ReBAR in BIOS adds +15-30% native FPS.",
+            "AMD / Intel",
         ),
     ];
 
@@ -1250,23 +1249,23 @@ fn tier_guide_section(ui: &mut Ui, machine: &Machine, wide: bool) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(tokens::subtitle(title));
                     if is_mine {
-                        badge(ui, "★ 你的电脑在这一档", theme::good());
+                        badge(ui, "★ Your PC's tier", theme::good());
                     } else {
                         badge(ui, tag, theme::text_muted());
                     }
                 });
                 ui.add_space(tokens::S);
-                ui.label(tokens::body(format!("推荐组合：{cfg}")).strong());
+                ui.label(tokens::body(format!("Recommended: {cfg}")).strong());
                 ui.add_space(tokens::XS);
                 ui.label(
-                    RichText::new(format!("预期参考：{fps}"))
+                    RichText::new(format!("Expected: {fps}"))
                         .size(tokens::CAPTION)
                         .color(theme::accent()),
                 );
                 ui.add_space(tokens::XS);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(format!("调优重点：{tip}"))
+                        RichText::new(format!("Tuning focus: {tip}"))
                             .size(tokens::CAPTION)
                             .color(theme::text_muted()),
                     )
@@ -1296,96 +1295,96 @@ fn tier_guide_section(ui: &mut Ui, machine: &Machine, wide: bool) {
 }
 
 // ---------------------------------------------------------------------------
-// 3D. 子分页四：画面与帧率排错速查（对症下药）
+// 3D. Sub-tab 4: Visual & FPS troubleshooting
 // ---------------------------------------------------------------------------
 
 fn troubleshoot_section(app: &mut App, ui: &mut Ui, wide: bool) {
     let items: [(&str, &str, &str, Color32); 14] = [
         (
-            "开机几秒闪退（断点 0x80000003 / 着色器库读出全 0）",
-            "内核反作弊 / 读盘",
-            "常见元凶为腾讯 ACE（SGuard / ACE-Guard）或 Riot Vanguard（拳头反作弊）。\n\
-             解决：彻底退出内核反作弊并「重启 Windows」后再进游戏。",
+            "Crash seconds after launch (0x80000003 / shader DB read as zeros)",
+            "Anti-cheat / Disk read",
+            "Usually caused by Tencent ACE (SGuard / ACE-Guard) or Riot Vanguard.\n\
+             Fix: completely exit kernel anti-cheat and reboot Windows before launching.",
             theme::bad(),
         ),
         (
-            "高速飙车时贴图延迟 / 马路消失 / 树木发白",
-            "满显存流式加载",
-            "显存已满导致高速行驶时贴图排队跟不上。解决：1. 主机档切「Series S」；2. 降低「贴图分辨率（原尺寸→中/低）」；3. 在进阶页或 F1 → 内存页将显存流式预算（stream_budget）设为 3600 MB（8 GB 显卡甜点）。",
+            "Texture pop-in, missing roads, or white trees at high speed",
+            "VRAM streaming saturated",
+            "VRAM is full so texture streaming falls behind. Fix: 1. Switch console profile to Series S; 2. Lower Texture Detail (Full -> Medium/Low); 3. Set stream_budget to 3600 MB (8 GB sweet spot) in Advanced Settings or F1 -> Memory.",
             theme::warn(),
         ),
         (
-            "水面出现黑暗方块 / 丢光",
-            "水面光照",
-            "当前引擎已合入 VODKA v0.7.3 最新水体与着色器补丁，如曾用旧版缓存请确认游戏使用的是最新 bin\\JiangCheVI.exe。",
+            "Dark squares or missing lighting on water",
+            "Water lighting",
+            "Includes the VODKA v0.7.3 water and shader patches. If using an old cache, verify you are launching the latest bin\\JiangCheVI.exe.",
             theme::good(),
         ),
         (
-            "开启硬件光追偶发「设备挂起（0x887A0006）」",
-            "驱动与显存",
-            "请确认已安装最新显卡驱动，并在「工具箱 → 系统优化」应用 NVIDIA 着色器堆（8GB→1024 / 12–16GB→2048 / 24GB+→4096 MiB），同时关闭「社区实验 GPU 优化」保持 CNF 官方稳定路径。",
+            "Intermittent device hung (0x887A0006) with hardware RT",
+            "Driver & VRAM",
+            "Install the latest GPU driver, apply the NVIDIA shader heap in Toolbox -> System (8GB->1024 / 12-16GB->2048 / 24GB+->4096 MiB), and disable Experimental Community GPU Opts to stay on the stable CNF path.",
             theme::warn(),
         ),
         (
-            "开启帧生成 + 键鼠转身时人物偶发瞬间抽搐（#298）",
-            "上游已知问题",
-            "引擎上游已知现象：帧生成配合鼠标快速转向时偶发视角瞬跳，并非鼠标硬件或键位问题；使用手柄游玩或临时关闭帧生成可规避。",
+            "Brief character jitter when turning fast with mouse + FG (#298)",
+            "Known upstream issue",
+            "Known upstream behavior when frame generation is paired with rapid mouse turns. Use a controller or temporarily disable FG to avoid it.",
             theme::accent(),
         ),
         (
-            "画面发糊 / 远景锯齿 / 拖影鬼影",
-            "观感问题",
-            "把 DLSS 档位从「性能」切到「质量」，DLSS 模型选「K」，并开启「画面锐化（NIS）→ 柔和或清晰」；若显存 ≥12 GB，主机档切 Series X。",
+            "Blurry image, jagged distant edges, or ghosting",
+            "Image clarity",
+            "Raise DLSS from Performance to Quality, set DLSS model to K, and set Sharpening (NIS) to Soft or Crisp. On >=12 GB VRAM, switch console profile to Series X.",
             theme::accent(),
         ),
         (
-            "帧数偏低、显卡占用 99%",
-            "GPU 瓶颈",
-            "按优先级逐项降低：1. 关闭光追；2. 分辨率 4K→1440p 或 1440p→1080p；3. DLSS 切「性能」；4. 开启 2x/4x 帧生成；5. 主机档切 Series S。",
+            "Low FPS with GPU stuck at 99%",
+            "GPU bottleneck",
+            "Lower in order: 1. Disable ray tracing; 2. Drop 4K->1440p or 1440p->1080p; 3. Set DLSS to Performance; 4. Enable 2x/4x FG; 5. Switch to Series S.",
             theme::accent(),
         ),
         (
-            "显卡占用不高（50%～70%）但帧数卡住",
-            "CPU 提交瓶颈",
-            "属主机翻译层 CPU 单核提交上限（5080/5090 常见）。解决：BIOS 开启 Resizable BAR（原生立涨 20%+）+ 切高性能电源计划 + 开 DLSS 4x 帧生成 + 游戏内按 F2 查看实时瓶颈。",
+            "GPU usage only 50-70% while FPS is stuck",
+            "CPU submit bottleneck",
+            "Single-core console translation ceiling (common on 5080/5090). Fix: enable Resizable BAR in BIOS (+20%+ native FPS), use High Performance power plan, enable DLSS 4x FG, and check F2 in-game.",
             theme::accent(),
         ),
         (
-            "进世界发白 / 建筑消失 / 玩几分钟闪退",
-            "爆显存或内存",
-            "1. 贴图分辨率降一档（原尺寸→高/中）；2. 显存贴图预算改「省显存 (70%)」；3. 8 GB 卡插帧只用 2x 或关闭；4. 关掉浏览器和壁纸引擎；5. 16 GB 内存把虚拟内存调到 24～32 GB；6. 游戏中按 F8/F7 手动清显存。",
+            "White world, disappearing buildings, or crash after minutes",
+            "Out of VRAM / RAM",
+            "1. Lower Texture Detail one step (Full -> High/Medium); 2. Set texture budget to Save VRAM (70%); 3. Limit 8 GB cards to 2x FG or Off; 4. Close browsers and Wallpaper Engine; 5. Set pagefile to 24-32 GB on 16 GB RAM; 6. Press F8/F7 in-game to flush VRAM.",
             theme::warn(),
         ),
         (
-            "刚进图或转镜头时剧烈卡顿掉到个位数",
-            "着色器编译",
-            "引擎正在现场编译未见过的管线。去「着色器」页跑一次「完整预编译（同 F1 菜单）」，并确保缓存目录在 SSD 上；切勿开启「采样优先驻留（SAMPLED_MARKS）」。",
+            "Severe single-digit stutter on load or camera turns",
+            "Shader compilation",
+            "Unseen pipelines are compiling on the fly. Run a full precompile on the Shaders page, keep the cache on an SSD, and keep Sampled Texture Residency (SAMPLED_MARKS) off.",
             theme::warn(),
         ),
         (
-            "光影/阴影出现马赛克黑块或人物脸部块状阴影",
-            "TAA 与超分精度",
-            "1. 确认「游戏自带 TAA」为「自动（开超分自动关）」或「0」，避免双重时间抗锯齿引发块状伪影；\n\
-             2. 1080p 超级性能内渲染仅 368p，若阴影偏块可把超分提至「性能」或「平衡」；\n\
-             3. 如在特定 NVIDIA 驱动下仍异常，可在「进阶与排错」将「NVIDIA 阴影着色器替换」切为「跳过替换」对比。",
+            "Blocky shadow squares or mosaic artifacts on faces",
+            "TAA & upscaler scale",
+            "1. Keep built-in TAA on Auto (off with upscaling) or 0 to avoid double-TAA artifacts;\n\
+             2. 1080p Ultra Performance renders at only ~368p; raise to Performance or Balanced if shadows look blocky;\n\
+             3. If specific NVIDIA drivers still misbehave, set NVIDIA Shadow Shader Replace to Skip in Advanced.",
             theme::good(),
         ),
         (
-            "RTX 20/30 系或 A/I 卡如何开启插帧",
-            "通用帧生成",
-            "无需 DLSS 硬件光流也能插帧：在「启动设置 → 超分与帧生成 → 帧生成算法覆写」选择「MVFG 通用多帧（全显卡 2x–6x）」或「AMD FSR 3 帧生成（2x）」，搭配 DLSS / FSR / XeSS 2.0 均可直接生效。",
+            "How to enable frame generation on RTX 20/30, AMD, or Intel",
+            "Universal FG",
+            "Works without RTX 40/50 optical flow: in Settings -> Upscaling & Frame Gen -> Frame Generator Override, select MVFG (2x-6x universal) or AMD FSR 3 (2x), paired with DLSS / FSR / XeSS 2.0.",
             theme::good(),
         ),
         (
-            "带鱼屏左右黑边 / 画面被拉宽变形",
-            "超宽屏适配",
-            "在「启动设置 → 基础画质 → 输出分辨率」选择原生带鱼屏分辨率（3440×1440 21:9 或 5120×1440 32:9），并在下方「带鱼屏适配」保持「原生宽屏铺满」即可无黑边不拉伸。",
+            "Black bars or stretched picture on ultrawide monitors",
+            "Ultrawide fit",
+            "Select your native ultrawide resolution (3440x1440 21:9 or 5120x1440 32:9) in Basic Display -> Output Resolution, and keep Ultrawide Mode on Native Fill.",
             theme::good(),
         ),
         (
-            "按 WASD 弹中文输入法 / 修改器 F4 不弹菜单",
-            "操控与修改器",
-            "• 弹输入法：在「操控与键鼠」确认「强制英文输入法」已开启；\n• 修改器 F4 不弹菜单：确认「修改器」页已开启 GHST 修改器总开关、mods\\ghst-trainer.dll 未被杀软隔离，并彻底重启游戏。",
+            "Chinese IME popup on WASD / trainer F4 does not open",
+            "Controls & trainer",
+            "• IME popup: verify Force English IME is enabled under Controls;\n• Trainer F4 missing: verify the GHST trainer toggle is on under Mods, mods\\ghst-trainer.dll is not quarantined by antivirus, and fully restart the game.",
             theme::good(),
         ),
     ];
@@ -1429,14 +1428,14 @@ fn troubleshoot_section(app: &mut App, ui: &mut Ui, wide: bool) {
 
     ui.add_space(tokens::M);
     ui.horizontal_wrapped(|ui| {
-        if widgets::secondary_button(ui, true, "打开「启动设置」调整").clicked() {
+        if widgets::secondary_button(ui, true, "Open Launch Settings").clicked() {
             app.settings_open = false;
             app.tab = Tab::Play;
         }
-        if widgets::secondary_button(ui, true, "打开「着色器」预编译").clicked() {
+        if widgets::secondary_button(ui, true, "Open Shaders").clicked() {
             app.tab = Tab::Shaders;
         }
-        if widgets::secondary_button(ui, true, "打开「工具箱」系统优化").clicked() {
+        if widgets::secondary_button(ui, true, "Open Toolbox").clicked() {
             app.tab = Tab::Toolbox;
         }
     });

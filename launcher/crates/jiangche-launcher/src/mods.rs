@@ -1,40 +1,40 @@
-//! 游戏内修改器（GHST 修改器 中文版，larp 适配版）：管理随包的 `mods\` 目录、
-//! `ghst-trainer.dll` / `ghst-trainer.ini` 配置读写与旧版 VIper 残留清理。
+//! In-game trainer (GHST Trainer, larp-adapted build): manages the bundled `mods\` directory,
+//! `ghst-trainer.dll` / `ghst-trainer.ini` config I/O, and legacy VIper leftover cleanup.
 //!
-//! GHST 修改器（基于 ghstace/ghst-trainer，GPL-3.0 协议）由 larp 引擎原生 `mods\`
-//! 加载器在启动时直接加载：
-//! - 随包放在 `<启动器目录>\mods\ghst-trainer.dll` 与 `ghst-trainer.ini`，整包可随身携带；
-//! - 不改写游戏原版 `game_scarlett_master.exe`，不走外部远程线程注入；
-//! - 不依赖 WebView2，进游戏按 `F4` 打开/关闭中文菜单，支持键鼠与手柄操作；
-//! - 关闭启动器总开关时通过 `DARNER_MODS_ENABLED=0` -> `LARP_NO_MODS=1` 实现纯净启动。
+//! GHST Trainer (based on ghstace/ghst-trainer, GPL-3.0) is loaded natively by the larp engine
+//! `mods\` loader at startup:
+//! - Bundled in `<launcher-dir>\mods\ghst-trainer.dll` and `ghst-trainer.ini` for a portable package;
+//! - Does not modify the original `game_scarlett_master.exe` or use remote thread injection;
+//! - Does not depend on WebView2; press `F4` in game to toggle the menu (keyboard/mouse and gamepad);
+//! - Turning off the master switch passes `DARNER_MODS_ENABLED=0` -> `LARP_NO_MODS=1` for a clean launch.
 
 use std::path::{Path, PathBuf};
 
-/// 软件目录下存放 larp 模组与修改器的文件夹名（`larp.exe` 原生自动扫描 `<larp-root>\mods`）。
+/// Folder under the launcher directory holding larp mods and trainers (`larp.exe` scans `<larp-root>\mods` natively).
 pub const MODS_DIR: &str = "mods";
-/// GHST 修改器主模块文件名（位于 `mods\`）。
+/// Main GHST Trainer module filename (under `mods\`).
 pub const TRAINER_DLL: &str = "ghst-trainer.dll";
-/// Menyoo DX12 代理文件名（位于 `bin\`，与 `bin\menyooStuff\` 配套）。
+/// Menyoo DX12 proxy filename (under `bin\`, paired with `bin\menyooStuff\`).
 pub const MENYOO_DLL: &str = "dxgi.dll";
-/// GHST 修改器配置文件名。
+/// GHST Trainer config filename.
 pub const TRAINER_INI: &str = "ghst-trainer.ini";
-/// GHST 修改器运行日志文件名。
+/// GHST Trainer runtime log filename.
 pub const TRAINER_LOG: &str = "ghst-trainer.log";
-/// 默认呼出热键。
+/// Default toggle hotkey.
 pub const DEFAULT_HOTKEY: &str = "F4";
-/// 旧版 VIper 在游戏目录留下的 120 MB 副本文件名（用于提示与一键清理）。
+/// Leftover 120 MB copy created by legacy VIper in the game folder (detected for prompt & one-click cleanup).
 pub const LEGACY_VIPER_EXE: &str = "game_scarlett_master.viper";
 
-/// 游戏内修改器加载模式（默认仅启用 GHST 保证零冲突）。
+/// In-game trainer load mode (defaults to GHST-only to guarantee zero conflicts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(from = "TrainerModeWire", rename_all = "snake_case")]
 pub enum TrainerMode {
-    /// 仅加载 GHST 汉化修改器（F4 呼出，默认推荐）。
+    /// Load GHST Trainer only (toggle with F4; recommended default).
     #[default]
     Ghst,
-    /// 仅加载 Menyoo DX12 中文修改器（Insert 呼出，通过 `bin\dxgi.dll` 代理，与 GHST 严格互斥）。
+    /// Load Menyoo DX12 Trainer only (toggle with Insert, proxied via `bin\dxgi.dll`, mutually exclusive with GHST).
     Menyoo,
-    /// 全部关闭（纯净启动，向引擎传递 `LARP_NO_MODS=1`）。
+    /// Disable all trainers (clean launch, passes `LARP_NO_MODS=1` to the engine).
     Off,
 }
 
@@ -63,9 +63,9 @@ impl From<TrainerModeWire> for TrainerMode {
 impl TrainerMode {
     pub fn label(self) -> &'static str {
         match self {
-            TrainerMode::Ghst => "仅 GHST（F4 · 默认推荐）",
-            TrainerMode::Menyoo => "仅 Menyoo DX12（Insert · 中文）",
-            TrainerMode::Off => "全部关闭（纯净启动）",
+            TrainerMode::Ghst => "GHST Only (F4 · Recommended)",
+            TrainerMode::Menyoo => "Menyoo DX12 Only (Insert)",
+            TrainerMode::Off => "All Off (Clean Launch)",
         }
     }
 
@@ -73,12 +73,12 @@ impl TrainerMode {
         match self {
             TrainerMode::Ghst => "F4",
             TrainerMode::Menyoo => "Insert",
-            TrainerMode::Off => "未启用",
+            TrainerMode::Off => "Disabled",
         }
     }
 }
 
-/// 修改器目录完整性检查结果（同时识别已启用 `.dll` 与已禁用 `.dll.disabled`）。
+/// Trainer directory integrity check result (recognizes both active `.dll` and disabled `.dll.disabled`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InstallCheck {
     pub dll: bool,
@@ -110,7 +110,7 @@ fn set_dll_active(base: &Path, name: &str, active: bool) -> Result<(), String> {
     if active {
         if !on.is_file() && off.is_file() {
             std::fs::rename(&off, &on)
-                .map_err(|e| format!("启用 {name} 失败：{e}"))?;
+                .map_err(|e| format!("Failed to enable {name}: {e}"))?;
         } else if on.is_file() && off.is_file() {
             let _ = std::fs::remove_file(&off);
         }
@@ -119,12 +119,12 @@ fn set_dll_active(base: &Path, name: &str, active: bool) -> Result<(), String> {
             let _ = std::fs::remove_file(&off);
         }
         std::fs::rename(&on, &off)
-            .map_err(|e| format!("禁用 {name} 失败：{e}"))?;
+            .map_err(|e| format!("Failed to disable {name}: {e}"))?;
     }
     Ok(())
 }
 
-/// 判断 `bin\dxgi.dll` 是否为整合包内置的 Menyoo DX12 代理，避免误伤玩家自己放的第三方 `dxgi.dll`。
+/// Check whether `bin\dxgi.dll` is the bundled Menyoo DX12 proxy so user-placed third-party `dxgi.dll` files are untouched.
 fn is_menyoo_dxgi(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
@@ -132,8 +132,8 @@ fn is_menyoo_dxgi(path: &Path) -> bool {
     bytes.windows(6).any(|w| w.eq_ignore_ascii_case(b"Menyoo"))
 }
 
-/// 同步 `mods\` 与 `bin\` 下的修改器 DLL 状态，确保单选模式下同一时刻仅加载所选修改器，
-/// 未选中的自动重命名为 `.disabled`（仅禁用内置 Menyoo 的 `bin\dxgi.dll`，绝不误伤第三方 `dxgi.dll`）。
+/// Sync trainer DLL states in `mods\` and `bin\` so only the selected trainer loads in single-choice mode;
+/// unselected DLLs are renamed to `.disabled` (only our bundled Menyoo `bin\dxgi.dll`, never third-party ones).
 pub fn sync_trainer_files(root: &Path, mode: TrainerMode) -> Result<(), String> {
     let base = mods_dir(root);
     let bin = root.join("bin");
@@ -176,12 +176,12 @@ pub fn sync_trainer_files(root: &Path, mode: TrainerMode) -> Result<(), String> 
     Ok(())
 }
 
-/// 软件目录里的 `mods\`（存放 `ghst-trainer.dll`、`ghst-trainer.ini` 等）。
+/// The `mods\` directory under the launcher root (holds `ghst-trainer.dll`, `ghst-trainer.ini`, etc.).
 pub fn mods_dir(root: &Path) -> PathBuf {
     root.join(MODS_DIR)
 }
 
-/// 检查 `mods\` 与 `bin\` 下的修改器核心文件是否齐全。
+/// Check whether the core trainer files under `mods\` and `bin\` are present.
 pub fn install_check(root: &Path) -> InstallCheck {
     let base = mods_dir(root);
     let bin = root.join("bin");
@@ -193,7 +193,7 @@ pub fn install_check(root: &Path) -> InstallCheck {
     }
 }
 
-/// 传给启动判定使用的修改器检查；当前选择的修改器文件齐全时返回 `true`。
+/// Trainer readiness check for launch; returns `true` when the currently selected trainer files are present.
 pub fn active_trainer_ready(root: &Path, mode: TrainerMode) -> bool {
     let base = mods_dir(root);
     let bin = root.join("bin");
@@ -204,24 +204,24 @@ pub fn active_trainer_ready(root: &Path, mode: TrainerMode) -> bool {
     }
 }
 
-/// 兼容旧调用：检查 `ghst-trainer.dll` 是否存在。
+/// Legacy helper: check whether `ghst-trainer.dll` exists.
 #[allow(dead_code)]
 pub fn trainer_dll(root: &Path) -> Option<PathBuf> {
     let path = mods_dir(root).join(TRAINER_DLL);
     path.is_file().then_some(path)
 }
 
-/// 配置文件路径：`mods\ghst-trainer.ini`。
+/// Config file path: `mods\ghst-trainer.ini`.
 pub fn config_path(root: &Path) -> PathBuf {
     mods_dir(root).join(TRAINER_INI)
 }
 
-/// 运行日志路径：`mods\ghst-trainer.log`。
+/// Runtime log path: `mods\ghst-trainer.log`.
 pub fn log_path(root: &Path) -> PathBuf {
     mods_dir(root).join(TRAINER_LOG)
 }
 
-/// 读取 `ghst-trainer.ini` 中指定 `[section]` 下的布尔键（支持 `yes`/`true`/`1`/`on`）。
+/// Read a boolean key under `[section]` in `ghst-trainer.ini` (accepts `yes`/`true`/`1`/`on`).
 fn read_ini_bool(path: &Path, section: &str, key: &str, default: bool) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
         return default;
@@ -247,7 +247,7 @@ fn read_ini_bool(path: &Path, section: &str, key: &str, default: bool) -> bool {
     default
 }
 
-/// 将指定 `[section]` 下的 `key = yes/off` 写回 `ghst-trainer.ini`（无 BOM UTF-8），保留其他所有行与注释。
+/// Write `key = yes/off` under `[section]` back to `ghst-trainer.ini` (UTF-8 without BOM), preserving all other lines and comments.
 fn write_ini_bool(path: &Path, section: &str, key: &str, enabled: bool) -> Result<(), String> {
     let value = if enabled { "yes" } else { "off" };
     let existing = std::fs::read_to_string(path).unwrap_or_default();
@@ -295,60 +295,60 @@ fn write_ini_bool(path: &Path, section: &str, key: &str, enabled: bool) -> Resul
     }
 
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}：{e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let mut out = lines.join("\n");
     out.push('\n');
-    std::fs::write(path, out).map_err(|e| format!("{}：{e}", path.display()))
+    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// 读取金额功能开关（`[risky] money = yes/off`）。
+/// Read the money feature switch (`[risky] money = yes/off`).
 pub fn load_money_enabled(root: &Path) -> bool {
     read_ini_bool(&config_path(root), "risky", "money", true)
 }
 
-/// 写回金额功能开关到 `mods\ghst-trainer.ini`。
+/// Save the money feature switch to `mods\ghst-trainer.ini`.
 pub fn save_money_enabled(root: &Path, enabled: bool) -> Result<(), String> {
     write_ini_bool(&config_path(root), "risky", "money", enabled)
 }
 
-/// 读取任务补丁开关（`[trainer] mission_patches = yes/off`）。
+/// Read the mission patches switch (`[trainer] mission_patches = yes/off`).
 pub fn load_mission_patches(root: &Path) -> bool {
     read_ini_bool(&config_path(root), "trainer", "mission_patches", true)
 }
 
-/// 写回任务补丁开关到 `mods\ghst-trainer.ini`。
+/// Save the mission patches switch to `mods\ghst-trainer.ini`.
 pub fn save_mission_patches(root: &Path, enabled: bool) -> Result<(), String> {
     write_ini_bool(&config_path(root), "trainer", "mission_patches", enabled)
 }
 
-/// 检测游戏目录是否残留旧版 VIper 生成的 `game_scarlett_master.viper`（约 120 MB）。
+/// Detect leftover `game_scarlett_master.viper` (~120 MB) created by legacy VIper in the game directory.
 pub fn legacy_viper_file(game_dir: &Path) -> Option<(PathBuf, u64)> {
     let path = game_dir.join(LEGACY_VIPER_EXE);
     let meta = path.metadata().ok()?;
     meta.is_file().then_some((path, meta.len()))
 }
 
-/// 删除游戏目录里残留的旧版 `game_scarlett_master.viper`，返回释放的字节数。
+/// Remove leftover legacy `game_scarlett_master.viper` from the game directory and return bytes freed.
 pub fn remove_legacy_viper(game_dir: &Path) -> Result<u64, String> {
     let Some((path, size)) = legacy_viper_file(game_dir) else {
         return Ok(0);
     };
-    std::fs::remove_file(&path).map_err(|e| format!("{}：{e}", path.display()))?;
+    std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(size)
 }
 
-/// 界面上「修改器」页的状态缓存。
-/// `mods\` 目录中扫描到的单个 DLL 模组条目（含自定义模组与内置修改器/联机模块）。
+/// State cache for the Trainer / Mods pages.
+/// A single DLL/ASI mod entry scanned from `mods\` (includes custom mods and built-in trainer/co-op modules).
 #[derive(Debug, Clone)]
 pub struct CustomModEntry {
-    /// 规范文件名（不含 `.disabled` 后缀，例如 `my-mod.dll`）。
+    /// Canonical filename (without `.disabled` suffix, e.g., `my-mod.dll`).
     pub name: String,
-    /// 磁盘实际路径（`mods\foo.dll` 或 `mods\foo.dll.disabled`）。
+    /// Actual path on disk (`mods\foo.dll` or `mods\foo.dll.disabled`).
     pub path: PathBuf,
     pub enabled: bool,
     pub size: u64,
-    /// 是否由启动器「修改器/联机」专页托管的内置模块。
+    /// Whether this built-in module is managed by the dedicated Trainer / Co-op page.
     pub builtin: bool,
 }
 
@@ -363,7 +363,7 @@ fn is_builtin_mod(name: &str) -> bool {
     )
 }
 
-/// 扫描 `mods\` 下的全部 `.dll` / `.asi` 及其 `.disabled` 模组文件。
+/// Scan all `.dll` / `.asi` and `.disabled` mod files under `mods\`.
 pub fn scan_custom_mods(root: &Path) -> Vec<CustomModEntry> {
     let dir = mods_dir(root);
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -406,7 +406,7 @@ pub fn scan_custom_mods(root: &Path) -> Vec<CustomModEntry> {
     out
 }
 
-/// `mods\` 或 `bin\mods\` 目录中是否存在至少一个已启用的第三方自定义 `.dll`/`.asi`、ViceHook 或网易云车载电台。
+/// Check whether `mods\` or `bin\mods\` contains at least one enabled third-party custom `.dll`/`.asi`, ViceHook, or NetEaseRadio.
 pub fn has_enabled_custom_mods(root: &Path) -> bool {
     if netease_radio_enabled(root)
         || scan_custom_mods(root)
@@ -415,7 +415,7 @@ pub fn has_enabled_custom_mods(root: &Path) -> bool {
     {
         return true;
     }
-    // 同时检查 bin\mods\（部分第三方修改器教程要求放引擎同级 mods\），防止启动器误发 LARP_NO_MODS=1 拦截。
+    // Also check bin\mods\ (some third-party mod guides place files alongside the engine) so LARP_NO_MODS=1 isn't sent accidentally.
     let bin_mods = root.join("bin").join(MODS_DIR);
     if let Ok(entries) = std::fs::read_dir(&bin_mods) {
         for entry in entries.flatten() {
@@ -433,7 +433,7 @@ pub fn has_enabled_custom_mods(root: &Path) -> bool {
     false
 }
 
-// ─────────────────────────── 网易云车载电台（NetEaseRadio） ───────────────────────────
+// --------------------------- NetEase Cloud Car Radio (NetEaseRadio) ---------------------------
 
 pub fn netease_radio_dir(root: &Path) -> PathBuf {
     mods_dir(root).join("NetEaseRadio")
@@ -469,18 +469,18 @@ pub fn set_netease_radio_enabled(root: &Path, enabled: bool) -> Result<(), Strin
     if enabled {
         if !vh_active.is_file() && vh_disabled.is_file() {
             std::fs::rename(&vh_disabled, &vh_active)
-                .map_err(|e| format!("启用 ViceHook.dll 失败：{e}"))?;
+                .map_err(|e| format!("Failed to enable ViceHook.dll: {e}"))?;
         }
         if !active.is_file() && disabled.is_file() {
             std::fs::rename(&disabled, &active)
-                .map_err(|e| format!("启用 NetEaseRadio.asi 失败：{e}"))?;
+                .map_err(|e| format!("Failed to enable NetEaseRadio.asi: {e}"))?;
         }
     } else if active.is_file() {
         if disabled.is_file() {
             let _ = std::fs::remove_file(&disabled);
         }
         std::fs::rename(&active, &disabled)
-            .map_err(|e| format!("停用 NetEaseRadio.asi 失败：{e}"))?;
+            .map_err(|e| format!("Failed to disable NetEaseRadio.asi: {e}"))?;
     }
     Ok(())
 }
@@ -489,24 +489,24 @@ pub fn launch_netease_web_console(root: &Path) -> Result<(), String> {
     let dir = netease_radio_dir(root);
     let exe = dir.join("NetEaseRadioWeb.exe");
     if !exe.is_file() {
-        return Err(format!("未找到扫码控制台程序：{}", exe.display()));
+        return Err(format!("Web login console not found: {}", exe.display()));
     }
     std::process::Command::new(&exe)
         .current_dir(&dir)
         .spawn()
-        .map_err(|e| format!("启动网易云网页控制台失败：{e}"))?;
+        .map_err(|e| format!("Failed to launch NetEase web console: {e}"))?;
     Ok(())
 }
 
 pub fn clear_netease_cookie(root: &Path) -> Result<(), String> {
     let cookie = netease_radio_dir(root).join("cookie.txt");
     if cookie.is_file() {
-        std::fs::remove_file(&cookie).map_err(|e| format!("删除 cookie.txt 失败：{e}"))?;
+        std::fs::remove_file(&cookie).map_err(|e| format!("Failed to delete cookie.txt: {e}"))?;
     }
     Ok(())
 }
 
-/// 读取 `mods\NetEaseRadio\config.ini` 的 `(quality: 0..=2, pause_on_exit: bool)`。
+/// Read `(quality: 0..=2, pause_on_exit: bool)` from `mods\NetEaseRadio\config.ini`.
 pub fn read_netease_config(root: &Path) -> (u8, bool) {
     let cfg = netease_radio_dir(root).join("config.ini");
     let Ok(text) = std::fs::read_to_string(&cfg) else {
@@ -533,7 +533,7 @@ pub fn read_netease_config(root: &Path) -> (u8, bool) {
     (quality, pause_on_exit)
 }
 
-/// 写回 `quality` 与 `pause_on_exit` 到 `mods\NetEaseRadio\config.ini`（完整保留其他键）。
+/// Write `quality` and `pause_on_exit` back to `mods\NetEaseRadio\config.ini` while preserving all other keys.
 pub fn write_netease_config(root: &Path, quality: u8, pause_on_exit: bool) -> Result<(), String> {
     let dir = netease_radio_dir(root);
     let _ = std::fs::create_dir_all(&dir);
@@ -563,7 +563,7 @@ pub fn write_netease_config(root: &Path, quality: u8, pause_on_exit: bool) -> Re
         out.push(format!("pause_on_exit={}", if pause_on_exit { 1 } else { 0 }));
     }
     std::fs::write(&cfg, out.join("\r\n") + "\r\n")
-        .map_err(|e| format!("写入 NetEaseRadio config.ini 失败：{e}"))
+        .map_err(|e| format!("Failed to write NetEaseRadio config.ini: {e}"))
 }
 
 pub struct ModsState {
@@ -597,7 +597,7 @@ impl Default for ModsState {
 }
 
 impl ModsState {
-    /// 重新扫描 `mods\` 目录、配置与旧版 VIper 残留。
+    /// Rescan `mods\`, trainer config, and legacy VIper leftovers.
     pub fn refresh(&mut self, game_dir: Option<&Path>, root: Option<&Path>) {
         self.root = root.map(Path::to_path_buf);
         self.game_dir = game_dir.map(Path::to_path_buf);
@@ -616,7 +616,7 @@ impl ModsState {
         self.refreshed = Some(std::time::Instant::now());
     }
 
-    /// 轮询异步文件选择对话框，若用户选定了 `.dll` 则自动复制到 `mods\`。
+    /// Poll the async file picker and copy selected `.dll` / mod files into `mods\`.
     pub fn poll_import(&mut self) {
         let picked = match self.import_rx.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok(files)) => {
@@ -636,7 +636,7 @@ impl ModsState {
         }
     }
 
-    /// 打开原生文件选择对话框，支持一次多选导入 `.zip` 模组包、`.dll`、`.asi` 与配套 `.ini`。
+    /// Open the native file picker to import `.zip` mod archives, `.dll`, `.asi`, and companion `.ini` files (multi-select).
     pub fn open_import_dialog(&mut self) {
         if self.import_rx.is_some() {
             return;
@@ -645,16 +645,16 @@ impl ModsState {
         self.import_rx = Some(rx);
         std::thread::spawn(move || {
             let files = rfd::FileDialog::new()
-                .set_title("一键导入 Mod（支持 .zip 压缩包 / .dll / .asi，可多选）")
-                .add_filter("Mod 文件与压缩包 (*.zip;*.dll;*.asi;*.ini)", &["zip", "dll", "asi", "ini"])
-                .add_filter("所有文件 (*.*)", &["*"])
+                .set_title("Import Mods (.zip / .dll / .asi, multi-select)")
+                .add_filter("Mod files and archives (*.zip;*.dll;*.asi;*.ini)", &["zip", "dll", "asi", "ini"])
+                .add_filter("All files (*.*)", &["*"])
                 .pick_files()
                 .unwrap_or_default();
             let _ = tx.send(files);
         });
     }
 
-    /// 打开文件夹选择对话框，一键整套导入已解压的 Mod 目录（含 .dll/.asi 与配套配置/子目录）。
+    /// Open a folder picker to import an extracted mod folder (with `.dll`/`.asi` and companion files/subfolders).
     pub fn open_import_folder_dialog(&mut self) {
         if self.import_rx.is_some() {
             return;
@@ -663,7 +663,7 @@ impl ModsState {
         self.import_rx = Some(rx);
         std::thread::spawn(move || {
             let files = rfd::FileDialog::new()
-                .set_title("选择已解压的 Mod 文件夹（将自动识别其中的 .dll / .asi 及配套文件）")
+                .set_title("Select extracted mod folder (.dll / .asi and companion files)")
                 .pick_folder()
                 .into_iter()
                 .collect();
@@ -671,16 +671,16 @@ impl ModsState {
         });
     }
 
-    /// 小白式一键导入：自动识别 `.zip` 压缩包、Mod 文件夹、`.dll`/`.asi` 及配套配置文件，
-    /// 安全安装到 `mods\` 并自动处理外层包裹目录与 `.disabled` 残留。
+    /// One-click import: detects `.zip` archives, mod folders, `.dll`/`.asi`, and companion config files,
+    /// installs them safely into `mods\`, and strips outer wrapper folders and stale `.disabled` files.
     pub fn import_custom_mods(&mut self, files: &[PathBuf]) {
         let Some(root) = self.root.clone() else {
-            self.status = Some(("未定位到启动器目录。".to_string(), false));
+            self.status = Some(("Launcher directory not found.".to_string(), false));
             return;
         };
         let dir = mods_dir(&root);
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            self.status = Some((format!("无法创建 mods 目录：{e}"), false));
+            self.status = Some((format!("Failed to create mods directory: {e}"), false));
             return;
         }
         let mut mod_count = 0usize;
@@ -710,13 +710,13 @@ impl ModsState {
                         extra_count += e;
                         notes.append(&mut w);
                     }
-                    Err(err) => errs.push(format!("{fname}：{err}")),
+                    Err(err) => errs.push(format!("{fname}: {err}")),
                 }
                 continue;
             }
             if is_system_proxy_dll(&lower) {
                 errs.push(format!(
-                    "{fname}（系统代理 DLL 不能直接放进 mods\\，防止与游戏引擎或修改器冲突）"
+                    "{fname} (system proxy DLLs cannot be placed directly in mods\\ to avoid engine or trainer conflicts)"
                 ));
                 continue;
             }
@@ -727,7 +727,7 @@ impl ModsState {
                 || lower.ends_with(".toml")
                 || lower.ends_with(".lua");
             if !is_mod_bin && !is_companion {
-                errs.push(format!("{fname}（支持 .zip / .dll / .asi / 配置文件或整个 Mod 文件夹）"));
+                errs.push(format!("{fname} (supports .zip / .dll / .asi / config files or a mod folder)"));
                 continue;
             }
             let dst = dir.join(fname);
@@ -752,36 +752,36 @@ impl ModsState {
         let note_tail = if notes.is_empty() {
             String::new()
         } else {
-            format!("（{}）", notes.join("；"))
+            format!(" ({})", notes.join("; "))
         };
         if errs.is_empty() {
             if mod_count == 0 && extra_count == 0 {
-                self.status = Some(("未发现可安装的 .dll / .asi 模组文件。".to_string(), false));
+                self.status = Some(("No installable .dll / .asi mod files found.".to_string(), false));
             } else if extra_count > 0 {
                 self.status = Some((
                     format!(
-                        "安装成功！已导入 {mod_count} 个模组与 {extra_count} 个配套文件到 mods\\，下次启动游戏自动生效{note_tail}。"
+                        "Installed {mod_count} mod(s) and {extra_count} companion file(s) to mods\\. Takes effect next launch{note_tail}."
                     ),
                     true,
                 ));
             } else {
                 self.status = Some((
-                    format!("安装成功！已导入 {mod_count} 个模组到 mods\\，下次启动游戏自动生效{note_tail}。"),
+                    format!("Installed {mod_count} mod(s) to mods\\. Takes effect next launch{note_tail}."),
                     true,
                 ));
             }
         } else {
             self.status = Some((
                 format!(
-                    "已导入 {mod_count} 个模组、{extra_count} 个配套文件，部分失败：{}{note_tail}",
-                    errs.join("；")
+                    "Imported {mod_count} mod(s) and {extra_count} companion file(s) with errors: {}{note_tail}",
+                    errs.join("; ")
                 ),
                 false,
             ));
         }
     }
 
-    /// 切换指定自定义模组的启用/禁用状态（安全改名 `.dll` ↔ `.dll.disabled`）。
+    /// Toggle a custom mod's enabled/disabled state (safely renames `.dll` <-> `.dll.disabled`).
     pub fn toggle_custom_mod(&mut self, index: usize) {
         let Some(root) = self.root.clone() else {
             return;
@@ -806,20 +806,20 @@ impl ModsState {
                 self.custom_mods = scan_custom_mods(&root);
                 self.status = Some((
                     format!(
-                        "模组 {} 已{}（下次启动游戏生效）。",
+                        "Mod {} {} (takes effect next launch).",
                         entry.name,
-                        if entry.enabled { "禁用" } else { "启用" }
+                        if entry.enabled { "disabled" } else { "enabled" }
                     ),
                     true,
                 ));
             }
             Err(e) => {
-                self.status = Some((format!("切换模组 {} 失败：{e}", entry.name), false));
+                self.status = Some((format!("Failed to toggle mod {}: {e}", entry.name), false));
             }
         }
     }
 
-    /// 删除指定自定义模组文件。
+    /// Delete the specified custom mod file.
     pub fn delete_custom_mod(&mut self, index: usize) {
         let Some(root) = self.root.clone() else {
             return;
@@ -833,15 +833,15 @@ impl ModsState {
         match std::fs::remove_file(&entry.path) {
             Ok(()) => {
                 self.custom_mods = scan_custom_mods(&root);
-                self.status = Some((format!("已删除自定义模组 {}。", entry.name), true));
+                self.status = Some((format!("Deleted custom mod {}.", entry.name), true));
             }
             Err(e) => {
-                self.status = Some((format!("删除模组 {} 失败：{e}", entry.name), false));
+                self.status = Some((format!("Failed to delete mod {}: {e}", entry.name), false));
             }
         }
     }
 
-    /// 每两秒刷新一次，感知外部手动编辑 `ghst-trainer.ini`。
+    /// Refresh every 2 seconds to pick up external edits to `ghst-trainer.ini`.
     pub fn refresh_if_stale(&mut self, game_dir: Option<&Path>, root: Option<&Path>) {
         let stale = self
             .refreshed
@@ -851,10 +851,10 @@ impl ModsState {
         }
     }
 
-    /// 切换 `[risky] money` 并立刻写进 `mods\ghst-trainer.ini`。
+    /// Toggle `[risky] money` and immediately write to `mods\ghst-trainer.ini`.
     pub fn set_money_enabled(&mut self, enabled: bool) {
         let Some(root) = self.root.clone() else {
-            self.status = Some(("未定位到启动器目录。".to_string(), false));
+            self.status = Some(("Launcher directory not found.".to_string(), false));
             return;
         };
         match save_money_enabled(&root, enabled) {
@@ -862,8 +862,8 @@ impl ModsState {
                 self.money_enabled = enabled;
                 self.status = Some((
                     format!(
-                        "金额功能已{}（已写入 mods\\ghst-trainer.ini，下次启动游戏生效）。",
-                        if enabled { "开启" } else { "关闭" }
+                        "Money feature {} (saved to mods\\ghst-trainer.ini; takes effect next launch).",
+                        if enabled { "enabled" } else { "disabled" }
                     ),
                     true,
                 ));
@@ -872,10 +872,10 @@ impl ModsState {
         }
     }
 
-    /// 切换 `[trainer] mission_patches` 并立刻写进 `mods\ghst-trainer.ini`。
+    /// Toggle `[trainer] mission_patches` and immediately write to `mods\ghst-trainer.ini`.
     pub fn set_mission_patches(&mut self, enabled: bool) {
         let Some(root) = self.root.clone() else {
-            self.status = Some(("未定位到启动器目录。".to_string(), false));
+            self.status = Some(("Launcher directory not found.".to_string(), false));
             return;
         };
         match save_mission_patches(&root, enabled) {
@@ -883,8 +883,8 @@ impl ModsState {
                 self.mission_patches = enabled;
                 self.status = Some((
                     format!(
-                        "任务兼容补丁已{}（已写入 mods\\ghst-trainer.ini，下次启动游戏生效）。",
-                        if enabled { "开启" } else { "关闭" }
+                        "Mission compatibility patches {} (saved to mods\\ghst-trainer.ini; takes effect next launch).",
+                        if enabled { "enabled" } else { "disabled" }
                     ),
                     true,
                 ));
@@ -893,7 +893,7 @@ impl ModsState {
         }
     }
 
-    /// 清理游戏目录里残留的旧版 `game_scarlett_master.viper`。
+    /// Remove the leftover legacy `game_scarlett_master.viper` from the game directory.
     pub fn clean_legacy_viper(&mut self) {
         let Some(game) = self.game_dir.clone() else {
             return;
@@ -903,7 +903,7 @@ impl ModsState {
                 self.legacy_viper = None;
                 let mb = bytes as f64 / (1024.0 * 1024.0);
                 self.status = Some((
-                    format!("已删除旧版 VIper 副本，释放 {mb:.1} MB。"),
+                    format!("Removed legacy VIper copy, freed {mb:.1} MB."),
                     true,
                 ));
             }
@@ -933,18 +933,18 @@ fn sanitize_rel_parts(raw: &str) -> Option<Vec<String>> {
     if parts.is_empty() { None } else { Some(parts) }
 }
 
-/// 智能解包 Mod `.zip` 压缩包到 `mods\`：
-/// - 自动剥离多余的单层外框目录与 `mods/` 前缀；
-/// - 保留配套 `.ini`/`.json`/子目录资源，屏蔽系统代理 DLL 与路径穿越；
-/// - 自动清理同名 `.disabled` 残留。
+/// Smart-extract a mod `.zip` archive into `mods\`:
+/// - Automatically strips a single outer wrapper folder and `mods/` prefix;
+/// - Keeps companion `.ini`/`.json`/resource subfolders while blocking system proxy DLLs and path traversal;
+/// - Automatically removes stale sibling `.disabled` files.
 fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec<String>), String> {
-    let file = std::fs::File::open(zip_path).map_err(|e| format!("无法打开压缩包：{e}"))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("压缩包格式无效：{e}"))?;
+    let file = std::fs::File::open(zip_path).map_err(|e| format!("Failed to open archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid archive format: {e}"))?;
 
-    // 1. 收集所有有效文件条目并分析公共外层目录
+    // 1. Collect all valid file entries and inspect the common outer folder
     let mut entries: Vec<(usize, Vec<String>)> = Vec::new();
     for i in 0..archive.len() {
-        let entry = archive.by_index(i).map_err(|e| format!("读取压缩包条目失败：{e}"))?;
+        let entry = archive.by_index(i).map_err(|e| format!("Failed to read archive entry: {e}"))?;
         if entry.is_dir() {
             continue;
         }
@@ -954,10 +954,10 @@ fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec
         entries.push((i, parts));
     }
     if entries.is_empty() {
-        return Err("压缩包为空。".to_string());
+        return Err("Archive is empty.".to_string());
     }
 
-    // 剥离单层外框目录（如 `MyMod-v1.0/MyMod.dll`）与 `mods/` 前缀
+    // Strip a single outer wrapper folder (e.g. `MyMod-v1.0/MyMod.dll`) and `mods/` prefix
     for _ in 0..2 {
         let all_nested = entries.iter().all(|(_, p)| p.len() >= 2);
         if !all_nested {
@@ -969,7 +969,7 @@ fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec
             let last = p.last().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
             p.len() == 2 && (last.ends_with(".dll") || last.ends_with(".asi"))
         }) || entries.iter().all(|(_, p)| p[0].eq_ignore_ascii_case(&first))) {
-            // 如果单层目录本身就是配套资源文件夹（且根目录已无 dll/asi），仅当里面含 dll/asi 或叫 mods 才剥离
+            // Only strip if the wrapper contains a dll/asi or is named `mods`; otherwise it is likely a companion resource folder.
             let has_bin_inside = entries.iter().any(|(_, p)| {
                 let last = p.last().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
                 last.ends_with(".dll") || last.ends_with(".asi")
@@ -1003,7 +1003,7 @@ fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec
             out_path.push(seg);
         }
         if let Some(parent) = out_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {e}"))?;
         }
         let is_top_mod = parts.len() == 1 && (lower.ends_with(".dll") || lower.ends_with(".asi"));
         if is_top_mod {
@@ -1012,11 +1012,11 @@ fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec
                 let _ = std::fs::remove_file(&disabled_sibling);
             }
         }
-        let mut entry = archive.by_index(idx).map_err(|e| format!("解压条目失败：{e}"))?;
+        let mut entry = archive.by_index(idx).map_err(|e| format!("Failed to extract entry: {e}"))?;
         let mut out_file = std::fs::File::create(&out_path)
-            .map_err(|e| format!("写入 {} 失败：{e}", out_path.display()))?;
+            .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
         std::io::copy(&mut entry, &mut out_file)
-            .map_err(|e| format!("写出 {} 失败：{e}", out_path.display()))?;
+            .map_err(|e| format!("Failed to write {}: {e}", out_path.display()))?;
         if is_top_mod {
             mods_installed += 1;
         } else {
@@ -1025,12 +1025,12 @@ fn import_mod_zip(zip_path: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec
     }
 
     if !skipped_proxies.is_empty() {
-        notes.push(format!("已自动跳过系统代理文件 {}", skipped_proxies.join(", ")));
+        notes.push(format!("Skipped system proxy DLL(s): {}", skipped_proxies.join(", ")));
     }
     Ok((mods_installed, extra_installed, notes))
 }
 
-/// 递归复制已解压的 Mod 文件夹到 `mods\`（若目录内含 `mods\` 子目录则自动对齐）。
+/// Recursively copy an extracted mod folder into `mods\` (auto-aligns if a nested `mods\` folder exists).
 fn import_mod_folder(src_dir: &Path, dst_mods: &Path) -> Result<(usize, usize, Vec<String>), String> {
     let effective_src = if src_dir.join("mods").is_dir() {
         src_dir.join("mods")
@@ -1049,7 +1049,7 @@ fn import_mod_folder(src_dir: &Path, dst_mods: &Path) -> Result<(usize, usize, V
         extra_installed: &mut usize,
         skipped_proxies: &mut Vec<String>,
     ) -> Result<(), String> {
-        let rd = std::fs::read_dir(cur).map_err(|e| format!("读取目录失败：{e}"))?;
+        let rd = std::fs::read_dir(cur).map_err(|e| format!("Failed to read directory: {e}"))?;
         for entry in rd.flatten() {
             let p = entry.path();
             if p.is_dir() {
@@ -1069,7 +1069,7 @@ fn import_mod_folder(src_dir: &Path, dst_mods: &Path) -> Result<(usize, usize, V
             }
             let out_path = dst_mods.join(rel);
             if let Some(parent) = out_path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+                std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {e}"))?;
             }
             let is_top_mod = rel.components().count() == 1
                 && (lower.ends_with(".dll") || lower.ends_with(".asi"));
@@ -1079,7 +1079,7 @@ fn import_mod_folder(src_dir: &Path, dst_mods: &Path) -> Result<(usize, usize, V
                     let _ = std::fs::remove_file(&disabled_sibling);
                 }
             }
-            std::fs::copy(&p, &out_path).map_err(|e| format!("复制 {fname} 失败：{e}"))?;
+            std::fs::copy(&p, &out_path).map_err(|e| format!("Failed to copy {fname}: {e}"))?;
             if is_top_mod {
                 *mods_installed += 1;
             } else {
@@ -1099,7 +1099,7 @@ fn import_mod_folder(src_dir: &Path, dst_mods: &Path) -> Result<(usize, usize, V
     )?;
     let mut notes = Vec::new();
     if !skipped_proxies.is_empty() {
-        notes.push(format!("已自动跳过系统代理文件 {}", skipped_proxies.join(", ")));
+        notes.push(format!("Skipped system proxy DLL(s): {}", skipped_proxies.join(", ")));
     }
     Ok((mods_installed, extra_installed, notes))
 }

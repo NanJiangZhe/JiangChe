@@ -1,11 +1,12 @@
-//! The launcher's look: 黑白灰的液态玻璃。
+//! The launcher's look: monochrome liquid glass.
 //!
-//! 底子上只做两件事：一层近黑的竖向渐变，加两三团极淡的径向光（冷灰、暖灰各一），
-//! 再加一层暗角。所有面板都是「玻璃」——4%–8% 的白色填充、1 像素的白色细边、
-//! 一道顶部内高光、一层很软的黑色投影。没有彩色强调色：强调靠明度（纯白的胶囊按钮
-//! 配近黑的字），状态色只在 GOOD / WARN / BAD 三处保留，而且都压得很灰。
+//! Only two layers form the base: a near-black vertical gradient plus two or three faint radial glows
+//! (cool gray and warm gray), topped by a vignette. All panels use "glass": 4%-8% white fill, 1 px
+//! white hairline border, a subtle top inner highlight, and a soft dark shadow. No colored accents:
+//! emphasis comes from luminance (near-white pill buttons with near-black text); status colors are
+//! kept desaturated for GOOD / WARN / BAD only.
 //!
-//! 这里的颜色算法是纯函数、有测试；绘制函数只调用它们。
+//! Color math here is pure and tested; drawing functions simply call it.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
@@ -16,7 +17,7 @@ use eframe::egui::{
 
 use crate::tokens;
 
-/// 琉璃（LiuLi）iOS 26 液态玻璃 8 套主题配色（单一强调色 + 弥散背景光斑 + 玻璃微染）。
+/// LiuLi iOS 26 liquid glass: 8 theme palettes (single accent + diffuse ambient glow + subtle glass tint).
 #[derive(Debug, Clone, Copy)]
 pub struct GlassPalette {
     pub name: &'static str,
@@ -26,42 +27,42 @@ pub struct GlassPalette {
 
 pub const PALETTES: [GlassPalette; 8] = [
     GlassPalette {
-        name: "晴空蓝",
+        name: "Sky Blue",
         brand: Color32::from_rgb(0x4d, 0x6b, 0xfe),
         brand_light: Color32::from_rgb(0x7d, 0xb4, 0xff),
     },
     GlassPalette {
-        name: "靛夜紫",
+        name: "Indigo Violet",
         brand: Color32::from_rgb(0x6e, 0x5a, 0xe6),
         brand_light: Color32::from_rgb(0x98, 0x8b, 0xfa),
     },
     GlassPalette {
-        name: "青竹碧",
+        name: "Bamboo Jade",
         brand: Color32::from_rgb(0x0e, 0xa3, 0x77),
         brand_light: Color32::from_rgb(0x35, 0xcb, 0xb0),
     },
     GlassPalette {
-        name: "落日橙",
+        name: "Sunset Coral",
         brand: Color32::from_rgb(0xf9, 0x6b, 0x4a),
         brand_light: Color32::from_rgb(0xff, 0xa6, 0x6b),
     },
     GlassPalette {
-        name: "樱花粉",
+        name: "Sakura Pink",
         brand: Color32::from_rgb(0xe7, 0x5b, 0x92),
         brand_light: Color32::from_rgb(0xff, 0x9e, 0xbb),
     },
     GlassPalette {
-        name: "琥珀金",
+        name: "Amber Gold",
         brand: Color32::from_rgb(0xd8, 0x98, 0x2d),
         brand_light: Color32::from_rgb(0xf9, 0xcf, 0x85),
     },
     GlassPalette {
-        name: "深海青",
+        name: "Deep Teal",
         brand: Color32::from_rgb(0x00, 0x79, 0x9d),
         brand_light: Color32::from_rgb(0x38, 0xb5, 0xde),
     },
     GlassPalette {
-        name: "静谧墨",
+        name: "Quiet Slate",
         brand: Color32::from_rgb(0x6c, 0x74, 0x84),
         brand_light: Color32::from_rgb(0xa2, 0xaa, 0xb8),
     },
@@ -89,7 +90,7 @@ pub fn brand_light() -> Color32 {
     palette().brand_light
 }
 
-/// 亮白 / 暗黑液态玻璃模式（默认 `true` = Apple 浅色磨砂液态玻璃，`false` = 暗黑液态玻璃）。
+/// Light / dark liquid glass mode (default `true` = Apple light frosted liquid glass, `false` = dark liquid glass).
 static LIGHT_MODE: AtomicBool = AtomicBool::new(true);
 
 pub fn is_light() -> bool {
@@ -100,7 +101,7 @@ pub fn set_light_mode(light: bool) {
     LIGHT_MODE.store(light, Ordering::Relaxed);
 }
 
-/// 动态语义文字色（柔雾钛白浅色 / 午夜钛金暗黑，兼顾长时间护眼与高对比度）。
+/// Dynamic semantic text color (soft titanium white light / midnight titanium dark for comfort and contrast).
 pub fn text() -> Color32 {
     if is_light() {
         Color32::from_rgb(0x18, 0x1b, 0x22)
@@ -173,7 +174,7 @@ pub fn divider() -> Color32 {
     }
 }
 
-/// 动态强调色（Apple Pro 蓝：浅色 #0071E3 / 暗黑 #0A84FF）。
+/// Dynamic accent color (Apple Pro Blue: light #0071E3 / dark #0A84FF).
 pub fn accent() -> Color32 {
     if is_light() {
         Color32::from_rgb(0x00, 0x71, 0xe3)
@@ -182,7 +183,7 @@ pub fn accent() -> Color32 {
     }
 }
 
-/// 进度条/图表通用底槽色（自动适配亮白/暗黑）。
+/// Shared progress-bar/chart track fill (adapts to light/dark mode).
 pub fn track_bg() -> Color32 {
     if is_light() {
         Color32::from_rgba_unmultiplied(0x18, 0x22, 0x38, 28)
@@ -191,7 +192,7 @@ pub fn track_bg() -> Color32 {
     }
 }
 
-/// 轻悬停/图标底圆填充色（自动适配亮白/暗黑）。
+/// Subtle hover / icon circle fill (adapts to light/dark mode).
 pub fn subtle_fill() -> Color32 {
     if is_light() {
         Color32::from_rgba_unmultiplied(0x18, 0x22, 0x38, 20)
@@ -200,7 +201,7 @@ pub fn subtle_fill() -> Color32 {
     }
 }
 
-/// 参考图 Bento 轻彩玻璃子卡片色系（薰衣草紫 / 冰空蓝 / 薄荷绿 / 柔桃橙 / 纯净磨砂）。
+/// Bento lightly tinted glass sub-card palettes (lavender / ice blue / mint / peach / neutral frost).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BentoTint {
     Neutral,
@@ -242,7 +243,7 @@ impl BentoTint {
     }
 }
 
-/// 液态玻璃控件层的不透明度（0.45–0.95，默认 0.78），可在启动器设置里实时调节。
+/// Opacity of the liquid glass control layer (0.45-0.95, default 0.78), adjustable live in Settings.
 static GLASS_OPACITY_BITS: AtomicU32 = AtomicU32::new(0.78_f32.to_bits());
 
 pub fn set_glass_opacity(opacity: f32) {
@@ -253,51 +254,51 @@ pub fn glass_opacity() -> f32 {
     f32::from_bits(GLASS_OPACITY_BITS.load(Ordering::Relaxed)).clamp(0.45, 0.95)
 }
 
-// ─────────────────────────── 调色板 ───────────────────────────
+// ---------------------------- Palette ----------------------------
 
-/// 窗口最底色（近黑，微微偏冷）。
+/// Deepest window background (near-black, slightly cool).
 pub const INK: Color32 = Color32::from_rgb(0x08, 0x08, 0x0a);
-/// 比底色略亮的一层，用于窗口内嵌面板。
+/// One step lighter than base, for recessed panels.
 pub const INK_2: Color32 = Color32::from_rgb(0x11, 0x11, 0x14);
-/// 主要文字：不用纯白，纯白在深色上会发灰、看着廉价。
+/// Primary text: avoids pure white, which looks harsh on dark surfaces.
 pub const TEXT: Color32 = Color32::from_rgb(0xf3, 0xf4, 0xf6);
-/// 次要文字。
+/// Secondary text.
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x98, 0x9b, 0xa2);
-/// 更淡的一档：分隔说明、版本号。
+/// Fainter tier: captions, dividers, version numbers.
 pub const TEXT_FAINT: Color32 = Color32::from_rgb(0x6c, 0x6f, 0x76);
 
-/// 强调色：这一套里就是「最亮的白」。主按钮、选中态都用它。
+/// Accent color: brightest white in this monochrome system (primary buttons, active states).
 pub const ACCENT: Color32 = Color32::from_rgb(0xf5, 0xf6, 0xf8);
 
-/// 玻璃填充（约 5% 白）、悬停（8%）、按下（10%）。egui 的 alpha 是预乘的，白光的预乘值
-/// 就是 (a, a, a)；`from_white_alpha` 不是 const，这里直接写预乘四元组。
+/// Glass fills (~5% white), hover (8%), active (10%). egui uses premultiplied alpha, so white
+/// premultiplies to (a, a, a); written directly because `from_white_alpha` is not const.
 pub const GLASS: Color32 = Color32::from_rgba_premultiplied(13, 13, 13, 13);
 pub const GLASS_HI: Color32 = Color32::from_rgba_premultiplied(21, 21, 21, 21);
 pub const GLASS_ACTIVE: Color32 = Color32::from_rgba_premultiplied(27, 27, 27, 27);
 
-/// 状态色：去饱和后仍然满足 AA，用来点出「好 / 注意 / 坏」，不当装饰用。
+/// Status colors: desaturated yet still AA-compliant, reserved for good/warn/bad signals.
 pub const GOOD: Color32 = Color32::from_rgb(0x9d, 0xd8, 0xb2);
 pub const WARN: Color32 = Color32::from_rgb(0xe3, 0xc4, 0x8e);
 pub const BAD: Color32 = Color32::from_rgb(0xee, 0x9a, 0x9a);
-/// 键盘焦点圈：白得比较硬，任何表面上都看得见。
+/// Keyboard focus ring: crisp white so it stays visible on any surface.
 pub const FOCUS: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
 
-/// 主按钮（近白胶囊，配近黑的字）。
+/// Primary button (near-white pill with near-black label).
 pub const BUTTON: Color32 = Color32::from_rgb(0xe9, 0xea, 0xed);
 pub const BUTTON_HOVER: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
-/// 主按钮上的字色。
+/// Primary button label color.
 pub const ON_ACCENT: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0c);
-/// 失效的按钮。
+/// Disabled button fill.
 pub const BUTTON_OFF: Color32 = Color32::from_rgba_premultiplied(15, 15, 15, 15);
 
-/// 状态胶囊的填充。
+/// Status chip fill.
 pub const CHIP_FILL: Color32 = Color32::from_rgba_premultiplied(16, 16, 16, 16);
 
-/// 错误 / 成功条目的底色（深色玻璃上的一点点色相）。
+/// Error / success banner fills (subtle tint over dark glass).
 pub const ERROR_FILL: Color32 = Color32::from_rgb(0x1b, 0x11, 0x12);
 pub const SUCCESS_FILL: Color32 = Color32::from_rgb(0x0f, 0x16, 0x12);
 
-/// 旧名字：这一版把它们全部映射到黑白灰体系上，页面代码不用改。
+/// Legacy aliases mapped onto the monochrome palette so page code needs no renames.
 pub const NIGHT: Color32 = INK;
 pub const VIOLET: Color32 = INK_2;
 pub const MAGENTA: Color32 = TEXT_MUTED;
@@ -308,15 +309,15 @@ pub const SURFACE_HOVER: Color32 = GLASS_HI;
 pub const BUTTON_PINK: Color32 = BUTTON;
 pub const BUTTON_PINK_HOVER: Color32 = BUTTON_HOVER;
 
-/// 图片上的暗幕（主视觉、启动画面）：够黑，白字压在任何画面上都是 AA。
+/// Scrim over imagery (hero, splash): dark enough that white text stays AA over any frame.
 pub const OVERLAY_RGB: [u8; 3] = [0x06, 0x06, 0x07];
 pub const OVERLAY_ALPHA: u8 = 250;
 
-/// 内容层卡片底色（干净克制的深色哑光面，遵循 Apple 液态玻璃双层规范：内容层不铺玻璃、不加白边）。
+/// Content-layer card fill (clean matte dark surface following the two-layer liquid glass spec).
 pub const CARD_RGB: [u8; 3] = [0x14, 0x15, 0x19];
 pub const CARD_ALPHA: u8 = 248;
 
-/// 竖向渐变的三个停点：上略亮、中间最黑、下更黑。
+/// Vertical gradient stops: slightly lighter top, darkest middle, deeper bottom.
 const STOPS: [(f32, Color32); 3] = [
     (0.0, Color32::from_rgb(0x10, 0x10, 0x12)),
     (0.55, Color32::from_rgb(0x09, 0x09, 0x0b)),
@@ -385,7 +386,7 @@ fn card_fill() -> Color32 {
     Color32::from_rgba_unmultiplied(CARD_RGB[0], CARD_RGB[1], CARD_RGB[2], CARD_ALPHA)
 }
 
-/// 内容层卡片细边：自动适配亮白 / 暗黑液态玻璃。
+/// Hairline content-card border (adapts to light / dark mode).
 pub fn stroke_soft() -> Stroke {
     if is_light() {
         Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(17, 17, 20, 18))
@@ -394,7 +395,7 @@ pub fn stroke_soft() -> Stroke {
     }
 }
 
-/// 动态二级内嵌底色（自动适配 Apple Studio 浅色磨砂与暗黑石墨，替代硬编码暗黑 `GLASS`）。
+/// Dynamic recessed surface fill (adapts to Apple Studio light frost / dark graphite).
 pub fn surface_inset() -> Color32 {
     if is_light() {
         Color32::from_rgba_unmultiplied(17, 17, 20, 10)
@@ -403,13 +404,13 @@ pub fn surface_inset() -> Color32 {
     }
 }
 
-/// 动态语义柔彩底色（用于 Apple 无硬边框标签与提示条）。
+/// Dynamic soft semantic tint (for borderless Apple-style tags and notices).
 pub fn semantic_tint(color: Color32) -> Color32 {
     let a = if is_light() { 26 } else { 36 };
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
-/// 生成精确的圆角矩形外轮廓采样点 `(位置, 外法线)`（共 64 点，每圆角 16 段），用于构建无缝曲率菲涅尔液态玻璃网格。
+/// Generates rounded-rect outer ring samples `(pos, outward_normal)` (64 points, 16 per corner) for seamless Fresnel liquid glass meshes.
 fn rounded_rect_ring(rect: Rect, radius: f32) -> Vec<(Pos2, egui::Vec2)> {
     const PER_CORNER: usize = 16;
     let r = radius.clamp(1.0, (rect.width().min(rect.height()) * 0.5).max(1.0));
@@ -417,7 +418,7 @@ fn rounded_rect_ring(rect: Rect, radius: f32) -> Vec<(Pos2, egui::Vec2)> {
     let cx_r = rect.right() - r;
     let cy_t = rect.top() + r;
     let cy_b = rect.bottom() - r;
-    // 顺时针四个圆角：右上、右下、左下、左上
+    // Four corners clockwise: top-right, bottom-right, bottom-left, top-left
     let corners = [
         (pos2(cx_r, cy_t), -std::f32::consts::FRAC_PI_2, 0.0_f32),
         (pos2(cx_r, cy_b), 0.0_f32, std::f32::consts::FRAC_PI_2),
@@ -437,7 +438,7 @@ fn rounded_rect_ring(rect: Rect, radius: f32) -> Vec<(Pos2, egui::Vec2)> {
     pts
 }
 
-/// Apple Tahoe 功能层液态玻璃（柔雾钛白浅色 / 午夜钛金暗黑，杜绝刺眼纯白与平庸灰黑）。
+/// Apple Tahoe functional liquid glass (soft mist titanium light / midnight titanium dark).
 pub fn liquid_glass_shapes(
     rect: Rect,
     radius: f32,
@@ -485,7 +486,7 @@ pub fn liquid_glass_shapes(
             Color32::from_black_alpha((54.0 * boost).min(86.0) as u8),
         ));
         if tinted {
-            // Apple Pro 午夜蓝高光主按钮
+            // Apple Pro midnight-blue highlighted primary button
             shapes.push(egui::Shape::rect_filled(
                 rect,
                 cr,
@@ -516,9 +517,8 @@ pub fn liquid_glass_shapes(
     shapes
 }
 
-/// 跟随光标的柔和液态玻璃光学焦散高光：
-/// 网格外边界严格使用 `rounded_rect_ring(rect, radius)` 64 顶点圆角轮廓构建，
-/// 数学上 100% 贴合卡片与胶囊按钮圆角，绝不在四角溢出方角！
+/// Soft cursor-following liquid glass optical caustic highlight:
+/// uses `rounded_rect_ring(rect, radius)` (64 vertices) so triangles strictly fit rounded corners with no square overhang.
 pub fn paint_cursor_caustic(
     painter: &egui::Painter,
     rect: Rect,
@@ -555,7 +555,7 @@ pub fn paint_cursor_caustic(
         Color32::from_rgba_unmultiplied(cr, cg, cb, a)
     };
 
-    // 将扇形中心限制在圆角矩形内安全凸核内，保证每一片三角形 100% 落在圆角内部。
+    // Clamp fan center to the safe convex core inside the rounded rect so every triangle stays inside the corners.
     let safe_r = radius.min(rect.width() * 0.45).min(rect.height() * 0.45);
     let hub = pos2(
         pos.x.clamp(rect.left() + safe_r, rect.right() - safe_r),
@@ -580,17 +580,17 @@ pub fn paint_cursor_caustic(
         let oi = mi + 1;
         let mj = (1 + j * 2) as u32;
         let oj = mj + 1;
-        // 中心 → 中环
+        // center -> mid ring
         mesh.add_triangle(0, mi, mj);
-        // 中环 → 精确圆角外轮廓
+        // mid ring -> rounded outer contour
         mesh.add_triangle(mi, oi, mj);
         mesh.add_triangle(oi, oj, mj);
     }
     painter.add(egui::Shape::mesh(mesh));
 }
 
-/// 统一无边框液态玻璃弹窗容器（取代默认灰标题栏 egui::Window）：
-/// 居中无边框 3D 菲涅尔液态玻璃窗体 + 清晰居中标题（绝不盖黑幕把窗口和弹窗自身变黑）。
+/// Unified borderless liquid glass modal container (replaces default gray-titlebar egui::Window):
+/// centered 3D Fresnel liquid glass frame with clean centered title.
 pub fn glass_modal(
     ctx: &egui::Context,
     id: &'static str,
@@ -665,7 +665,7 @@ pub fn glass_modal(
         });
 }
 
-/// 便捷绘制函数：直接在 painter 上绘制真实曲率菲涅尔液态玻璃胶囊/面板。
+/// Convenience helper: paints a curvature Fresnel liquid glass capsule/panel directly on a painter.
 pub fn paint_liquid_glass_capsule(
     painter: &egui::Painter,
     rect: Rect,
@@ -676,7 +676,7 @@ pub fn paint_liquid_glass_capsule(
     painter.extend(shapes);
 }
 
-/// 竖向双色渐变四边形（供四层液态玻璃折射使用）。
+/// Two-stop vertical gradient quad used by four-layer liquid glass refraction.
 pub(crate) fn vertical_mesh(rect: Rect, top: Color32, bottom: Color32) -> Mesh {
     let mut mesh = Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
@@ -688,12 +688,12 @@ pub(crate) fn vertical_mesh(rect: Rect, top: Color32, bottom: Color32) -> Mesh {
     mesh
 }
 
-/// 悬停 / 选中时更亮一号的边。
+/// Brighter hairline border for hovered / selected states.
 pub fn stroke_bright() -> Stroke {
     Stroke::new(1.0_f32, Color32::from_white_alpha(52))
 }
 
-/// 一层很软的黑色投影，把玻璃从底子上托起来。
+/// Soft dark shadow lifting glass surfaces off the backdrop.
 pub fn lift() -> Shadow {
     Shadow {
         offset: [0, 12],
@@ -730,7 +730,7 @@ fn renders_chinese_in_both_interface_font_families() {
         ui.ctx().fonts_mut(|fonts| {
             for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
                 let font = egui::FontId::new(16.0, family);
-                assert!(fonts.has_glyphs(&font, "启动游戏，检查游戏目录。"));
+                assert!(fonts.has_glyphs(&font, "Launch game, check game folder."));
             }
         });
     });
@@ -832,10 +832,9 @@ pub fn gradient_mesh(rect: Rect) -> Mesh {
     mesh
 }
 
-/// 一团径向光：圆心一个顶点、外圈一圈顶点，从 `inner` 线性淡到 `outer`。
+/// A radial glow fan: center vertex + outer ring fading linearly from `inner` to `outer`.
 ///
-/// 这是整扇窗「液态」的来源——egui 没有真正的背景模糊，玻璃感靠的就是这一层
-/// 极淡的大光斑 + 面板上的细边和软影。
+/// Gives the window its liquid feel without real backdrop blur: faint broad glows plus crisp borders and soft shadows.
 pub fn radial_mesh(center: Pos2, radius: f32, inner: Color32, outer: Color32) -> Mesh {
     const SEGMENTS: usize = 96;
     let mut mesh = Mesh::default();
@@ -857,8 +856,8 @@ pub fn radial_mesh(center: Pos2, radius: f32, inner: Color32, outer: Color32) ->
 
 /// Paints the whole backdrop: the gradient, two drifting blooms and a vignette.
 ///
-/// 两团光会慢慢漂移、缓慢呼吸——玻璃要「活」起来，靠的就是背后有光在动。
-/// 每帧重建三个网格（合计约 300 个三角形），代价可以忽略。
+/// Two glows slowly drift and breathe behind the glass panels.
+/// Rebuilds three meshes per frame (~300 triangles total), negligible cost.
 pub fn paint_background(ctx: &egui::Context) {
     let rect = ctx.content_rect();
     let time = ctx.input(|i| i.time) as f32;
@@ -873,7 +872,7 @@ pub fn paint_background(ctx: &egui::Context) {
     let breathe2 = 1.0 + 0.09 * (time * 0.14 + 1.8).sin();
 
     if is_light() {
-        // 柔雾钛白护眼浅色底（#E3E6EE -> #D9DDE7）：彻底消除纯白刺眼反光，让上层 #F4F5F8 柔白卡片自然浮起
+        // Soft mist titanium light base (#E3E6EE -> #D9DDE7): eliminates harsh white glare so #F4F5F8 cards lift cleanly
         painter.add(egui::Shape::mesh(vertical_mesh(
             rect,
             Color32::from_rgb(0xe3, 0xe6, 0xee),
@@ -898,7 +897,7 @@ pub fn paint_background(ctx: &egui::Context) {
             Color32::TRANSPARENT,
         )));
     } else {
-        // 午夜钛金 Apple Pro 暗黑底：深邃曜石蓝黑 + 建筑级左上蓝宝石微光 & 右下暖钛金柔光，彻底摆脱平庸灰黑
+        // Midnight titanium Apple Pro dark base: deep obsidian blue-black with subtle top-left sapphire and bottom-right warm titanium glows
         painter.add(egui::Shape::mesh(vertical_mesh(
             rect,
             Color32::from_rgb(0x0b, 0x0d, 0x14),
@@ -926,12 +925,12 @@ pub fn paint_background(ctx: &egui::Context) {
     let _ = pal;
 }
 
-/// 统一内容卡片：浅色柔白磨砂浮于钛雾底（不刺眼）；暗黑阳极氧化钛金卡带顶部 1px 金属高光线。
+/// Unified content card: soft frosted white over mist base, or anodized titanium with 1 px top metallic highlight in dark mode.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     bento_card(ui, BentoTint::Neutral, add)
 }
 
-/// 嵌套子卡片（柔雾石质浅色 / 阳极暗钛内嵌）。
+/// Nested sub-card (mist stone light / anodized dark titanium inset).
 pub fn bento_tile<R>(ui: &mut Ui, _tint: BentoTint, add: impl FnOnce(&mut Ui) -> R) -> R {
     let light = is_light();
     let fill = if light {
@@ -962,7 +961,7 @@ pub fn bento_tile<R>(ui: &mut Ui, _tint: BentoTint, add: impl FnOnce(&mut Ui) ->
         .inner
 }
 
-/// 顶层内容卡片（16px 精致圆角、柔雾钛白 / 午夜钛金材质 + 顶部 1px 金属高光边缘）。
+/// Top-level content card (16 px radius, mist titanium / midnight titanium material with 1 px top metallic highlight).
 pub fn bento_card<R>(ui: &mut Ui, _tint: BentoTint, add: impl FnOnce(&mut Ui) -> R) -> R {
     let light = is_light();
     let bg_slot = ui.painter().add(egui::Shape::Noop);
@@ -1022,7 +1021,7 @@ pub fn bento_card<R>(ui: &mut Ui, _tint: BentoTint, add: impl FnOnce(&mut Ui) ->
             Stroke::new(1.0_f32, Color32::from_white_alpha(15)),
             StrokeKind::Inside,
         ));
-        // 午夜钛金顶部 1px 拉丝金属高光线
+        // 1 px brushed metallic top highlight in midnight titanium mode
         shapes.push(egui::Shape::line_segment(
             [
                 pos2(rect.left() + 18.0, rect.top() + 1.0),
@@ -1035,7 +1034,7 @@ pub fn bento_card<R>(ui: &mut Ui, _tint: BentoTint, add: impl FnOnce(&mut Ui) ->
     inner.inner
 }
 
-/// 卡片上沿的一道极细高光：玻璃的「厚度」全靠它，否则面板会像一块塑料贴纸。
+/// Crisp 1 px top highlight on cards providing visual thickness.
 fn top_gloss(painter: &egui::Painter, rect: Rect, radius: u8) {
     let radius = f32::from(radius);
     let line = Rect::from_min_max(
@@ -1053,11 +1052,10 @@ pub(crate) fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
-/// 严格贴合圆角胶囊轮廓的水平光带/进度填充网格（绝不在左右圆角处露出方角！）。
+/// Horizontal sheen / progress-fill mesh strictly clipped to a rounded pill silhouette.
 ///
-/// 构造严格贴合胶囊半圆弧的渐变填充网格：
-/// 左/右半圆弧各自独立按余弦加密采样 12 段，中间平直段均匀采样，
-/// 无论进度条多宽（100px 还是 4K 全宽），两端永远是平滑圆润的半圆，绝不拉成尖三角。
+/// Samples each semicircular endcap with 12 cosine-spaced segments and the flat span evenly,
+/// keeping ends smoothly rounded at any bar width.
 pub(crate) fn pill_band_mesh(
     pill: Rect,
     x0: f32,
@@ -1075,7 +1073,7 @@ pub(crate) fn pill_band_mesh(
     let rc = pill.right() - r;
     let span = (x1 - x0).max(1e-3);
 
-    // 按三段构造单调递增的 x 采样点：左半圆弧加密 + 中间平直段 + 右半圆弧加密
+    // Build strictly increasing x samples: dense left cap + flat center + dense right cap
     let mut xs: Vec<f32> = Vec::with_capacity(40);
     let mut push_x = |x: f32| {
         let clamped = x.clamp(left, right);
@@ -1088,7 +1086,7 @@ pub(crate) fn pill_band_mesh(
     const MID_STEPS: usize = 8;
 
     push_x(left);
-    // 1) 左半圆弧 [left, lc]
+    // 1) Left semicircle [left, lc]
     if left < lc {
         let l_end = right.min(lc);
         for i in 1..=CAP_STEPS {
@@ -1100,7 +1098,7 @@ pub(crate) fn pill_band_mesh(
         }
         push_x(l_end);
     }
-    // 2) 中间平直段 [lc, rc]
+    // 2) Flat middle [lc, rc]
     let m0 = left.max(lc);
     let m1 = right.min(rc);
     if m1 > m0 {
@@ -1109,7 +1107,7 @@ pub(crate) fn pill_band_mesh(
             push_x(m0 + (m1 - m0) * u);
         }
     }
-    // 3) 右半圆弧 [rc, right]
+    // 3) Right semicircle [rc, right]
     if right > rc {
         let r_start = left.max(rc);
         push_x(r_start);
@@ -1192,7 +1190,7 @@ mod tests {
         assert_eq!(gradient_at(9.0), STOPS[2].1);
     }
 
-    /// 黑白灰体系：整条渐变都不能有任何色偏（R=G=B，最多差 2 级）。
+    /// Monochrome palette: gradient must remain neutral gray (R=G=B within 2).
     #[test]
     fn the_backdrop_stays_neutral_grey() {
         for i in 0..=20 {
@@ -1200,7 +1198,7 @@ mod tests {
             let (r, g, b) = (i16::from(c.r()), i16::from(c.g()), i16::from(c.b()));
             assert!(
                 (r - g).abs() <= 2 && (g - b).abs() <= 2,
-                "渐变第 {i} 步不是中性灰：{c:?}"
+                "gradient step {i} is not neutral gray: {c:?}"
             );
         }
     }
@@ -1217,7 +1215,7 @@ mod tests {
         }
     }
 
-    /// 主按钮是「近白底 + 近黑的字」，对比度必须够。
+    /// Primary button (near-white fill + near-black text) must meet contrast ratio.
     #[test]
     fn ink_text_on_the_white_button_meets_wcag_aa() {
         assert!(contrast_ratio(ON_ACCENT, BUTTON) >= 4.5);
@@ -1263,7 +1261,7 @@ mod tests {
         assert!(contrast_ratio(GOOD, SUCCESS_FILL) >= 4.5, "success title");
     }
 
-    /// 焦点环画在控件外圈、也就是页面底色上，所以它要跟底色拉开，而不是跟近白的按钮比。
+    /// Focus ring sits outside the control over the background, so contrast is checked against INK.
     #[test]
     fn the_focus_ring_stands_out_from_every_surface() {
         for ground in [INK, INK_2, Color32::from_rgb(0x4a, 0x4d, 0x53)] {
@@ -1293,7 +1291,7 @@ mod tests {
         assert_eq!(mesh.calc_bounds(), rect);
     }
 
-    /// 光斑是三角扇：圆心一个顶点，外圈 97 个顶点，96 个三角形。
+    /// Radial glow is a triangle fan: 1 center vertex, 97 rim vertices, 96 triangles.
     #[test]
     fn the_bloom_fans_out_from_the_centre() {
         let mesh = radial_mesh(pos2(10.0, 10.0), 40.0, Color32::WHITE, Color32::TRANSPARENT);

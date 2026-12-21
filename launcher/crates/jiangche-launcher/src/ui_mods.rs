@@ -1,5 +1,5 @@
-//! 「修改器」页：游戏内修改器 GHST 修改器 中文版（larp 原生适配版）的总开关、
-//! 快捷配置、操作指南与目录入口。
+//! Trainer page: master switch, quick config, control guide, and folder shortcuts for
+//! the bundled GHST Trainer / Menyoo DX12 (larp-adapted).
 
 use eframe::egui::{RichText, Ui};
 
@@ -19,13 +19,13 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     status_row(app, ui);
     ui.add_space(tokens::M);
 
-    // 分栏导航：统一采用 Apple Tahoe Segmented Control
+    // Sub-tab navigation: unified Apple Tahoe segmented control
     if let Some(picked) = widgets::segmented_tabs(
         ui,
         &[
-            (0_u8, "游戏内修改器（Menyoo / GHST）"),
-            (1_u8, "电台 / 歌词实时字幕（GtaSub）"),
-            (2_u8, "功能速查与说明"),
+            (0_u8, "In-Game Trainer (Menyoo / GHST)"),
+            (1_u8, "Live Radio / Lyric Subtitles (GtaSub)"),
+            (2_u8, "Controls & Guide"),
         ],
         app.mods_subtab,
     ) {
@@ -49,14 +49,14 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     ui.add_space(16.0);
 }
 
-/// 独立顶部栏「Mod」页：专门管理 `mods\` 目录下的第三方原生 `.dll` 模组（导入 / 单独开关 / 删除 / 纯净启动）。
+/// Standalone custom mods page: manages third-party native `.dll`/`.asi` mods in `mods\`.
 pub fn custom_mods_page(app: &mut App, ui: &mut Ui) {
     let game = app.settings.game_path();
     let root = crate::picker::launcher_dir();
     app.mods.poll_import();
     app.mods.refresh_if_stale(game.as_deref(), root.as_deref());
 
-    // 支持直接将 .zip / .dll / .asi 或整个 Mod 文件夹拖入窗口一键安装
+    // Support drag-and-drop install of .zip / .dll / .asi or extracted mod folders
     let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| {
         i.raw
             .dropped_files
@@ -70,8 +70,8 @@ pub fn custom_mods_page(app: &mut App, ui: &mut Ui) {
 
     crate::ui_pages::header(
         ui,
-        "Mod 模组管理",
-        "小白式一键安装：支持直接把 .zip 压缩包、.dll / .asi 文件或已解压的 Mod 文件夹拖进本窗口，或点下方按钮自动解压安装到 mods\\ 目录。",
+        "Mod Manager",
+        "One-click install: drag and drop a .zip archive, .dll / .asi file, or extracted mod folder here, or use the buttons below to install into mods\\.",
     );
 
     let custom_total = app.mods.custom_mods.iter().filter(|m| !m.builtin).count();
@@ -91,19 +91,19 @@ pub fn custom_mods_page(app: &mut App, ui: &mut Ui) {
             } else {
                 Status::Warn
             },
-            &format!("已启用自定义 Mod：{custom_enabled} / {custom_total}"),
-            "启动游戏时引擎将自动扫描并加载 mods\\ 下所有启用的 .dll 模组",
+            &format!("Enabled custom mods: {custom_enabled} / {custom_total}"),
+            "On launch, the engine automatically scans and loads all enabled .dll/.asi mods under mods\\",
         );
         ui.add_space(tokens::S);
         widgets::chip(
             ui,
             if paused { Status::Warn } else { Status::Good },
             if paused {
-                "纯净模式：已临时禁用全部自定义 Mod"
+                "Clean Mode: All custom mods paused"
             } else {
-                "原生 Mod 加载器：已就绪"
+                "Native Mod Loader: Ready"
             },
-            "开启纯净模式后，仅关闭第三方自定义 Mod（不影响内置修改器选择）",
+            "Clean Mode pauses only third-party custom mods (does not affect built-in trainer selection)",
         );
     });
     ui.add_space(tokens::M);
@@ -114,16 +114,16 @@ pub fn custom_mods_page(app: &mut App, ui: &mut Ui) {
     ui.add_space(96.0);
 }
 
-/// 独立 Bento 液态玻璃卡片：网易云车载电台（NetEaseRadio v0.1.0 + ViceHook.dll）。
+/// Bento glass card: NetEase Cloud Car Radio (NetEaseRadio v0.1.0 + ViceHook.dll).
 fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
     theme::card(ui, |ui| {
         widgets::bento_header(
             ui,
-            "网易云车载电台（NetEaseRadio）",
-            "无需开网易云客户端 · 本地网页扫码登录（127.0.0.1:16380）· 进游戏上车听自己歌单",
+            "NetEase Car Radio (NetEaseRadio)",
+            "No desktop client needed · Local web QR login (127.0.0.1:16380) · Stream your playlists in-game",
         );
         let Some(root) = root else {
-            ui.label(tokens::muted("未定位到启动器目录。"));
+            ui.label(tokens::muted("Launcher directory not found."));
             return;
         };
         let present = crate::mods::netease_radio_present(root);
@@ -136,38 +136,38 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
                 ui,
                 if present && enabled { Status::Good } else { Status::Warn },
                 if !present {
-                    "未检测到 NetEaseRadio.asi"
+                    "NetEaseRadio.asi not found"
                 } else if enabled {
-                    "网易云电台：已启用"
+                    "NetEase Radio: Enabled"
                 } else {
-                    "网易云电台：已停用"
+                    "NetEase Radio: Disabled"
                 },
-                "位于 mods\\NetEaseRadio.asi，由 ViceHook.dll 自动加载",
+                "Located at mods\\NetEaseRadio.asi, auto-loaded by ViceHook.dll",
             );
             widgets::chip(
                 ui,
                 if vh_ok { Status::Good } else { Status::Bad },
                 if vh_ok {
-                    "ViceHook.dll：已就绪"
+                    "ViceHook.dll: Ready"
                 } else {
-                    "缺少 ViceHook.dll"
+                    "Missing ViceHook.dll"
                 },
-                "NetEaseRadio 仅依赖轻量 ViceHook.dll（无需完整 Kerosene）",
+                "NetEaseRadio only requires lightweight ViceHook.dll",
             );
             widgets::chip(
                 ui,
                 if logged_in { Status::Good } else { Status::Warn },
                 if logged_in {
-                    "网易云账号：已保存 Cookie"
+                    "Account: Cookie saved"
                 } else {
-                    "网易云账号：未扫码登录"
+                    "Account: Not signed in"
                 },
-                "登录 Cookie 仅存在本地 mods\\NetEaseRadio\\cookie.txt，进游戏自动续登",
+                "Login cookie is stored locally at mods\\NetEaseRadio\\cookie.txt",
             );
         });
         ui.add_space(tokens::S);
 
-        // 子卡 1：开关 + 一键打开网页扫码登录控制台
+        // Tile 1: Toggle + open web QR login console
         theme::bento_tile(ui, theme::BentoTint::Peach, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if present && widgets::toggle(ui, &mut enabled) {
@@ -175,38 +175,38 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
                         Ok(()) => {
                             app.mods.custom_mods = crate::mods::scan_custom_mods(root);
                             app.notice = Some(if enabled {
-                                "已启用网易云车载电台（下次启动游戏生效）。".to_string()
+                                "Enabled NetEase Car Radio (takes effect next launch).".to_string()
                             } else {
-                                "已停用网易云车载电台。".to_string()
+                                "Disabled NetEase Car Radio.".to_string()
                             });
                         }
                         Err(err) => app.notice = Some(err),
                     }
                 }
                 ui.label(
-                    RichText::new(if enabled { "启用网易云车载电台" } else { "已停用网易云车载电台" })
+                    RichText::new(if enabled { "NetEase Car Radio Enabled" } else { "NetEase Car Radio Disabled" })
                         .size(tokens::BODY)
                         .strong()
                         .color(theme::text()),
                 );
                 ui.add_space(tokens::S);
-                if widgets::pill(ui, true, "打开网页扫码登录控制台") {
+                if widgets::pill(ui, true, "Open Web QR Login Console") {
                     match crate::mods::launch_netease_web_console(root) {
                         Ok(()) => {
                             app.notice = Some(
-                                "已启动本地扫码控制台（http://127.0.0.1:16380），请用手机网易云 App 扫码登录。".to_string(),
+                                "Started local login console (http://127.0.0.1:16380). Scan with the NetEase mobile app to sign in.".to_string(),
                             );
                         }
                         Err(err) => app.notice = Some(err),
                     }
                 }
-                if logged_in && widgets::pill(ui, false, "清除登录 Cookie") {
+                if logged_in && widgets::pill(ui, false, "Clear Login Cookie") {
                     match crate::mods::clear_netease_cookie(root) {
-                        Ok(()) => app.notice = Some("已清除本地网易云登录 Cookie，可重新扫码切换账号。".to_string()),
+                        Ok(()) => app.notice = Some("Cleared local NetEase login cookie.".to_string()),
                         Err(err) => app.notice = Some(err),
                     }
                 }
-                if widgets::pill(ui, false, "打开电台目录") {
+                if widgets::pill(ui, false, "Open Radio Folder") {
                     let dir = crate::mods::netease_radio_dir(root);
                     let _ = std::fs::create_dir_all(&dir);
                     let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
@@ -215,18 +215,18 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
         });
         ui.add_space(6.0);
 
-        // 子卡 2：音质与下车自动暂停 + 快捷键说明
+        // Tile 2: Audio quality, pause on exit, and hotkeys
         let (mut quality, mut pause_on_exit) = crate::mods::read_netease_config(root);
         let mut cfg_changed = false;
         theme::bento_tile(ui, theme::BentoTint::Sky, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("默认音质：")
+                    RichText::new("Audio Quality: ")
                         .size(tokens::CAPTION + 0.5)
                         .strong()
                         .color(theme::text()),
                 );
-                for (q, label) in [(0u8, "标准 128k"), (1u8, "高品 320k"), (2u8, "无损 FLAC")] {
+                for (q, label) in [(0u8, "Standard 128k"), (1u8, "High 320k"), (2u8, "Lossless FLAC")] {
                     if widgets::pill(ui, quality == q, label) && quality != q {
                         quality = q;
                         cfg_changed = true;
@@ -237,7 +237,7 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
                     cfg_changed = true;
                 }
                 ui.label(
-                    RichText::new("下车自动暂停")
+                    RichText::new("Auto-pause on vehicle exit")
                         .size(tokens::CAPTION + 0.5)
                         .color(theme::text()),
                 );
@@ -245,7 +245,7 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
             ui.add_space(6.0);
             ui.label(
                 RichText::new(
-                    "使用说明：上车后将游戏原版电台切至「关闭」即自动播放网易云歌单；游戏内按 F5（手柄 RB+十字键左）呼出中文电台菜单，Alt+P 播放/暂停，Alt+←/→ 切歌。",
+                    "Usage: In a vehicle, set the in-game radio to Off to start NetEase playlists. Press F5 (or RB+D-Pad Left) for the overlay, Alt+P play/pause, Alt+Left/Right skip tracks.",
                 )
                 .size(tokens::CAPTION)
                 .color(theme::text_muted()),
@@ -253,7 +253,7 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
         });
         if cfg_changed {
             match crate::mods::write_netease_config(root, quality, pause_on_exit) {
-                Ok(()) => app.notice = Some("已保存网易云车载电台配置到 mods\\NetEaseRadio\\config.ini。".to_string()),
+                Ok(()) => app.notice = Some("Saved NetEaseRadio config to mods\\NetEaseRadio\\config.ini.".to_string()),
                 Err(err) => app.notice = Some(err),
             }
         }
@@ -262,11 +262,11 @@ fn netease_radio_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>
 
 fn custom_mods_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("第三方 Mod 模组列表（mods\\）"));
+        ui.label(tokens::subtitle("Third-Party Mod List (mods\\)"));
         ui.add_space(tokens::XS);
         ui.label(
             RichText::new(
-                "小白式一键安装：支持直接把 .zip 模组压缩包、.dll / .asi 文件或整个 Mod 文件夹拖进本窗口，或点下方按钮自动解压并保留配套 .ini 配置文件；每个模组均可独立开关或删除。",
+                "One-click install: drag and drop a .zip archive, .dll / .asi file, or mod folder onto this window, or use the buttons below. Companion .ini configs are preserved, and each mod can be toggled or deleted independently.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
@@ -277,7 +277,7 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
             if widgets::glow_button(
                 ui,
                 app.mods.root.is_some(),
-                "+ 一键导入 Mod（ZIP / DLL / ASI）",
+                "+ Import Mod (ZIP / DLL / ASI)",
                 eframe::egui::vec2(236.0, 34.0),
                 false,
             )
@@ -286,11 +286,11 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
                 app.mods.open_import_dialog();
             }
             ui.add_space(tokens::S);
-            if widgets::secondary_button(ui, app.mods.root.is_some(), "导入 Mod 文件夹…").clicked() {
+            if widgets::secondary_button(ui, app.mods.root.is_some(), "Import Mod Folder...").clicked() {
                 app.mods.open_import_folder_dialog();
             }
             ui.add_space(tokens::S);
-            if widgets::secondary_button(ui, app.mods.root.is_some(), "打开 mods 目录").clicked()
+            if widgets::secondary_button(ui, app.mods.root.is_some(), "Open mods Folder").clicked()
                 && let Some(root) = &app.mods.root
             {
                 let dir = crate::mods::mods_dir(root);
@@ -298,7 +298,7 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
                 crate::app_update::open_url(&dir.display().to_string());
             }
             ui.add_space(tokens::S);
-            if widgets::secondary_button(ui, app.mods.root.is_some(), "刷新列表").clicked() {
+            if widgets::secondary_button(ui, app.mods.root.is_some(), "Refresh").clicked() {
                 let game = app.settings.game_path();
                 let root = crate::picker::launcher_dir();
                 app.mods.refresh(game.as_deref(), root.as_deref());
@@ -310,7 +310,7 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
             widgets::toggle(ui, &mut app.settings.options.disable_all_custom_mods);
             ui.add_space(tokens::S);
             ui.label(
-                RichText::new("纯净启动：临时禁用全部第三方自定义 Mod（排错闪退时可一键开启）")
+                RichText::new("Clean Launch: temporarily pause all third-party custom mods (useful for crash troubleshooting)")
                     .color(if app.settings.options.disable_all_custom_mods {
                         theme::warn()
                     } else {
@@ -333,7 +333,7 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
         let list = app.mods.custom_mods.clone();
         if list.is_empty() {
             ui.label(
-                RichText::new("mods\\ 目录下暂无 DLL 模组。点击上方「+ 导入自定义 DLL 模组」即可一键安装。")
+                RichText::new("No DLL/ASI mods found in mods\\. Click \"+ Import Mod\" above to install one.")
                     .color(theme::text_muted())
                     .size(tokens::BODY),
             );
@@ -352,8 +352,8 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
                         widgets::chip(
                             ui,
                             if item.enabled { Status::Good } else { Status::Warn },
-                            if item.enabled { "内置·启用" } else { "内置·禁用" },
-                            "由「修改器 / 联机」专页托管",
+                            if item.enabled { "Built-in · On" } else { "Built-in · Off" },
+                            "Managed by the Trainer / Co-op page",
                         );
                     } else {
                         let mut en = item.enabled;
@@ -380,14 +380,14 @@ fn custom_mods_card(app: &mut App, ui: &mut Ui) {
                         let armed: Option<String> = ui.ctx().data(|d| d.get_temp(confirm_id));
                         let is_armed = armed.as_deref() == Some(item.name.as_str());
                         if is_armed {
-                            if widgets::secondary_button(ui, true, "确认删除?").clicked() {
+                            if widgets::secondary_button(ui, true, "Confirm Delete?").clicked() {
                                 ui.ctx().data_mut(|d| d.remove_temp::<String>(confirm_id));
                                 delete_idx = Some(idx);
                             }
-                            if widgets::pill(ui, false, "取消") {
+                            if widgets::pill(ui, false, "Cancel") {
                                 ui.ctx().data_mut(|d| d.remove_temp::<String>(confirm_id));
                             }
-                        } else if widgets::secondary_button(ui, true, "删除").clicked() {
+                        } else if widgets::secondary_button(ui, true, "Delete").clicked() {
                             ui.ctx().data_mut(|d| d.insert_temp(confirm_id, item.name.clone()));
                         }
                     }
@@ -409,58 +409,58 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
     let busy = app.subtitles.busy;
     theme::card(ui, |ui| {
         ui.label(tokens::subtitle(
-            "电台 / 歌词 / 路人 / 警频实时字幕（GtaSub v1.5 + Veyra GameSub）",
+            "Radio / Lyrics / Ambient / Police Live Subtitles (GtaSub v1.5 + Veyra GameSub)",
         ));
         ui.add_space(tokens::XS);
         ui.label(
             RichText::new(
-                "可选组件（不占主包体积）：集成开源 GtaSub v1.5 预装引擎包（免 pip 编译、零依赖报错），支持车载电台/播客、卡拉 OK 式逐句双语歌词、路人/电话对白与警用频道。随游戏自动启动与退出，托盘右键可自由微调字号与位置。",
+                "Optional component (not bundled in the main archive): integrates the pre-packaged GtaSub v1.5 engine (no pip setup required) for radio/podcasts, karaoke-style lyrics, ambient/phone dialogue, and police scanner subtitles. Starts and stops with the game.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
 
-        // 状态芯片
+        // Status chips
         ui.horizontal_wrapped(|ui| {
             widgets::chip(
                 ui,
                 if check.runtime { Status::Good } else { Status::Warn },
                 if check.runtime {
-                    "GtaSub v1.5 已安装"
+                    "GtaSub v1.5 Installed"
                 } else {
-                    "未安装引擎"
+                    "Engine Not Installed"
                 },
-                "data\\gamesub\\GtaSub.exe 与预装 GameSub 运行时",
+                "data\\gamesub\\GtaSub.exe and pre-packaged GameSub runtime",
             );
             ui.add_space(tokens::S);
             widgets::chip(
                 ui,
                 if check.any_db() { Status::Good } else { Status::Warn },
                 if check.any_db() {
-                    "字幕库已就绪"
+                    "Subtitle DB Ready"
                 } else {
-                    "未下载字幕库"
+                    "No Subtitle DB Downloaded"
                 },
-                "至少安装一个官方字幕库（推荐电台库）即可启用",
+                "Install at least one official subtitle database (radio DB recommended)",
             );
         });
 
         ui.add_space(tokens::S);
 
-        // 启用开关 + 显示位置 + 双语切换
+        // Enable toggle, position, and language
         ui.horizontal(|ui| {
             widgets::toggle(ui, &mut app.settings.subtitles_enabled);
             ui.add_space(tokens::S);
             ui.label(
                 RichText::new(if app.settings.subtitles_enabled {
                     if check.ready() {
-                        "已开启：启动游戏时自动运行本地音频识别并在游戏画面内绘制字幕"
+                        "Enabled: runs local audio recognition and renders subtitles on launch"
                     } else {
-                        "已开启（请先完成下方「步骤 1」运行时安装与「步骤 2」字幕库下载）"
+                        "Enabled (complete Step 1 runtime install and Step 2 database download below first)"
                     }
                 } else {
-                    "未开启：启动游戏时不运行字幕识别（零后台占用）"
+                    "Disabled: subtitle recognition does not run on launch (zero background usage)"
                 })
                 .color(if app.settings.subtitles_enabled && !check.ready() {
                     theme::warn()
@@ -473,29 +473,29 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
 
         ui.add_space(tokens::XS);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("显示位置：").color(theme::text_muted()).size(tokens::CAPTION));
+            ui.label(RichText::new("Position: ").color(theme::text_muted()).size(tokens::CAPTION));
             if ui
-                .selectable_label(app.settings.subtitles_top, "顶部居中（推荐，不挡剧情字幕）")
+                .selectable_label(app.settings.subtitles_top, "Top Center (recommended)")
                 .clicked()
             {
                 app.settings.subtitles_top = true;
             }
             if ui
-                .selectable_label(!app.settings.subtitles_top, "底部居中")
+                .selectable_label(!app.settings.subtitles_top, "Bottom Center")
                 .clicked()
             {
                 app.settings.subtitles_top = false;
             }
             ui.add_space(tokens::M);
-            ui.label(RichText::new("字幕语言：").color(theme::text_muted()).size(tokens::CAPTION));
+            ui.label(RichText::new("Language: ").color(theme::text_muted()).size(tokens::CAPTION));
             if ui
-                .selectable_label(app.settings.subtitles_bilingual, "中英双语")
+                .selectable_label(app.settings.subtitles_bilingual, "Bilingual")
                 .clicked()
             {
                 app.settings.subtitles_bilingual = true;
             }
             if ui
-                .selectable_label(!app.settings.subtitles_bilingual, "仅中文")
+                .selectable_label(!app.settings.subtitles_bilingual, "Single Language")
                 .clicked()
             {
                 app.settings.subtitles_bilingual = false;
@@ -504,12 +504,12 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
 
         ui.add_space(tokens::S);
 
-        // 步骤 1：运行时安装
+        // Step 1: Runtime installation
         ui.horizontal_wrapped(|ui| {
             let btn_label = if check.runtime {
-                "重装 / 更新 GtaSub v1.5.6 与引擎包"
+                "Reinstall / Update GtaSub v1.5.6 & Engine"
             } else {
-                "步骤 1：一键安装 GtaSub v1.5.6 + 预装引擎包 (97.9 MB · 免 pip)"
+                "Step 1: Install GtaSub v1.5.6 + Pre-packaged Engine (97.9 MB)"
             };
             if ui
                 .add_enabled(!busy && root.is_some(), eframe::egui::Button::new(btn_label))
@@ -520,14 +520,14 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
             }
             if let Some(dir) = root {
                 let gs_dir = crate::subtitles::gamesub_root(dir);
-                if ui.button("打开字幕目录").clicked() {
+                if ui.button("Open Subtitle Folder").clicked() {
                     let _ = std::fs::create_dir_all(&gs_dir);
                     let _ = std::process::Command::new("explorer").arg(&gs_dir).spawn();
                 }
-                if ui.button("重新检测目录").clicked() {
+                if ui.button("Rescan Folder").clicked() {
                     app.subtitles.force_refresh(Some(dir));
                 }
-                if ui.button("百度网盘（国内镜像 / 警频库）").clicked() {
+                if ui.button("Baidu Netdisk Mirror").clicked() {
                     crate::app_update::open_url(crate::subtitles::GTASUB_PAN_URL);
                 }
             }
@@ -535,9 +535,9 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
 
         ui.add_space(tokens::XS);
 
-        // 步骤 2：四库按需下载（支持手动解压到任意子目录自动识别）
+        // Step 2: Optional database downloads (auto-detected even if extracted manually)
         ui.label(
-            RichText::new("步骤 2：按需下载官方字幕库（来源：k1447266100-alt/GtaSub v1.5.6 · 支持手动放入/子目录自动识别，网盘提取码 9qgw）")
+            RichText::new("Step 2: Download official subtitle databases (source: k1447266100-alt/GtaSub v1.5.6, mirror code: 9qgw)")
                 .color(theme::text_muted())
                 .size(tokens::CAPTION),
         );
@@ -546,9 +546,9 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
             for kind in crate::subtitles::DbKind::ALL {
                 let installed = check.has_db(kind);
                 let text = if installed {
-                    format!("已安装 · {}", kind.label())
+                    format!("Installed · {}", kind.label())
                 } else {
-                    format!("下载 {}", kind.label())
+                    format!("Download {}", kind.label())
                 };
                 if ui
                     .add_enabled(!busy && root.is_some(), eframe::egui::Button::new(text))
@@ -572,12 +572,12 @@ fn subtitles_card(app: &mut App, ui: &mut Ui, root: Option<&std::path::Path>) {
 }
 
 fn header(ui: &mut Ui) {
-    ui.label(tokens::title("游戏内修改器（GHST / Menyoo DX12 互斥单选）"));
+    ui.label(tokens::title("In-Game Trainer (GHST / Menyoo DX12)"));
     ui.add_space(tokens::XS);
     ui.label(
         RichText::new(
-            "内置两款中文修改器：GHST（F4 · 默认推荐）与 Menyoo DX12（Insert · 中文默认，DX12 画面叠加）。\n\
-             下方自动单选切换，未选中的修改器会自动禁用为 .disabled（包含 Menyoo 的 bin\\dxgi.dll），避免 Hook 冲突。",
+            "Two built-in trainers: GHST (F4 · recommended default) and Menyoo DX12 (Insert · DX12 overlay).\n\
+             Only one trainer can be active at a time; the unselected one is automatically renamed to .disabled (including bin\\dxgi.dll) to prevent hook conflicts.",
         )
         .color(theme::text_muted())
         .size(tokens::BODY),
@@ -594,11 +594,11 @@ fn status_row(app: &mut App, ui: &mut Ui) {
             ui,
             if check.dll { Status::Good } else { Status::Bad },
             if check.dll {
-                "GHST (F4) 已就绪"
+                "GHST (F4) Ready"
             } else {
-                "缺少 GHST"
+                "Missing GHST"
             },
-            "mods\\ghst-trainer.dll（或其 .disabled 文件）",
+            "mods\\ghst-trainer.dll (or .disabled)",
         );
         ui.add_space(tokens::S);
         widgets::chip(
@@ -609,11 +609,11 @@ fn status_row(app: &mut App, ui: &mut Ui) {
                 Status::Warn
             },
             if check.menyoo {
-                "Menyoo DX12 (Insert) 已就绪"
+                "Menyoo DX12 (Insert) Ready"
             } else {
-                "未放置 Menyoo"
+                "Menyoo Not Present"
             },
-            "bin\\dxgi.dll（或其 .disabled）与 bin\\menyooStuff\\rvas.json",
+            "bin\\dxgi.dll (or .disabled) and bin\\menyooStuff\\rvas.json",
         );
         ui.add_space(tokens::S);
         widgets::chip(
@@ -625,8 +625,8 @@ fn status_row(app: &mut App, ui: &mut Ui) {
             } else {
                 Status::Bad
             },
-            &format!("当前呼出键：{}", mode.hotkey()),
-            "进游戏后按对应按键呼出修改器菜单",
+            &format!("Toggle Hotkey: {}", mode.hotkey()),
+            "Press this key in-game to open the trainer menu",
         );
     });
 
@@ -634,12 +634,12 @@ fn status_row(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::XS);
         let missing = match mode {
             TrainerMode::Ghst => "mods\\ghst-trainer.dll",
-            TrainerMode::Menyoo => "bin\\dxgi.dll 或 bin\\menyooStuff\\rvas.json",
+            TrainerMode::Menyoo => "bin\\dxgi.dll or bin\\menyooStuff\\rvas.json",
             TrainerMode::Off => "",
         };
         ui.label(
             RichText::new(format!(
-                "缺少文件：{missing}（请确认整合包已完整解压，且未被杀毒软件误杀隔离）。"
+                "Missing file(s): {missing} (verify the archive was fully extracted and not quarantined by antivirus)."
             ))
             .color(theme::bad())
             .size(tokens::CAPTION),
@@ -670,13 +670,13 @@ fn status_row(app: &mut App, ui: &mut Ui) {
                     match crate::mods::sync_trainer_files(&root, choice) {
                         Ok(()) => {
                             let tip = format!(
-                                "已切换为「{}」（已自动同步 mods\\ 状态）。",
+                                "Switched to \"{}\" (mods\\ state synced automatically).",
                                 choice.label()
                             );
                             app.mods.status = Some((tip, true));
                         }
                         Err(e) => {
-                            app.mods.status = Some((format!("切换修改器状态失败：{e}"), false));
+                            app.mods.status = Some((format!("Failed to switch trainer state: {e}"), false));
                         }
                     }
                     let gd = app.mods.game_dir.clone();
@@ -688,7 +688,7 @@ fn status_row(app: &mut App, ui: &mut Ui) {
     if app.settings.trainer_mode == TrainerMode::Menyoo {
         ui.add_space(tokens::XS);
         ui.label(
-            RichText::new("Menyoo DX12：进游戏按 Insert 呼出中文菜单，F6 传送至导航点，Ctrl+F7 热重载配置（已自动禁用 GHST，预编译时亦自动隔离 bin\\dxgi.dll）。")
+            RichText::new("Menyoo DX12: Press Insert in-game to open, F6 to teleport to waypoint, Ctrl+F7 to hot-reload config (GHST disabled automatically; bin\\dxgi.dll isolated during shader precompile).")
                 .color(theme::accent())
                 .size(tokens::CAPTION),
         );
@@ -697,24 +697,24 @@ fn status_row(app: &mut App, ui: &mut Ui) {
 
 fn controls_card(app: &mut App, ui: &mut Ui) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("修改器配置与快捷入口"));
+        ui.label(tokens::subtitle("Trainer Config & Shortcuts"));
         ui.add_space(tokens::XS);
         ui.label(
             RichText::new(
-                "以下开关直接读写 mods\\ghst-trainer.ini（下次启动游戏生效）；小键盘 9 个直触快捷键已全部关闭，避免误触。",
+                "These toggles directly update mods\\ghst-trainer.ini (effective on next launch). All 9 numpad quick-keys are disabled by default to prevent accidental triggers.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),
         );
         ui.add_space(tokens::S);
 
-        // 1. 金额功能（[risky] money）
+        // 1. Money feature ([risky] money)
         let mut money = app.mods.money_enabled;
         ui.horizontal(|ui| {
             widgets::toggle(ui, &mut money);
             ui.add_space(tokens::S);
             ui.label(
-                RichText::new("开启「玩家 > 金额」修改页（[risky] money = yes，修改金钱前建议先备份存档）")
+                RichText::new("Enable Player > Money editor ([risky] money = yes; back up saves before editing)")
                     .color(if money { theme::warn() } else { theme::text_muted() })
                     .size(tokens::BODY),
             );
@@ -725,13 +725,13 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::S);
 
-        // 2. 任务补丁（[trainer] mission_patches）
+        // 2. Mission patches ([trainer] mission_patches)
         let mut mission = app.mods.mission_patches;
         ui.horizontal(|ui| {
             widgets::toggle(ui, &mut mission);
             ui.add_space(tokens::S);
             ui.label(
-                RichText::new("开启任务兼容补丁（[trainer] mission_patches = yes，推荐保持开启）")
+                RichText::new("Enable mission compatibility patches ([trainer] mission_patches = yes; recommended)")
                     .color(theme::text_muted())
                     .size(tokens::BODY),
             );
@@ -742,7 +742,7 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(tokens::M);
         ui.horizontal_wrapped(|ui| {
-            if widgets::secondary_button(ui, app.mods.root.is_some(), "打开 mods 目录").clicked()
+            if widgets::secondary_button(ui, app.mods.root.is_some(), "Open mods Folder").clicked()
                 && let Some(root) = &app.mods.root
             {
                 let dir = crate::mods::mods_dir(root);
@@ -755,7 +755,7 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
                 .root
                 .as_deref()
                 .is_some_and(|root| crate::mods::config_path(root).is_file());
-            if widgets::secondary_button(ui, ini_exists, "编辑 ghst-trainer.ini").clicked()
+            if widgets::secondary_button(ui, ini_exists, "Edit ghst-trainer.ini").clicked()
                 && let Some(root) = &app.mods.root
             {
                 let ini = crate::mods::config_path(root);
@@ -767,7 +767,7 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
                 .root
                 .as_deref()
                 .is_some_and(|root| crate::mods::log_path(root).is_file());
-            if widgets::secondary_button(ui, log_exists, "查看运行日志").clicked()
+            if widgets::secondary_button(ui, log_exists, "View Runtime Log").clicked()
                 && let Some(root) = &app.mods.root
             {
                 let log = crate::mods::log_path(root);
@@ -779,7 +779,7 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
                 if widgets::secondary_button(
                     ui,
                     true,
-                    &format!("清理旧版 VIper 副本（释放 {mb:.0} MB）"),
+                    &format!("Clean Legacy VIper Copy (free {mb:.0} MB)"),
                 )
                 .clicked()
                 {
@@ -792,21 +792,21 @@ fn controls_card(app: &mut App, ui: &mut Ui) {
 
 fn features_card(ui: &mut Ui) {
     const ITEMS: [(&str, &str); 8] = [
-        ("玩家与金额", "无敌、通缉等级/永不通缉、体力与状态控制，及「玩家 > 金额」余额修改"),
-        ("角色与同伴", "切换角色模型、生成同伴，支持直接输入英文原名或模型 ID 实时筛选"),
-        ("武器与弹药", "全武器发放、弹药补充与武器相关修改，名称采用游戏官方简中译名"),
-        ("载具 / 船只 / 飞机", "刷车、刷船、刷飞机三大分类，长列表支持 ← → 翻页与打字筛选"),
-        ("传送系统", "常用地标传送与标点传送，快速移动至地图各处"),
-        ("世界与环境", "时间、天气与世界状态调整"),
-        ("键盘操作", "F4 开关菜单；↑↓/小键盘 8、2 选择；←→/4、6 调值翻页；Enter/5 确认；Backspace/0 返回；Tab/Shift+Tab 切标签"),
-        ("手柄操作", "方向键移动，A 确认，B 返回，LB / RB 切换顶部 9 个标签页，Y 跳到首字母分组"),
+        ("Player & Money", "God mode, wanted level / never wanted, stamina and status toggles, plus Player > Money"),
+        ("Characters & Companions", "Switch character models and spawn companions with live filtering by name or model ID"),
+        ("Weapons & Ammo", "Grant all weapons, refill ammo, and weapon tweaks"),
+        ("Vehicles / Boats / Aircraft", "Spawn cars, boats, and aircraft with Left/Right paging and instant typing filter"),
+        ("Teleport System", "Teleport to landmarks or map waypoints"),
+        ("World & Environment", "Time of day, weather, and world state controls"),
+        ("Keyboard Controls", "F4 toggle; Up/Down (or Num 8/2) select; Left/Right (Num 4/6) adjust/page; Enter/5 confirm; Backspace/0 back; Tab/Shift+Tab switch tabs"),
+        ("Gamepad Controls", "D-pad move, A confirm, B back, LB / RB switch 9 top tabs, Y jump to letter group"),
     ];
 
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("9 大功能标签与操作速查"));
+        ui.label(tokens::subtitle("9 Feature Tabs & Quick Controls"));
         ui.add_space(tokens::XS);
         ui.label(
-            RichText::new("顶部共 9 个标签页：玩家、角色、武器、载具、船只、飞机、传送、世界、设置。")
+            RichText::new("Top tabs: Player, Character, Weapons, Vehicles, Boats, Aircraft, Teleport, World, Settings.")
                 .color(theme::text_muted())
                 .size(tokens::CAPTION),
         );
@@ -830,14 +830,14 @@ fn features_card(ui: &mut Ui) {
 
 fn about_card(ui: &mut Ui) {
     theme::card(ui, |ui| {
-        ui.label(tokens::subtitle("关于与使用提示"));
+        ui.label(tokens::subtitle("About & Tips"));
         ui.add_space(tokens::S);
         ui.label(
             RichText::new(
-                "GHST 修改器 中文版基于 ghstace/ghst-trainer（GPL-3.0 开源协议）适配 larp 引擎并完成汉化。\n\
-                 • 列表筛选技巧：虽然界面显示的是官方中文译名，但打字筛选请按英文原名或模型 ID 输入（如 Buffalo、Duke、Kalinga），按 Esc 清空筛选。\n\
-                 • 快捷键恢复：如需恢复小键盘直触热键，点上方「编辑 ghst-trainer.ini」将对应项从 off 改为按键名（如 spawn_vehicle = f8），重启游戏生效。\n\
-                 • 若按 F4 无反应：请确认已开启上方总开关、mods\\ghst-trainer.dll 未被杀软隔离，并彻底重启游戏后重试。",
+                "GHST Trainer is adapted for the larp engine from ghstace/ghst-trainer (GPL-3.0).\n\
+                 • Filtering tip: type the English name or model ID (e.g. Buffalo, Duke, Kalinga) to filter long lists; press Esc to clear.\n\
+                 • Hotkey restore: to re-enable numpad shortcuts, click \"Edit ghst-trainer.ini\" above and change entries from off to a key name (e.g. spawn_vehicle = f8), then restart the game.\n\
+                 • If F4 does not respond: verify the trainer is enabled above, confirm mods\\ghst-trainer.dll was not quarantined by antivirus, and fully restart the game.",
             )
             .color(theme::text_muted())
             .size(tokens::CAPTION),

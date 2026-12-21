@@ -1,11 +1,12 @@
-//! 启动器与 Darner 游戏内 F1 / F2 / F3 菜单（`engine-home\darner-settings.txt`）的双向同步模块。
+//! Bidirectional sync between the launcher and Darner's in-game F1 / F2 / F3 menu
+//! (`engine-home\darner-settings.txt`).
 //!
-//! - **正向同步（启动器 → 游戏）**：启动器改设置或启动游戏前，把全部 F1/F2/F3 对应项写入
-//!   `engine-home\darner-settings.txt`，并在 `run` / `play` 两条启动路径都透传 `DARNER_MENU_FILE`
-//!   与 `DARNER_MENU_*`，让玩家按 F1 第一眼看到的每一项都与启动器 100% 一致（不再出现「未设置」）。
-//! - **反向同步（游戏 → 启动器）**：游戏退出后或启动器再次打开时，只要 `darner-settings.txt`
-//!   的修改时间新于启动器上次同步，就把玩家在游戏内 F1/F2/F3 保存的改动全部反向导入
-//!   `LaunchOptions` 并持久化到 `settings.toml`，确保下次启动不再被旧设置覆盖。
+//! - **Forward sync (launcher -> game)**: When launcher settings change or before launch, write
+//!   every F1/F2/F3 key into `engine-home\darner-settings.txt` and pass `DARNER_MENU_FILE` plus
+//!   `DARNER_MENU_*` to both `run` and `play` paths so F1 matches the launcher 100%.
+//! - **Reverse sync (game -> launcher)**: After the game exits or when the launcher reopens, if
+//!   `darner-settings.txt` is newer than the last sync, import all F1/F2/F3 changes back into
+//!   `LaunchOptions` and save `settings.toml` so the next launch never overwrites them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,26 +19,26 @@ use crate::options::{
 };
 use crate::session::Settings;
 
-/// 默认跳过的两项耗时/易花过程（与 `darner-gpu/src/host/menu.rs` `DARNER_LEAVE_OUT` 一致）。
+/// Two slow/glitchy passes skipped by default (matches `DARNER_LEAVE_OUT` in `darner-gpu/src/host/menu.rs`).
 const DEFAULT_LEAVE_OUT: &str = "02384a60fda6f2d0,731a39171b568298";
 
-/// 指定数据目录下的 `darner-settings.txt`。
+/// Path to `darner-settings.txt` inside the given data folder.
 pub fn settings_file_in(home: &Path) -> PathBuf {
     home.join("darner-settings.txt")
 }
 
-/// 默认便携安装目录下的 `engine-home\darner-settings.txt`。
+/// Path to `engine-home\darner-settings.txt` in the default portable install folder.
 pub fn settings_file() -> Option<PathBuf> {
     crate::picker::launcher_dir()
         .map(|root| settings_file_in(&crate::userdata::engine_home(&root)))
 }
 
-/// 读取文件修改时间（文件不存在返回 `None`）。
+/// File modification time (`None` if the file does not exist).
 pub fn file_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
-/// 解析 `darner-settings.txt`（注释行与空行跳过；同名键按后写覆盖先写，与 `play.rs` 一致）。
+/// Parse `darner-settings.txt` (skips blank and comment lines; later duplicate keys win, matching `play.rs`).
 pub fn parse_file(text: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for raw in text.lines() {
@@ -145,7 +146,7 @@ fn sharpen_menu_value(s: Sharpen) -> &'static str {
     }
 }
 
-/// 生成供 `darner-settings.txt` 与 `run`/`play` 进程环境共用的全部 F1/F2/F3 键值表。
+/// Generate the full F1/F2/F3 key-value list shared by `darner-settings.txt` and `run`/`play` environments.
 pub fn managed_pairs(
     options: &LaunchOptions,
     settings: &Settings,
@@ -155,7 +156,7 @@ pub fn managed_pairs(
     let mut pairs: Vec<(String, String)> = Vec::with_capacity(56);
     let mut set = |k: &str, v: String| pairs.push((k.to_string(), v));
 
-    // ---- F1: 画面与超分 ----
+    // ---- F1: Display & upscaling ----
     set("DARNER_MENU_PRESET", "custom".to_string());
     set(
         "DARNER_MENU_CONSOLE",
@@ -190,11 +191,11 @@ pub fn managed_pairs(
     );
     set("DARNER_SHARPEN", sharpen_menu_value(options.sharpen).to_string());
     set("DARNER_SHARPENER", options.sharpener.env_value().to_string());
-    // NVIDIA Reflex 与 Texture LOD Bias：引擎 F1 里一直有，启动器以前没给控件。
-    // 两者都会写进 darner-settings.txt，改完下一帧/下次启动生效（引擎侧 `live` 见 menu.rs）。
+    // NVIDIA Reflex and Texture LOD Bias: always present in F1; written to darner-settings.txt.
+    // Applied next frame or next launch (see `live` in engine `menu.rs`).
     set("DARNER_REFLEX", options.reflex.value().to_string());
     set("DARNER_MIP_BIAS", options.mip_bias.value().to_string());
-    // 界面语言：`auto` 跟随系统，其余是 locale 标签（引擎只认 locales/ 里有的）。
+    // UI language: `auto` follows OS locale; others are locale tags present in `locales/`.
     set("DARNER_MENU_LANGUAGE", options.ui_language.value().to_string());
     set(
         "DARNER_MENU_FPS",
@@ -207,7 +208,7 @@ pub fn managed_pairs(
     );
     set("DARNER_MENU_RT", options.effective_rt().menu_value().to_string());
 
-    // ---- F1: 帧生成 ----
+    // ---- F1: Frame generation ----
     let fg_x = match resolved_framegen {
         FrameGen::Off => 0,
         FrameGen::Auto | FrameGen::Fsr3 | FrameGen::Dlss => 2,
@@ -252,7 +253,7 @@ pub fn managed_pairs(
         set("DARNER_PC_FSR", String::new());
     }
 
-    // ---- F1: 光照与阴影 ----
+    // ---- F1: Lighting & shadows ----
     let rt_off = options.effective_rt() == RtMode::Off;
     set(
         "DARNER_AMBIENT",
@@ -304,7 +305,7 @@ pub fn managed_pairs(
         },
     );
 
-    // ---- F1: 显存与内存 ----
+    // ---- F1: VRAM & memory ----
     set(
         "DARNER_INPLACE_VIEW",
         if options.inplace_view > 0 {
@@ -342,7 +343,7 @@ pub fn managed_pairs(
     set("DARNER_AUTO_FLUSH", if options.auto_flush { "" } else { "0" }.to_string());
     set("DARNER_ALIAS_SHARE", if options.disable_alias_share { "0" } else { "" }.to_string());
 
-    // ---- F1 / F2 / F3: 显示与监控面板 ----
+    // ---- F1 / F2 / F3: Display & monitoring overlay ----
     set("DARNER_ADVISOR", if options.advisor { "1" } else { "0" }.to_string());
     set("DARNER_FPS_LINE", if options.overlay { "1" } else { "0" }.to_string());
     set(
@@ -390,7 +391,7 @@ pub fn managed_pairs(
     }
     set("DARNER_PANEL_COST", if options.panel_cost { "1" } else { "" }.to_string());
 
-    // ---- F1: 操控 ----
+    // ---- F1: Controls ----
     set(
         "DARNER_CONTROLS",
         options.controls_mode.env_value().unwrap_or("").to_string(),
@@ -464,7 +465,7 @@ pub fn managed_pairs(
     set("DARNER_MENU_TEXT", options.menu_text_size.clone());
     set("DARNER_NVIDIA_SHADOW_REPLACE", options.nvidia_shadow_replace.clone());
 
-    // ---- F1: 高级管线 ----
+    // ---- F1: Advanced pipeline ----
     set("DARNER_RELAY", options.relay_stage.min(2).to_string());
     set("DARNER_CARD_STEPS", options.card_steps.min(2).to_string());
     set("DARNER_INDIRECT_BATCH", options.indirect_batch.min(2).to_string());
@@ -488,7 +489,7 @@ pub fn managed_pairs(
     pairs
 }
 
-/// 将启动器设置合并写入 `engine-home\darner-settings.txt`（保留玩家/F1 写入的其他自定义键）。
+/// Merge launcher settings into `engine-home\darner-settings.txt` (preserving extra user/F1 keys).
 pub fn write_file(
     path: &Path,
     options: &LaunchOptions,
@@ -503,15 +504,15 @@ pub fn write_file(
         .unwrap_or_default();
     for (k, v) in managed_pairs(options, settings, vram_bytes, resolved_framegen) {
         if v.is_empty() {
-            // 空值在 F1 菜单里表示关闭/未设置：如果是 `DARNER_AMBIENT` 等由空表示关闭的项，
-            // 保留显式空行可以让 F1 和 play.rs 知道它被关闭而不是被默认覆盖。
+            // Empty value in F1 means off/unset: keep explicit empty lines for keys like `DARNER_AMBIENT`
+            // so F1 and play.rs know it is explicitly disabled rather than applying a default.
             map.insert(k, String::new());
         } else {
             map.insert(k, v);
         }
     }
     let mut out = String::from(
-        "# 江彻 GTA VI 启动器与游戏内 F1/F2/F3 双向同步设置文件\r\n",
+        "# JiangChe GTA VI Launcher bidirectional F1/F2/F3 sync settings\r\n",
     );
     for (k, v) in &map {
         out.push_str(k);
@@ -519,7 +520,7 @@ pub fn write_file(
         out.push_str(v);
         out.push_str("\r\n");
     }
-    // 内容未变化时不重写文件，避免无谓刷新修改时间导致下次启动触发多余反向同步。
+    // Skip rewriting when unchanged so we don't bump mtime and trigger a redundant reverse sync.
     if existing.as_deref() == Some(out.as_str()) {
         return Ok(file_mtime(path));
     }
@@ -530,14 +531,14 @@ pub fn write_file(
     Ok(file_mtime(path))
 }
 
-/// 解析 `engine-home\darner-settings.txt` 并反向同步回 `LaunchOptions`，返回实际发生变化的项数。
+/// Parse `engine-home\darner-settings.txt` and import changes back into `LaunchOptions`, returning changed count.
 pub fn import_file(path: &Path, options: &mut LaunchOptions) -> Result<usize, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(apply_map(&parse_file(&text), options))
 }
 
-/// 带显卡能力上下文的反向同步：在通用导入基础上，保证 AMD/Intel 帧生成不误落成 DLSS，
-/// 且智能同步 `DARNER_MFG_UNLOCKER`（与 `MfgMode::Auto` 策略一致时不破坏自动切换能力）。
+/// GPU-aware reverse sync: ensures AMD/Intel framegen does not fall back to DLSS, and preserves
+/// `MfgMode::Auto` behavior when syncing `DARNER_MFG_UNLOCKER`.
 pub fn import_file_for(
     path: &Path,
     options: &mut LaunchOptions,
@@ -555,7 +556,7 @@ pub fn import_file_for(
     ))
 }
 
-/// [`apply_map`] 的显卡感知版本。
+/// GPU-aware version of [`apply_map`].
 pub fn apply_map_for(
     map: &BTreeMap<String, String>,
     options: &mut LaunchOptions,
@@ -564,8 +565,7 @@ pub fn apply_map_for(
     dlss_mfg: bool,
 ) -> usize {
     let mut changed = apply_map(map, options);
-    // 非 NVIDIA 显卡：如果 F1 里把帧生成设成 auto+2x 被通用逻辑导入为 DLSS，归正为 FSR 3；
-    // 同时 Smooth Motion 仅适用于 N 卡。
+    // Non-NVIDIA GPUs: normalize auto+2x imported as DLSS back to FSR 3; Smooth Motion is NVIDIA-only.
     if !dlss_upscaling {
         if options.framegen.multiplier().is_some() {
             options.framegen = FrameGen::Fsr3;
@@ -580,7 +580,7 @@ pub fn apply_map_for(
         let wanted = v.trim() == "1";
         let resolved_fg =
             crate::options::resolve_framegen(options, dlss_upscaling, dlss_framegen, false);
-        // 仅当 DLSS 插帧生效时才有意义同步 MFG 状态；否则保持现有 mfg_mode 不动。
+        // Only meaningful to sync MFG state when DLSS framegen is active.
         if dlss_upscaling && resolved_fg.multiplier().is_some() {
             let auto_val =
                 MfgMode::Auto.resolve(resolved_fg, dlss_upscaling, dlss_framegen, dlss_mfg);
@@ -603,7 +603,7 @@ pub fn apply_map_for(
     changed
 }
 
-/// 将解析后的 `darner-settings.txt` 键值表应用到 `LaunchOptions`，返回变更项数。
+/// Apply a parsed `darner-settings.txt` map to `LaunchOptions`, returning the number of changed fields.
 pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) -> usize {
     let mut changed = 0usize;
     macro_rules! update {
@@ -624,7 +624,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
         }
     }
     if let Some(v) = map.get("DARNER_MENU_RES") {
-        // 完整支持标准分辨率、16:10（1920x1200 / 2560x1600）与原生 21:9 / 32:9 带鱼屏双向同步。
+        // Full bidirectional sync for standard, 16:10 (1920x1200 / 2560x1600), and native 21:9 / 32:9 ultrawide resolutions.
         match v.trim().to_ascii_lowercase().as_str() {
             "2560x1600" => {
                 update!(options.resolution, Resolution::Custom);
@@ -658,8 +658,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
             _ => {}
         }
     }
-    // F1 的 6 档一一对应：以前「平衡」被并进「质量」、「超级性能」被并进「性能」，
-    // 玩家在 F1 里存了 balanced，启动器却显示质量，再启动就把画质改回去了。
+    // Map all 6 F1 modes 1:1 (previously balanced collapsed to quality and ultraperformance to performance).
     if let Some(v) = map.get("DARNER_MENU_DLSS") {
         let parsed = match v.trim() {
             "off" => Some(crate::options::DlssMode::Off),
@@ -699,8 +698,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
         };
         update!(options.sharpen, s);
     }
-    // 锐化算法已统一成 NIS（界面上没有 CAS 了）。老 `darner-settings.txt` 里写着 `cas` 的，
-    // 读回来也一律当 NIS——否则玩家文件里那个旧值会一直把启动器的选择改回去。
+    // Sharpening algorithm is standardized on NIS (CAS removed from UI); normalize legacy `cas` values to NIS.
     if map.contains_key("DARNER_SHARPENER") {
         update!(options.sharpener, options.sharpener.normalized());
     }
@@ -708,8 +706,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
         update!(options.reflex, crate::options::ReflexMode::from_value(v));
     }
     if let Some(v) = map.get("DARNER_MIP_BIAS") {
-        // 引擎认不出的值（玩家手填了 0.13 这种非 0.25 步进）会落到 Off——和引擎
-        // `mip_bias::parse` 的「读不懂就关」保持同一语义，不会让两边不一致。
+        // Unrecognized values (e.g. non-0.25 step like 0.13) fall back to Off, matching engine `mip_bias::parse`.
         update!(options.mip_bias, crate::options::MipBias::from_value(v));
     }
     if let Some(v) = map.get("DARNER_MENU_LANGUAGE") {
@@ -771,7 +768,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
             _ => options.framegen,
         };
         update!(options.framegen, fg);
-        // DLSS 插帧与 NVIDIA Smooth Motion 严格互斥：F1 导入 DLSS 插帧时自动关掉 Smooth Motion。
+        // DLSS framegen and NVIDIA Smooth Motion are mutually exclusive: disable Smooth Motion when importing DLSS FG.
         if fg.multiplier().is_some() {
             update!(options.smooth_motion, false);
         }
@@ -787,7 +784,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
     if let Some(v) = map.get("DARNER_FORCE_MFG_RTX40") {
         update!(options.force_mfg_rtx40, v == "1");
     }
-    // 光照
+    // Lighting
     if let Some(v) = map.get("DARNER_AMBIENT") {
         let trimmed = v.trim();
         let on = !trimmed.is_empty() && trimmed != "0";
@@ -836,7 +833,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
         let n = v.parse::<u8>().unwrap_or(0);
         update!(options.painted_every, n);
     }
-    // 显存与内存
+    // VRAM & memory
     if let Some(v) = map.get("DARNER_INPLACE_VIEW") {
         let n = v.parse::<u8>().unwrap_or(0).min(2);
         update!(options.inplace_view, n);
@@ -876,7 +873,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
     if let Some(v) = map.get("DARNER_ALIAS_SHARE") {
         update!(options.disable_alias_share, v == "0");
     }
-    // 显示与 F2 / F3 面板
+    // Display & F2 / F3 panels
     if let Some(v) = map.get("DARNER_ADVISOR") {
         update!(options.advisor, v == "1");
     }
@@ -947,7 +944,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
     if let Some(v) = map.get("DARNER_PANEL_COST") {
         update!(options.panel_cost, v == "1");
     }
-    // 操控
+    // Controls
     if let Some(v) = map.get("DARNER_CONTROLS") {
         let mode = match v.as_str() {
             "keyboard" => ControlsMode::Keyboard,
@@ -1091,7 +1088,7 @@ pub fn apply_map(map: &BTreeMap<String, String>, options: &mut LaunchOptions) ->
     if let Some(v) = map.get("DARNER_NVIDIA_SHADOW_REPLACE") {
         update!(options.nvidia_shadow_replace, v.trim().to_string());
     }
-    // 高级管线
+    // Advanced pipeline
     if let Some(v) = map.get("DARNER_RELAY")
         && let Ok(n) = v.parse::<u8>()
     {
@@ -1142,7 +1139,7 @@ mod tests {
     fn launcher_writes_and_reimports_f1_f2_f3_settings() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("darner-settings.txt");
-        // 预先存在一条启动器不管理的 F1 字段，确保写出时保留。
+        // Pre-existing unmanaged F1 key must be preserved when writing.
         std::fs::write(&file, "DARNER_ADAPTER=NVIDIA GeForce RTX 4090\r\n").unwrap();
 
         let mut opts = LaunchOptions::default();
@@ -1172,7 +1169,7 @@ mod tests {
         assert!(written.contains("DARNER_MENU_RT=software"));
         assert!(written.contains("DARNER_MOUSE_CAPTURE=1"));
 
-        // 模拟玩家在游戏内 F1 改了几个值并保存，验证能反向导入回启动器。
+        // Simulate player editing and saving a few F1 values in-game, then reverse-import them.
         let edited = format!(
             "{written}DARNER_MENU_FPS=60\r\nDARNER_PANEL_COST=1\r\nDARNER_SHADOW_LIFT=0.15\r\nDARNER_AUTO_FLUSH=0\r\n"
         );
@@ -1195,7 +1192,7 @@ mod tests {
         assert!(target.mouse_capture);
     }
 
-    /// AMD 用户保存 FSR 3 / FSR 4 帧生成后，写出并重新导入绝不能自动回到默认关闭！
+    /// After an AMD user saves FSR 3 / FSR 4 framegen, write+reimport must never reset it to Off.
     #[test]
     fn amd_fsr_framegen_roundtrips_without_resetting_to_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -1225,7 +1222,7 @@ mod tests {
         assert!(!reimported.pc_fsr4);
         assert!(!reimported.smooth_motion);
 
-        // AMD + PC FSR 4 同样完整往返不掉档。
+        // AMD + PC FSR 4 must also round-trip cleanly.
         opts.pc_fsr4 = true;
         write_file(&file, &opts, &settings, 16 << 30, resolved).unwrap();
         let written4 = std::fs::read_to_string(&file).unwrap();
@@ -1236,14 +1233,14 @@ mod tests {
         assert!(reimported4.pc_fsr4);
     }
 
-    /// RTX 40 系在 MfgMode::Auto 下往返同步不会破坏自动策略，而手动在 F1 修改 MFG 会正确同步。
+    /// Round-tripping RTX 40 under MfgMode::Auto preserves Auto, while a manual F1 change syncs properly.
     #[test]
     fn rtx40_mfg_auto_roundtrip_and_f1_override() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("darner-settings.txt");
 
         let mut opts = LaunchOptions::default();
-        opts.framegen = FrameGen::Dlss; // 40 系 2x → Auto=false
+        opts.framegen = FrameGen::Dlss; // RTX 40 2x -> Auto=false
         opts.mfg_mode = MfgMode::Auto;
         opts.smooth_motion = false;
 
@@ -1256,12 +1253,12 @@ mod tests {
         let written = std::fs::read_to_string(&file).unwrap();
         assert!(written.contains("DARNER_MFG_UNLOCKER=\r\n"));
 
-        // 往返导入：40 系 2x 的空值与 Auto 一致，保持 MfgMode::Auto 不变。
+        // Round-trip import: empty value matches Auto on RTX 40 2x, keeping MfgMode::Auto.
         let mut target = opts.clone();
         import_file_for(&file, &mut target, true, true, false).unwrap();
         assert_eq!(target.mfg_mode, MfgMode::Auto);
 
-        // 模拟玩家在游戏 F1 把 MFG 解锁器强开为 1 → 导入为 MfgMode::On，同时关闭 Smooth Motion。
+        // Simulate forcing MFG unlocker on in F1 -> imports as MfgMode::On and disables Smooth Motion.
         target.smooth_motion = true;
         let edited = format!("{written}DARNER_MFG_UNLOCKER=1\r\n");
         std::fs::write(&file, edited).unwrap();
@@ -1270,8 +1267,7 @@ mod tests {
         assert!(!target.smooth_motion);
     }
 
-    /// 新版 F1 项（HDR / Series S 输出尺寸）双向同步无损往返；
-    /// 锐化算法现在固定 NIS——写出去不带 `cas`，读回老文件里的 `cas` 也归一成 NIS。
+    /// Newer F1 items (HDR / Series S output size) round-trip losslessly; sharpener is standardized on NIS.
     #[test]
     fn hdr_sharpener_and_series_s_out_roundtrip() {
         use crate::options::Sharpener;
@@ -1281,7 +1277,7 @@ mod tests {
         let mut opts = LaunchOptions::default();
         opts.console = Console::SeriesS;
         opts.hdr = true;
-        // 就算里面还存着 Cas，写出去也只写 NIS。
+        // Even if Cas is still stored, always write NIS.
         opts.sharpener = Sharpener::Cas;
         opts.series_s_out = SeriesSOut::Out1440;
 
@@ -1291,21 +1287,19 @@ mod tests {
         assert!(written.contains("DARNER_HDR=1"));
         assert!(
             !written.contains("DARNER_SHARPENER=cas"),
-            "不该再往引擎写 cas：{written}"
+            "must no longer write cas to engine: {written}"
         );
         assert!(written.contains("DARNER_MENU_S_OUT=1440"));
 
         let mut target = LaunchOptions::default();
         import_file(&file, &mut target).unwrap();
         assert!(target.hdr);
-        assert_eq!(target.sharpener, Sharpener::Nis, "统一 NIS，不留 CAS");
+        assert_eq!(target.sharpener, Sharpener::Nis, "standardize on NIS, no CAS");
         assert_eq!(target.series_s_out, SeriesSOut::Out1440);
     }
 
-    /// v2.0.5 补齐的三项启动器控件（Reflex / Texture LOD Bias / 界面语言）双向同步。
-    ///
-    /// 这三项引擎 F1 里一直有，启动器以前没给入口；这里确认：写出去的字符串是
-    /// 引擎认的取值，读回来还能还原成同一档。
+    /// Bidirectional sync for Reflex / Texture LOD Bias / UI language added in v2.0.5.
+    /// Verifies written values match what the engine expects and round-trip identically.
     #[test]
     fn reflex_mip_bias_and_language_roundtrip() {
         use crate::options::{MipBias, MipBiasStep, ReflexMode, UiLanguage};
@@ -1314,7 +1308,7 @@ mod tests {
         let file = dir.path().join("darner-settings.txt");
         let settings = Settings::default();
 
-        // 三个都取非默认档：关 / 关 / 跟随系统 是默认，测出来会假通过。
+        // Use non-default modes for all three so defaults cannot produce false passes.
         let opts = LaunchOptions {
             reflex: ReflexMode::Boost,
             mip_bias: MipBias::Offset(MipBiasStep::M1_00),
@@ -1323,11 +1317,11 @@ mod tests {
         };
         write_file(&file, &opts, &settings, 8 << 30, FrameGen::Off).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("DARNER_REFLEX=boost"), "Reflex 应写 boost");
-        assert!(text.contains("DARNER_MIP_BIAS=-1"), "LOD bias -1.00 应写成引擎的 -1");
+        assert!(text.contains("DARNER_REFLEX=boost"), "Reflex should write boost");
+        assert!(text.contains("DARNER_MIP_BIAS=-1"), "LOD bias -1.00 should write -1");
         assert!(
             text.contains("DARNER_MENU_LANGUAGE=zh-CN"),
-            "语言应写 locale 标签"
+            "language should write locale tag"
         );
 
         let mut back = LaunchOptions::default();
@@ -1336,7 +1330,7 @@ mod tests {
         assert_eq!(back.mip_bias, MipBias::Offset(MipBiasStep::M1_00));
         assert_eq!(back.ui_language, UiLanguage::ZhCn);
 
-        // 自动档与两端边界：auto / auto-soft 不能被当成数值档解析掉。
+        // Auto modes and boundary values: auto / auto-soft must not parse as numeric offsets.
         for (mode, want) in [
             (MipBias::Auto, "DARNER_MIP_BIAS=auto"),
             (MipBias::AutoSoft, "DARNER_MIP_BIAS=auto-soft"),
@@ -1350,13 +1344,13 @@ mod tests {
             };
             write_file(&file, &o, &settings, 8 << 30, FrameGen::Off).unwrap();
             let t = std::fs::read_to_string(&file).unwrap();
-            assert!(t.contains(want), "{mode:?} 应写成 {want}");
+            assert!(t.contains(want), "{mode:?} should write {want}");
             let mut b = LaunchOptions::default();
             import_file(&file, &mut b).unwrap();
-            assert_eq!(b.mip_bias, mode, "{mode:?} 往返应一致");
+            assert_eq!(b.mip_bias, mode, "{mode:?} should round-trip identically");
         }
 
-        // 玩家手填了非 0.25 步进的值：引擎会当「关」处理，启动器也跟成关，两边一致。
+        // Manual non-0.25 step values fall back to Off, matching engine behavior.
         let o = LaunchOptions {
             mip_bias: MipBias::Offset(MipBiasStep::M0_25),
             ..LaunchOptions::default()
@@ -1369,10 +1363,10 @@ mod tests {
         std::fs::write(&file, t).unwrap();
         let mut b = LaunchOptions::default();
         import_file(&file, &mut b).unwrap();
-        assert_eq!(b.mip_bias, MipBias::Off, "非 0.25 步进应落到关");
+        assert_eq!(b.mip_bias, MipBias::Off, "non-0.25 step should fall back to Off");
     }
 
-    /// 室内防变黑模式（HOLD 0.6 / constant:0.3）与防读盘全零缓冲（DARNER_READ_BOUNCE=1）双向同步。
+    /// Bidirectional sync for indoor anti-blackout modes (HOLD 0.6 / constant:0.3) and read bounce buffer (DARNER_READ_BOUNCE=1).
     #[test]
     fn ambient_modes_and_read_bounce_roundtrip() {
         let dir = tempfile::tempdir().unwrap();

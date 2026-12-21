@@ -104,8 +104,8 @@ static CLEANUP_NOTICE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 pub fn show_memory_cleanup_notice() {
     let seq = CLEANUP_NOTICE_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
     places::show_notice(larp_overlay::Notice::Progress {
-        headline: "显存清理已触发".to_owned(),
-        detail: Some("后台维护将在安全帧边界释放闲置资源".to_owned()),
+        headline: "VRAM cleanup triggered".to_owned(),
+        detail: Some("Background maintenance will release idle resources at a safe frame boundary".to_owned()),
         done: None,
         warning: None,
     });

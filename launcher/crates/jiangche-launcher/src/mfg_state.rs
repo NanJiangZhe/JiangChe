@@ -1,22 +1,25 @@
-//! MFG 解锁器的崩溃残留。
+//! Crash residue left by the MFG unlocker.
 //!
-//! 解锁器把 bridge 状态写在 `bin\` 下的临时文件里。上一次崩溃（已知：0xC000001D 非法指令）
-//! 留下的 `*.status.json.tmp`、`*.hang.dmp` 会让下一次加载卡在 bridge status——表现就是
-//! 「点了启动没反应、进程 0 CPU 也不出窗口」。启动前把这些挪进 `bin\_mfgstate_bad\`，
-//! 让解锁器从干净状态开始；`RTXMFG-Universal.status.json` 本身是有效状态，不动。
+//! The unlocker writes bridge status to temporary files under `bin\`. Leftover
+//! `*.status.json.tmp` and `*.hang.dmp` files from a prior crash (known: 0xC000001D illegal
+//! instruction) can stall the next load on bridge status - appearing as "clicked Launch,
+//! nothing happens, 0% CPU, no window". Before launching, move these into `bin\_mfgstate_bad\`
+//! so the unlocker starts from a clean state. `RTXMFG-Universal.status.json` itself is valid
+//! state and is left untouched.
 
 use std::path::{Path, PathBuf};
 
-/// 残留挪到这里：留着现场，又不影响下一次启动。
+/// Residue is moved here to preserve crash evidence without blocking the next launch.
 pub const BAD_FOLDER: &str = "_mfgstate_bad";
 
-/// 是不是崩溃残留：解锁器的半截临时文件，或者任何内存转储。
+/// Whether a filename is crash residue: partial unlocker temp files or any memory dump.
 pub fn is_residue(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     (lower.ends_with(".tmp") && lower.contains("status")) || lower.ends_with(".dmp")
 }
 
-/// 把 `bin` 下的残留挪进 `bin\_mfgstate_bad\`，返回挪了几个。目录不存在就当 0。
+/// Moves residue under `bin` into `bin\_mfgstate_bad\`, returning the count moved.
+/// Returns 0 if the directory does not exist.
 pub fn sweep(bin: &Path) -> std::io::Result<usize> {
     let Ok(entries) = std::fs::read_dir(bin) else {
         return Ok(0);
@@ -40,7 +43,7 @@ pub fn sweep(bin: &Path) -> std::io::Result<usize> {
     Ok(moved)
 }
 
-/// `folder\name`，被占用就加 `-1`、`-2`……不覆盖上一次的现场。
+/// `folder\name`, appending `-1`, `-2`, ... if taken so previous evidence is never overwritten.
 fn free_name(folder: &Path, name: &str) -> PathBuf {
     let first = folder.join(name);
     if !first.exists() {
@@ -77,11 +80,11 @@ mod tests {
         let bad = bin.join(BAD_FOLDER);
         assert!(bad.join("RTXMFG-Universal.status.json.tmp").is_file());
         assert!(bad.join("0x1234.hang.dmp").is_file());
-        // 有效状态、程序本体、无关的 .tmp 都不动。
+        // Valid state, the executable itself, and unrelated .tmp files remain untouched.
         assert!(bin.join("RTXMFG-Universal.status.json").is_file());
         assert!(bin.join("victory.exe").is_file());
         assert!(bin.join("notes.tmp").is_file());
-        // 第二次没有可挪的。
+        // Nothing left to move on the second pass.
         assert_eq!(sweep(bin).expect("sweep again"), 0);
     }
 

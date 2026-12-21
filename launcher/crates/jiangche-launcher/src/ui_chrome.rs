@@ -8,12 +8,12 @@ use crate::toast::Kind;
 use crate::widgets::{self, Status};
 use crate::{about, anim, theme, tokens};
 
-/// 左侧旧侧边栏宽度（保留兼容）。
+/// Legacy left sidebar width (kept for compatibility).
 #[allow(dead_code)]
 pub const SIDEBAR_WIDTH: f32 = 228.0;
-/// 顶部悬浮 Apple Tahoe 液态玻璃导航栏高度。
+/// Top floating Apple Tahoe liquid-glass navigation bar height.
 pub const TOP_NAV_HEIGHT: f32 = 58.0;
-/// 非首页子页分段胶囊栏高度。
+/// Secondary segmented pill sub-nav bar height.
 pub const SUB_NAV_HEIGHT: f32 = 42.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,18 +71,18 @@ impl TopHub {
     }
 }
 
-/// 当前页面是否需要展示二级分段胶囊栏（首页 100% 留白不显示）。
+/// Whether the current tab shows the secondary segmented pill bar (hidden on Home).
 pub fn has_sub_nav(tab: Tab) -> bool {
     !TopHub::of(tab).sub_tabs().is_empty()
 }
 
-/// 顶部一体化 Apple Tahoe 悬浮导航与窗口栏（合并旧版标题栏 + 导航栏为单条 56px 极简栏）。
+/// Unified Apple Tahoe top navigation and window bar (merges title bar and nav into one 56px strip).
 pub fn top_nav(app: &mut App, ui: &mut Ui) {
     let active_hub = TopHub::of(app.tab);
     let light = theme::is_light();
     let full = ui.max_rect();
 
-    // 空白区域支持拖动窗口与双击最大化
+    // Drag window and double-click to maximize from empty areas
     crate::window_bar::drag_background(ui, full);
 
     ui.horizontal_centered(|ui| {
@@ -125,7 +125,7 @@ pub fn top_nav(app: &mut App, ui: &mut Ui) {
 
         ui.add_space(12.0);
 
-        // 2. 中央 Apple Liquid Glass 分段胶囊导航（全窗唯一功能层液态玻璃主控，5 大入口零遗漏）
+        // 2. Center Apple Liquid Glass segmented navigation (5 top hubs)
         let nav_slot = ui.painter().add(egui::Shape::Noop);
         let nav_resp = egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(4, 3))
@@ -220,7 +220,7 @@ pub fn top_nav(app: &mut App, ui: &mut Ui) {
             ]),
         );
 
-        // 3. 右侧：一体化窗口控制按钮（最右）+ 极简浅/暗切换 + 贡献 + 公告
+        // 3. Right: window controls + theme toggle + Credits + Notes
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -259,7 +259,7 @@ pub fn top_nav(app: &mut App, ui: &mut Ui) {
     });
 }
 
-/// 非首页的二级分段胶囊导航（采用统一 Apple Tahoe Segmented Control，确保原有 13 个页面 100% 一键直达）。
+/// Secondary segmented pill navigation for non-Home pages (direct access to all 13 views).
 pub fn sub_nav(app: &mut App, ui: &mut Ui) {
     let subs = TopHub::of(app.tab).sub_tabs();
     if subs.is_empty() {
@@ -272,7 +272,7 @@ pub fn sub_nav(app: &mut App, ui: &mut Ui) {
         }
     });
 }
-/// 右侧设置抽屉的宽度。
+/// Width of the right-side settings drawer.
 pub const SHEET_WIDTH: f32 = 470.0;
 const CONSOLE_HEIGHT: f32 = 232.0;
 /// Width of a toast.
@@ -280,48 +280,47 @@ const TOAST_WIDTH: f32 = 360.0;
 /// Distance a toast slides in from the right edge.
 const TOAST_SLIDE: f32 = 40.0;
 
-/// 分组导航结构（全部采用 NotoSansSC 100% 内置几何图标，绝不出现缺字方框）。
+/// Grouped navigation structure using built-in geometric glyphs (no missing font boxes).
 const NAV_GROUPS: [(&str, &[(Tab, &str, &str)]); 4] = [
     (
-        "游玩",
+        "Play",
         &[
-            (Tab::Home, "首页", "●"),
-            (Tab::Play, "启动设置", "◎"),
-            (Tab::Advice, "画质建议", "★"),
+            (Tab::Home, "Home", "●"),
+            (Tab::Play, "Launch", "◎"),
+            (Tab::Advice, "Recommended", "★"),
         ],
     ),
     (
-        "内容",
+        "Content",
         &[
-            (Tab::Files, "游戏目录", "■"),
-            (Tab::Saves, "存档管理", "◆"),
-            (Tab::Shaders, "着色器", "○"),
-            (Tab::Mods, "修改器", "▲"),
-            (Tab::CustomMods, "自定义 Mod", "◇"),
+            (Tab::Files, "Game Folder", "■"),
+            (Tab::Saves, "Saves", "◆"),
+            (Tab::Shaders, "Shader Cache", "○"),
+            (Tab::Mods, "Trainer", "▲"),
+            (Tab::CustomMods, "Custom Mods", "◇"),
         ],
     ),
     (
-        "系统",
+        "System",
         &[
-            (Tab::Setup, "环境检查", "✓"),
-            (Tab::Toolbox, "工具箱", "＋"),
-            (Tab::Diagnostics, "性能诊断", "≡"),
+            (Tab::Setup, "Setup Check", "✓"),
+            (Tab::Toolbox, "Toolbox", "+"),
+            (Tab::Diagnostics, "Diagnostics", "≡"),
         ],
     ),
     (
-        "社区",
+        "Community",
         &[
-            (Tab::FpsTest, "帧率测试", "▶"),
-            (Tab::Leaderboard, "排行榜", "☆"),
+            (Tab::FpsTest, "Benchmark", "▶"),
+            (Tab::Leaderboard, "Leaderboard", "☆"),
         ],
     ),
 ];
 
-/// 左侧精简液态玻璃导航栏：
-/// 顶部江彻圆角头像 + 品牌标题，中间四组清晰导航（带垂直平滑果冻滑块），底部公告/贡献快捷入口。
+/// Compact liquid-glass left sidebar with brand header, four navigation groups, and footer actions.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let outer_rect = ui.max_rect();
-    // 整条侧边栏背景：深色微透液态玻璃圆角卡片，干净克制不抢主画面。
+    // Sidebar backdrop: subtle frosted liquid-glass rounded panel.
     let panel_slot = ui.painter().add(egui::Shape::Noop);
 
     let prev_tab = app.tab;
@@ -329,7 +328,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(10, 12))
         .show(ui, |ui| {
-            // 1. 顶部品牌头（头像 + 标题 + 版本）
+            // 1. Brand header (icon + title + version)
             ui.horizontal(|ui| {
                 let (mark, mark_resp) =
                     ui.allocate_exact_size(vec2(34.0, 34.0), egui::Sense::click());
@@ -351,7 +350,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.label(
-                        RichText::new("江彻 GTA VI")
+                        RichText::new("JiangChe GTA VI")
                             .size(15.0)
                             .strong()
                             .color(theme::text()),
@@ -373,7 +372,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             );
             ui.add_space(8.0);
 
-            // 2. 中间可滚动分组导航（留出底部 118pt 给亮白/暗黑切换开关 + 公告/贡献）
+            // 2. Scrollable navigation groups (reserves 118pt at bottom for theme toggle + Notes/Credits)
             let nav_h = (ui.available_height() - 120.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt("sidebar_nav_scroll")
@@ -408,7 +407,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                             }
                         }
                     }
-                    // 在 ScrollArea 内部回填垂直滑动选中液态玻璃胶囊（亮白为黑曜石胶囊、暗黑为品牌微染玻璃胶囊）
+                    // Paint animated liquid-glass selection pill inside the ScrollArea
                     if let Some(rect) = selected_rect {
                         let ind_id = egui::Id::new("sidebar_active_jelly");
                         let prev_y_id = egui::Id::new("sidebar_prev_y");
@@ -438,7 +437,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     }
                 });
 
-            // 3. 底部主题切换（亮白 / 暗黑液态玻璃，实时同步至引擎内 UI）+ 公告 / 贡献名单
+            // 3. Footer theme toggle (Light / Dark) + Notes / Credits
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                 ui.add_space(2.0);
                 if ui
@@ -451,7 +450,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                         .sense(egui::Sense::click()),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(format!("{}\n点击查看贡献名单", about::line()))
+                    .on_hover_text(format!("{}\nClick to view credits", about::line()))
                     .clicked()
                 {
                     app.contributors_open = !app.contributors_open;
@@ -462,13 +461,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if widgets::pill(ui, app.release_notes_open, "公告") {
+                    if widgets::pill(ui, app.release_notes_open, "Notes") {
                         app.release_notes_open = !app.release_notes_open;
                         if app.release_notes_open {
                             app.contributors_open = false;
                         }
                     }
-                    if widgets::pill(ui, app.contributors_open, "贡献名单") {
+                    if widgets::pill(ui, app.contributors_open, "Credits") {
                         app.contributors_open = !app.contributors_open;
                         if app.contributors_open {
                             app.release_notes_open = false;
@@ -476,21 +475,21 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     }
                 });
                 ui.add_space(6.0);
-                // 侧边栏明暗液态玻璃切换开关（矢量太阳 + 矢量弯月图标，零字体缺字，实时同步引擎叠加层）
+                // Vector sun / crescent theme toggle pill (syncs live with in-game overlay)
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let is_light = app.settings.light_mode;
-                    if theme_mode_pill(ui, is_light, true, "亮白") && !is_light {
+                    if theme_mode_pill(ui, is_light, true, "Light") && !is_light {
                         app.settings.light_mode = true;
                         theme::set_light_mode(true);
                         theme::apply(ui.ctx());
-                        app.notice = Some("已切换为亮白液态玻璃 UI（引擎游戏内 UI 将同步生效）".to_string());
+                        app.notice = Some("Switched to Light frosted UI (syncs with in-game overlay)".to_string());
                     }
-                    if theme_mode_pill(ui, !is_light, false, "暗黑") && is_light {
+                    if theme_mode_pill(ui, !is_light, false, "Dark") && is_light {
                         app.settings.light_mode = false;
                         theme::set_light_mode(false);
                         theme::apply(ui.ctx());
-                        app.notice = Some("已切换为暗黑液态玻璃 UI（引擎游戏内 UI 将同步生效）".to_string());
+                        app.notice = Some("Switched to Dark graphite UI (syncs with in-game overlay)".to_string());
                     }
                 });
                 ui.add_space(6.0);
@@ -503,7 +502,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             });
         });
 
-    // 回填侧边栏 Bento 液态玻璃底板（24px 大圆角 + 柔和悬浮阴影 + 菲涅尔折射）
+    // Paint Bento liquid-glass sidebar backdrop (24px radius + soft lift shadow + Fresnel tint)
     let panel_shapes = theme::liquid_glass_shapes(outer_rect, 24.0, 8.0, 0.92, false);
     ui.painter().set(panel_slot, egui::Shape::Vec(panel_shapes));
     theme::paint_cursor_caustic(
@@ -515,7 +514,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     );
 }
 
-/// 侧边栏明暗切换液态玻璃胶囊：纯矢量绘制太阳 / 弯月图标，100% 清晰锐利，绝不依赖字体符号。
+/// Theme toggle pill with pure vector sun/crescent icons (no font symbol dependency).
 fn theme_mode_pill(ui: &mut Ui, selected: bool, is_sun: bool, label: &str) -> bool {
     let font = egui::FontId::proportional(13.5);
     let galley = ui
@@ -567,7 +566,7 @@ fn theme_mode_pill(ui: &mut Ui, selected: bool, is_sun: bool, label: &str) -> bo
     );
     let icon_c = pos2(rect.left() + 18.0, rect.center().y);
     if is_sun {
-        // 矢量太阳：实心圆心 + 8 条均匀短光芒
+        // Vector sun: solid core + 8 evenly spaced rays
         painter.circle_filled(icon_c, 3.3, ink);
         for i in 0..8 {
             let a = i as f32 * std::f32::consts::FRAC_PI_4;
@@ -578,7 +577,7 @@ fn theme_mode_pill(ui: &mut Ui, selected: bool, is_sun: bool, label: &str) -> bo
             );
         }
     } else {
-        // 矢量弯月：用外圆弧与内圆弧构成严格平滑的凹月牙三角带（绝不用 convex_polygon 填平月牙内凹）
+        // Vector crescent: smooth concave triangle strip built from outer and inner arcs
         let r_out = 5.8_f32;
         let r_in = 4.9_f32;
         let offset = vec2(2.6, -1.5);
@@ -591,7 +590,7 @@ fn theme_mode_pill(ui: &mut Ui, selected: bool, is_sun: bool, label: &str) -> bo
             let a_out = -1.10 + t * 3.80;
             let a_in = -0.82 + t * 3.24;
             let p_out = icon_c + vec2(a_out.cos(), a_out.sin()) * r_out;
-            // 两端尖角精确合拢到外弧端点，中间沿内圆弧柔和凹进
+            // Taper both tips to meet the outer arc while curving smoothly inward along the inner arc
             let p_in = if i == 0 || i == STEPS {
                 p_out
             } else {
@@ -619,7 +618,7 @@ fn theme_mode_pill(ui: &mut Ui, selected: bool, is_sun: bool, label: &str) -> bo
         .clicked()
 }
 
-/// 侧边栏单项：圆形图标徽章 + 柔和悬停提亮 + 胶囊选中态。
+/// Sidebar item: circular icon badge, soft hover highlight, and pill active state.
 fn sidebar_item(ui: &mut Ui, selected: bool, label: &str, icon: &str) -> (bool, Rect) {
     let w = ui.available_width().max(120.0);
     let (rect, response) = ui.allocate_exact_size(vec2(w, 34.0), egui::Sense::click());
@@ -641,7 +640,7 @@ fn sidebar_item(ui: &mut Ui, selected: bool, label: &str, icon: &str) -> (bool, 
     } else {
         theme::lerp_color(theme::text_muted(), theme::text(), hover)
     };
-    // 左侧小圆形图标徽章
+    // Circular icon badge on the left
     let badge_center = pos2(rect.left() + 18.0, rect.center().y);
     let badge_bg = if selected {
         Color32::from_white_alpha(38)
@@ -677,7 +676,7 @@ fn sidebar_item(ui: &mut Ui, selected: bool, label: &str, icon: &str) -> (bool, 
     )
 }
 
-/// 右侧的启动设置抽屉：和页面同一套玻璃，内容沿用原来的卡片（单列）。
+/// Right-side launch settings drawer styled to match the glass cards.
 pub fn settings_sheet(app: &mut App, ui: &mut Ui) {
     egui::Frame::new()
         .fill(theme::surface_inset())
@@ -688,16 +687,16 @@ pub fn settings_sheet(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(tokens::subtitle("启动设置"));
+                ui.label(tokens::subtitle("Launch Settings"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::secondary_button(ui, true, "收起").clicked() {
+                    if widgets::secondary_button(ui, true, "Close").clicked() {
                         app.settings_open = false;
                     }
                 });
             });
-            ui.label(tokens::caption("这些选项会保存，下次启动沿用。"));
+            ui.label(tokens::caption("Changes are saved and reused on the next launch."));
             ui.add_space(tokens::S);
-            // 分段：一屏只放一类，别让十几张卡片挤成一条长列表。
+            // Segmented sections so the drawer stays compact
             ui.horizontal_wrapped(|ui| {
                 for section in crate::ui_options::Section::ALL {
                     if widgets::pill(ui, app.settings_section == section, section.label()) {
@@ -715,7 +714,7 @@ pub fn settings_sheet(app: &mut App, ui: &mut Ui) {
         });
 }
 
-/// 一条 1 像素的白色发丝线，宽度撑满。
+/// Full-width 1px hairline divider.
 fn hairline(ui: &mut Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), egui::Sense::hover());
@@ -732,7 +731,7 @@ fn level_color(level: Level) -> Color32 {
     }
 }
 
-/// 底部精简 Apple Studio 状态栏：左内嵌音乐条（零重叠）、中更新状态快捷检查、右控制台与日志直达。
+/// Bottom status bar: inline music controls (left), version (mid), console and logs (right).
 pub fn console_header(app: &mut App, ui: &mut Ui) {
     let top_rect = ui.max_rect();
     ui.painter().hline(
@@ -744,7 +743,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
 
-        // 1. 左侧：内嵌紧凑音乐控制（彻底消除悬浮遮挡）
+        // 1. Left: compact inline music bar
         crate::ui_music::inline_bar(app, ui);
 
         // 2. Version indicator (overwrite-only upgrades via Setup; online update check disabled)
@@ -754,13 +753,13 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
                 .color(theme::text_muted()),
         );
 
-        // 3. 右侧：控制台开关 + 复制/清空 + 游戏日志 / 启动器日志
+        // 3. Right: console toggle, copy/clear, and log folder shortcuts
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             if ui
                 .add(
                     egui::Label::new(
-                        RichText::new("启动器日志")
+                        RichText::new("Launcher Logs")
                             .size(11.5)
                             .color(theme::text_muted()),
                     )
@@ -775,7 +774,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
             if ui
                 .add(
                     egui::Label::new(
-                        RichText::new("游戏日志")
+                        RichText::new("Game Logs")
                             .size(11.5)
                             .color(theme::text_muted()),
                     )
@@ -787,7 +786,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
                 app.open_game_log_dir();
             }
             ui.label(RichText::new("·").size(11.5).color(theme::text_faint()));
-            let verb = if app.drawer_open { "收起控制台" } else { "控制台" };
+            let verb = if app.drawer_open { "Hide Console" } else { "Console" };
             let console_label = if app.log.is_empty() {
                 verb.to_string()
             } else {
@@ -816,7 +815,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
                     .add_enabled(
                         !app.log.is_empty(),
                         egui::Label::new(
-                            RichText::new("清空").size(11.5).color(theme::text_muted()),
+                            RichText::new("Clear").size(11.5).color(theme::text_muted()),
                         )
                         .sense(egui::Sense::click()),
                     )
@@ -829,7 +828,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
                     .add_enabled(
                         !app.log.is_empty(),
                         egui::Label::new(
-                            RichText::new("复制日志").size(11.5).color(theme::text_muted()),
+                            RichText::new("Copy Log").size(11.5).color(theme::text_muted()),
                         )
                         .sense(egui::Sense::click()),
                     )
@@ -837,7 +836,7 @@ pub fn console_header(app: &mut App, ui: &mut Ui) {
                     .clicked()
                 {
                     ui.ctx().copy_text(app.log_text());
-                    app.notice = Some("日志已复制到剪贴板。".to_string());
+                    app.notice = Some("Copied log to clipboard.".to_string());
                 }
             }
         });
@@ -855,7 +854,7 @@ pub fn console_body(app: &App, ui: &mut Ui) {
             .show(ui, |ui| {
                 if app.log.is_empty() {
                     ui.label(
-                        RichText::new("编译和游戏运行的输出会显示在这里。")
+                        RichText::new("Build and game output will appear here.")
                             .color(theme::text_muted()),
                     );
                 }
