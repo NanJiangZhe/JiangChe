@@ -381,13 +381,13 @@ pub fn picks_for(machine: &Machine) -> Picks {
         },
         10..=13 => Picks {
             preset: Preset::Auto,
-            // 12 GB A/I 卡用 1080p 更稳；N 卡走 1440p + DLSS 质量。
+            // 12 GB A/I 卡用 1080p 更稳；N 卡走 1440p + Performance（对齐 VODKA 0.8.1 Series X 50% 默认）。
             resolution: if nvidia { Resolution::P1440 } else { Resolution::P1080 },
             console: Console::SeriesX,
             framegen: fg_default,
             frame_generator_override: fg_override,
             upscaler,
-            dlss_mode: crate::options::DlssMode::Quality,
+            dlss_mode: crate::options::DlssMode::Performance,
             fps_cap: FpsCap::Unlimited,
             dlss_preset: DlssPreset::K,
             texture: TextureQuality::Auto,
@@ -411,11 +411,11 @@ pub fn picks_for(machine: &Machine) -> Picks {
             framegen: fg_high,
             frame_generator_override: fg_override,
             upscaler,
-            // 20 GB+ 旗舰 N 卡（3090/4090/5090）给原生 DLAA；16 GB 全系走质量档更顺滑。
+            // 20 GB+ 旗舰 N 卡给质量档；16 GB 全系走平衡档，避免相对原版 Series X 50% 默认负优化。
             dlss_mode: if nvidia && vram_gb >= 20 {
-                crate::options::DlssMode::Dlaa
-            } else {
                 crate::options::DlssMode::Quality
+            } else {
+                crate::options::DlssMode::Balanced
             },
             fps_cap: FpsCap::Unlimited,
             dlss_preset: DlssPreset::K,
@@ -902,7 +902,7 @@ mod tests {
         assert_eq!(advice.picks.upscaler, crate::options::UpscalerKind::Fsr);
         assert_eq!(advice.picks.framegen, FrameGen::Fsr3);
         assert_eq!(advice.picks.frame_generator_override, "");
-        assert_eq!(advice.picks.dlss_mode, crate::options::DlssMode::Quality);
+        assert_eq!(advice.picks.dlss_mode, crate::options::DlssMode::Balanced);
         assert_eq!(advice.picks.texture_detail, TextureDetail::Full);
         assert!(advice.picks.bvh_stub);
         assert!(advice.picks.auto_flush);
@@ -1029,12 +1029,12 @@ mod tests {
         );
         assert!(!EngineFeatures::Auto.for_vram(16 << 30));
         assert!(
-            advise(&machine(24, "i9-14900K", 32, 64)).picks.dlss_mode == crate::options::DlssMode::Dlaa,
-            "24 GB 旗舰 N 卡才默认推 DLAA"
+            advise(&machine(24, "i9-14900K", 32, 64)).picks.dlss_mode == crate::options::DlssMode::Quality,
+            "24 GB 旗舰 N 卡才默认推质量档"
         );
         assert!(
-            advise(&machine(16, "i7-13700KF", 24, 32)).picks.dlss_mode != crate::options::DlssMode::Dlaa,
-            "16 GB N 卡走 DLSS 质量更顺滑"
+            advise(&machine(16, "i7-13700KF", 24, 32)).picks.dlss_mode == crate::options::DlssMode::Balanced,
+            "16 GB N 卡默认走平衡档更顺滑"
         );
     }
 

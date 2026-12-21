@@ -770,8 +770,19 @@ pub fn write_larp_switches(
         }
     }
 
-    // resolution 归口到 data\7952987A\settings.ini 双向同步（vodka-073 原生支持 settings.ini 的 resolution
-    // 且 larp-ultrawide 也已兼容回读），不再写 !LARP_RESOLUTION 环境变量把游戏内 F1 分辨率锁死为只读！
+    // resolution 必须通过 LARP_RESOLUTION 下发：VODKA 0.8.1 将 resolution 标为 at_launch()，会直接忽略 settings.ini 里的该键。
+    let launch_res = match options.resolution {
+        Resolution::Default => None,
+        Resolution::P720 => Some("1280x720".to_string()),
+        Resolution::P900 => Some("1664x936".to_string()),
+        Resolution::P1080 => Some("1920x1080".to_string()),
+        Resolution::P1440 => Some("2560x1440".to_string()),
+        Resolution::P2160 => Some("3840x2160".to_string()),
+        _ => options.size().map(|(w, h)| format!("{w}x{h}")),
+    };
+    if let Some(res) = launch_res {
+        lines.push(format!("LARP_RESOLUTION={res}"));
+    }
     // 对齐原版 VODKA v0.7.7 默认开启 LARP_DEFER_LISTS=1（实测城市帧率 +6.8%、GPU 满载，省去 60 秒试跑抖动）
     lines.push("LARP_DEFER_LISTS=1".to_string());
     // 默认解锁全部终极版/附加 DLC（vodka-073 / vodka-rdna 原生 xstore.rs 支持，零着色器缓存失效）
@@ -2628,8 +2639,10 @@ mod tests {
         custom_opts.first_person = false;
         custom_opts.ime_english = false;
         custom_opts.skip_bink = true;
+        custom_opts.resolution = Resolution::P1440;
         let path = write_larp_switches(root, &data, &cache, &custom_opts, &nv_hw, 1).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("LARP_RESOLUTION=2560x1440"), "选择 2K 分辨率必须下发 LARP_RESOLUTION=2560x1440:\n{text}");
         assert!(text.contains("LARP_ANISO_16=1"), "开启 16x 必须下发 LARP_ANISO_16=1");
         assert!(text.contains("LARP_NVIDIA_SHADOW_REPLACE=0"), "跳过 N 卡阴影替换必须下发 LARP_NVIDIA_SHADOW_REPLACE=0");
         assert!(text.contains("LARP_FIRST_PERSON_HOTKEY=0"), "关闭第一人称必须下发 LARP_FIRST_PERSON_HOTKEY=0");

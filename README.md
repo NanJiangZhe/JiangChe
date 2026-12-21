@@ -1,10 +1,10 @@
 # JiangChe
 
-**[Latest Release (v5.1.4)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.4)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
+**[Latest Release (v5.1.5)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.5)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
 
 **JiangChe** is a high-performance Windows x64 fork of `larp` / `VODKA`, an Xbox Series compatibility layer, paired with a standalone pure-Rust Liquid-Glass desktop launcher and single-file installer. It runs a user-supplied Xbox Series title on PC with focused improvements to frame pacing, VRAM stability, hybrid CPU scheduling, ultrawide support, and setup simplicity.
 
-> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.1.4.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
+> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.1.5.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
 
 ## Requirements
 
@@ -27,12 +27,12 @@
 
 ## Quick Start
 
-1. Download `JiangChe-Setup-v5.1.4.exe` and `SHA256SUMS.txt` from the [v5.1.4 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.4).
+1. Download `JiangChe-Setup-v5.1.5.exe` and `SHA256SUMS.txt` from the [v5.1.5 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.5).
 2. Verify the installer SHA-256 hash in PowerShell:
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.1.4.exe
+   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.1.5.exe
    ```
-3. Run `JiangChe-Setup-v5.1.4.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
+3. Run `JiangChe-Setup-v5.1.5.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
    - Existing installations are detected as **Lossless Upgrade**: saves (`data\`), user `.ini` configurations, logs, custom mods, and user tracks are preserved automatically.
    - Legacy portable `data\` folders are safely migrated into `Documents\JiangChe\data` without deleting the original files.
    - `Uninstall.exe` strips the appended payload to reclaim ~450 MB per installation.
@@ -60,9 +60,9 @@
 | **F8** | Immediately trim idle VRAM |
 | **Alt+Enter** | Toggle borderless fullscreen |
 
-## Verification (`v5.1.4 / 2026-12-30a`)
+## Verification (`v5.1.5 / 2026-12-30b`)
 
-Local controlled FPS benchmarks for JiangChe v5.1.4 have not yet been published — only verified automated checks and packaging audits are listed below:
+Local controlled FPS benchmarks for JiangChe v5.1.5 have not yet been published — only verified automated checks and packaging audits are listed below:
 
 | Check | Scope | Result |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Local controlled FPS benchmarks for JiangChe v5.1.4 have not yet been published 
 | `larp-gpu --lib streamline_initializes_on_gameplay_without_xess_fg` | Unconditional NVIDIA Streamline init policy | **1 passed, 0 failed** |
 | `jiangche-launcher` (`about::tests`, `larp_direct::tests`) | Clean English metadata, `settings.ini` sync, Auto defaults | **7 passed, 0 failed** |
 | `jiangche-installer` | Overlay trailer, SHA-256, drive-root normalization, upgrade logic | **8 passed, 0 failed** |
-| Installer payload audit | `JiangChe-Setup-v5.1.4.exe` contents & privacy scan | **1,148 files, 0 forbidden, 0 privacy leaks** |
+| Installer payload audit | `JiangChe-Setup-v5.1.5.exe` contents & privacy scan | **1,148 files, 0 forbidden, 0 privacy leaks** |
 | Installer self-check (`--verify`) | Streaming `zstd` decompression & SHA-256 integrity | **`VERIFY_OK` (`rc=0`)** |
 
 ## Troubleshooting & Environment Variables

@@ -531,9 +531,9 @@ impl InstallerApp {
         ui.add_space(12.0);
         ui.label(
             egui::RichText::new(if upgrade {
-                "Upgrade JiangChe to v5.1.4"
+                "Upgrade JiangChe to v5.1.5"
             } else {
-                "Install JiangChe v5.1.4"
+                "Install JiangChe v5.1.5"
             })
             .size(22.0)
             .strong()

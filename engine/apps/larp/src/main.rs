@@ -350,7 +350,7 @@ fn main() -> Result<()> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "en".to_owned());
     larp_core::i18n::initialize(Some(&ui_lang));
-    larp_gpu::overlay::set_version("JiangChe v5.1.4 (2026-12-30a)");
+    larp_gpu::overlay::set_version("JiangChe v5.1.5 (2026-12-30b)");
     larp_gpu::overlay::start_subtitles();
     larp_core::logging::init();
     tracing::info!("{}", applied_switches.summary());

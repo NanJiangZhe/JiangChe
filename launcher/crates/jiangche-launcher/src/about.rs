@@ -2,28 +2,25 @@
 //! `build.rs`).
 
 /// The release tag for this build.
-pub const VERSION: &str = "5.1.4";
+pub const VERSION: &str = "5.1.5";
 /// Build identifier used for update comparison.
-pub const BUILD: &str = "2026-12-30a";
+pub const BUILD: &str = "2026-12-30b";
 /// The short commit hash of the build, `unknown` outside a git checkout.
 pub const COMMIT: &str = env!("JIANGCHE_VI_GIT_COMMIT");
 
-/// Embedded English release notes for v5.1.4.
+/// Embedded English release notes for v5.1.5.
 pub const RELEASE_NOTES: &str = "\
-JiangChe v5.1.4 (2026-12-30a) Release Notes
+JiangChe v5.1.5 (2026-12-30b) Release Notes
 
-Fixed DLSS Frame Generation live toggling, Launcher-to-F1 settings sync, ultrawide aspect ratios, and restored the original startup splash:
+Fixed 2K/4K output resolution launch override and Series X upscaler default recommendations:
 
 Critical Fixes
-1. Fixed DLSS Frame Generation showing Unavailable in F1 on NVIDIA GPUs: Streamline now initializes unconditionally on gameplay devices when XeSS FG is off, allowing instant in-game toggling without restarting.
-2. Fixed Launcher and F1 (settings.ini) desync: launching now pulls newer F1 edits first and then merges all launcher-managed keys back into settings.ini (preserving 100+ unmanaged F1 settings), plus pulls frame_generation = default as Off.
-3. Fixed 32:9 / 21:9 / 16:10 ultrawide aspect-ratio cropping with 5120x1440, 3840x1600, and 2560x1080 presets plus custom WxH fallback.
-4. Direct-engine launch automatically syncs trainer state, defaults GHST enabled, and defaults frame generation backend/override to Auto.
+1. Fixed 2K/4K resolution selections falling back to 1080p: the engine treats resolution as an at_launch() setting and ignores settings.ini, so write_larp_switches() now emits LARP_RESOLUTION automatically (mapping 900p to 1664x936).
+2. Fixed Series X default upscaler over-scaling relative to stock VODKA 0.8.1 (50% default): 12 GB tier now defaults to Performance, 16 GB tier to Balanced, and 20 GB+ tier to Quality (no longer forcing native DLAA).
 
-Installer & Core
-1. Standalone pure-Rust Liquid-Glass installer with zstd streaming overlay, DWM rounded corners, auto drive-root normalization, UAC-aware launch, lossless overwrite upgrade, and lightweight uninstaller stub (~450 MB saved).
-2. Restored the original startup splash animation.
-3. VODKA 0.8.1 core with x86-64-v3 optimizations, adaptive hybrid P/E-core worker scaling, headless shader warmup, and unified DLSS / FSR 3 / XeSS / XeFG / XeLL support.";
+Carried Over from v5.1.4
+1. Unconditional Streamline initialization on NVIDIA gameplay devices when XeSS FG is off (instant live DLSS FG toggle in F1).
+2. Launcher-to-F1 settings.ini merge sync on launch, ultrawide 32:9 / 21:9 / 16:10 fixes, original splash animation, and lossless standalone Liquid-Glass installer.";
 
 /// Shared brand title for window bar and home screen.
 pub const BRAND_TITLE: &str = "JiangChe";

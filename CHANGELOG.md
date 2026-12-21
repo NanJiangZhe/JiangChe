@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.1.5 (2026-12-30b)
+
+Targeted fixes for output resolution launch overrides and Series X upscaler defaults.
+
+### Fixes
+
+- **Output Resolution (`LARP_RESOLUTION`)**: Fixed 2K / 4K / 720p / 900p selections falling back to `1080p`. Because VODKA 0.8.1 treats `resolution` as an `at_launch()` option and ignores `settings.ini`, `write_larp_switches()` now emits `LARP_RESOLUTION` for all non-default resolutions (mapping `900p` to `1664x936`).
+- **Series X Upscaler Defaults (`advice.rs`)**: Aligned Series X recommendations with VODKA 0.8.1's `50%` baseline to prevent over-scaling regressions (`12 GB` tier → `Performance`, `16 GB` tier → `Balanced`, `20 GB+` tier → `Quality` instead of forcing native `DLAA`).
+
 ## v5.1.4 (2026-12-30a)
 
 English Special Edition built for clean source distribution and GitHub Releases.
