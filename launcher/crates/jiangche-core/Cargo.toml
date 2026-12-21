@@ -1,0 +1,30 @@
+[package]
+name = "jiangche-core"
+description = "JiangChe command line: runs the compatibility engine and diagnostics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "jiangche_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "jiangche-core"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+thiserror.workspace = true
+anyxboxx-report.workspace = true
+victory-hle.workspace = true
+victory-pe.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# GetLocalTime: the local-time stamp of the jour-j report folder, as Python's time.strftime.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[env]
+# Tracy's client (`larp-tracy`, feature `tracy`) without call stacks: the
+# layer asks for none, and on Windows their set-up loads every module's
+# symbols through DbgHelp and changes `_NT_SYMBOL_PATH`.
+TRACY_CLIENT_SYS_CXXFLAGS = "-DTRACY_NO_CALLSTACK"
+
+[target.x86_64-pc-windows-msvc]
+# Every CPU capable of running GTA VI supports AVX2/BMI2/FMA (Intel Haswell+ / AMD Ryzen+).
+rustflags = ["-C", "target-cpu=x86-64-v3"]

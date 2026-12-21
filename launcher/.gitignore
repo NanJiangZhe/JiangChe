@@ -1,0 +1,22 @@
+/PrototypeScarlett/runtime/
+/Scarlett - prototype.exe
+/.venv/
+__pycache__/
+*.pyc
+.coverage
+.pytest_cache/
+.ruff_cache/
+/runtime/build/
+
+
+# Paramètres et worktrees Claude Code personnels
+.claude/settings.local.json
+.claude/worktrees/
+
+# Root Cargo workspace (crates/)
+/target/
+# Build folder of the former rust/ workspace (merged into crates/), left on disk by older builds
+/rust/target/
+
+# Local release staging and audit ZIPs
+dist/

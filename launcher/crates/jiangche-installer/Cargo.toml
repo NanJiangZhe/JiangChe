@@ -1,0 +1,36 @@
+[package]
+name = "jiangche-installer"
+description = "JiangChe standalone single-file Liquid-Glass Windows installer with lossless overwrite upgrade."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "jiangche-installer"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.34", features = ["glow", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
+rfd = "0.15"
+sha2 = "0.10"
+tar = "0.4"
+zstd = "0.13"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
