@@ -686,6 +686,14 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             continue;
         };
         if o.def.at_launch() {
+            // Fallback to `resolution = WxH` in settings.ini when LARP_RESOLUTION is unset,
+            // preventing Series X from falling back to native 4K (3840x2160) on direct exe launch.
+            if o.def.key == "resolution" && o.env.is_none() && !e.value.eq_ignore_ascii_case("default") {
+                if let Some(Some(i)) = parse(o.def, e.value) {
+                    o.env = Some((e.value.trim().to_owned(), o.def.choices[i].value));
+                    continue;
+                }
+            }
             // Not read from the file; `default` there asks for nothing.
             if !e.value.eq_ignore_ascii_case("default") {
                 tracing::warn!(

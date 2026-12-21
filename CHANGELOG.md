@@ -7,7 +7,9 @@ Targeted fixes for output resolution launch overrides and Series X upscaler defa
 ### Fixes
 
 - **Output Resolution (`LARP_RESOLUTION`)**: Fixed 2K / 4K / 720p / 900p selections falling back to `1080p`. Because VODKA 0.8.1 treats `resolution` as an `at_launch()` option and ignores `settings.ini`, `write_larp_switches()` now emits `LARP_RESOLUTION` for all non-default resolutions (mapping `900p` to `1664x936`).
+- **Direct-Launch Resolution Fallback (`settings.rs`)**: Restored reading `resolution = WxH` from `settings.ini` when `LARP_RESOLUTION` is unset, preventing Series X from falling back to native 4K (`3840x2160`) when launching the engine executable directly.
 - **Series X Upscaler Defaults (`advice.rs`)**: Aligned Series X recommendations with VODKA 0.8.1's `50%` baseline to prevent over-scaling regressions (`12 GB` tier → `Performance`, `16 GB` tier → `Balanced`, `20 GB+` tier → `Quality` instead of forcing native `DLAA`).
+- **Descriptor Capture Guard (`draw.rs`)**: Restored the empty-slice early return in `TableSnapshot::capture_halves()` to skip no-op descriptor reads. (Raw-deflate fallback remains opt-in via `LARP_RAW_DEFLATE_FALLBACK=1` to preserve strict zlib Adler-32 retry and cache integrity.)
 
 ## v5.1.4 (2026-12-30a)
 

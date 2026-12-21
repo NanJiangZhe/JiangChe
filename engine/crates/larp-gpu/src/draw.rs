@@ -1438,6 +1438,10 @@ impl TableSnapshot {
     }
 
     fn capture_halves(&mut self, halves: &[u32], mut handle: impl FnMut(u32) -> u64) {
+        if halves.is_empty() {
+            self.halves.clear();
+            return;
+        }
         self.handles.clear();
         self.handles.extend(halves.iter().map(|&dword| handle(dword / 8)));
         let n = halves.len();
