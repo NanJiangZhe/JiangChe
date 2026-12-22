@@ -1,5 +1,24 @@
 # Changelog
 
+## v5.2.0 (2026-12-31a)
+
+Upgraded to VODKA v0.9.0 engine base with 6 source-verified fixes, crash guards, 4-round Fat-LTO PGO, and a pure open-source launcher layout.
+
+### Engine & Graphics
+
+- **Headlight shadow ripples (`D16_S8` bias)**: Scaled `DepthBias` by 256x when 16-bit depth is hosted as 24-bit (`LARP_D16_BIAS=0` disables).
+- **DLSS FG camera mode (`LARP_FG_CAMERA`)**: Defaults to `projection` (identity clip-to-clip matrices) to reduce fast-pan ghosting; set `real` for legacy CPU camera behavior.
+- **XeSS FG stutter collapse fix**: Skips `xellSleep` by default (`LARP_XELL_SLEEP=1` re-enables), requires 2 consecutive valid frames before resuming, and enables before tagging resources.
+- **AMD night building window barrier (`LARP_AMD_NIGHT_BARRIER`)**: Orders UAV writes after `CS_DistanceWindowEmissivesCulling` (`a1f6cdf8874960a9`) on AMD GPUs only (default on).
+- **Anti-`0x80000003` pool guards**: Ported `jobpool` 4x scaling (`LARP_JOBPOOL_SCALE`) and `poolfull` soft-empty return (`LARP_POOL_EMPTY_SOFT`).
+- **12 GB VRAM sharpness & anti-OOM guard (`LARP_VRAM_GUARD`)**: Holds FG-reserve excursions at level 1 on >=11 GiB cards while jumping straight to level 3/4 at 98%/99% on 10-14 GiB cards.
+- **Hotkeys & Version Alignment**: Changed default `panel_key` from `F9` to `F2`, fixed stale `F9`/`F10` hints in `locales/en.json`, and updated engine/F3/launcher/installer metadata to `v5.2.0 (2026-12-31a)`.
+
+### Pure Open-Source Launcher
+
+- Removed the Co-op tab and all `revived*` code, removed all built-in trainers and built-in mods, removed anti-tamper handshakes and update files — only the **Custom Mods** manager remains.
+- Default engine language switched cleanly to `en-US` and removed hardcoded `LARP_RAIN_FIX=1` env lock.
+
 ## v5.1.5 (2026-12-30b)
 
 Targeted fixes for output resolution launch overrides and Series X upscaler defaults.

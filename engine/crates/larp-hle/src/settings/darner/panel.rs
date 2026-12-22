@@ -1,4 +1,4 @@
-//! JiangChe v5.1.5 Dual-Column Midnight Titanium Liquid-Glass F3 Panel
+//! JiangChe v5.2.0 Dual-Column Midnight Titanium Liquid-Glass F3 Panel
 //! (1:1 match with `jiangche_perf_panel_preview.html` dark frosted glass HUD).
 
 use std::sync::Mutex;
@@ -394,7 +394,7 @@ pub(crate) fn render_dual_stats(
 
     // Right side of header: emerald live dot + brand + latency subline
     let brand_face = Face::ui(text_px(12, pct), true);
-    let brand_txt = "JiangChe v5.1.5";
+    let brand_txt = "JiangChe v5.2.0";
     let bw = c.text_width(brand_txt, brand_face) as u32;
     let dot_d = s(7, lp).max(5);
     let dot_x = (w - pad).saturating_sub(bw + dot_d + s(6, lp));

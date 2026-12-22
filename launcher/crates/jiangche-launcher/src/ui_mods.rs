@@ -103,13 +103,11 @@ pub fn custom_mods_page(app: &mut App, ui: &mut Ui) {
             } else {
                 "Native Mod Loader: Ready"
             },
-            "Clean Mode pauses only third-party custom mods (does not affect built-in trainer selection)",
+            "Clean Mode pauses all custom mods during launch (helpful for troubleshooting)",
         );
     });
     ui.add_space(tokens::M);
 
-    netease_radio_card(app, ui, root.as_deref());
-    ui.add_space(tokens::M);
     custom_mods_card(app, ui);
     ui.add_space(96.0);
 }

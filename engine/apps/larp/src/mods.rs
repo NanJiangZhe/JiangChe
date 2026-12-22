@@ -2,13 +2,13 @@
 //! `vodka.exe` (and in `LARP_MODS_DIR`, when set) is loaded before the title
 //! starts. Ported from LarpCity's `apps/larp/src/mods.rs` (the `mods\`
 //! loader; its MFG Unlocker, `winmm.dll` and host-name parts are not part of
-//! this port). `LARP_NO_MODS=1` turns it off.
+//! this port). `LARP_NO_MODS=1` turns it off, and `LARP_MODS_DIR_ONLY=1`
+//! restricts loading to `LARP_MODS_DIR` alone (skipping `mods\` beside the
+//! executable).
 //!
-//! `LARP_ULTRAWIDE=1` (the launcher's Ultrawide toggle) starts the built-in
-//! VI-Ultrawide by outcome (github.com/outcome/VI-Ultrawide, crate
-//! `larp-ultrawide`), its options in `ultrawide\uw-options.ini`. Choosing 3440x1440
-//! or a 16:10 preset through `LARP_RESOLUTION` starts only the resolution,
-//! aspect and UI patches at the requested size.
+//! With Auto, `LARP_ULTRAWIDE=1` enables VI-Ultrawide by outcome
+//! (github.com/outcome/VI-Ultrawide) with options from `ultrawide\uw-options.ini`.
+//! Explicit sizes always bypass the ini and use patches only for unlisted sizes.
 //!
 //! The `.asi` files beside a plugin host ([`ASI_HOSTS`], ViceHook) are left
 //! to that host, which loads them itself once it has loaded; if it fails to
@@ -118,24 +118,32 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
     }
 }
 
-/// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
-/// `mods` beside the executable.
 fn mod_dirs() -> Vec<PathBuf> {
+    mod_dirs_from(
+        std::env::var_os("LARP_MODS_DIR").map(PathBuf::from),
+        std::env::var("LARP_MODS_DIR_ONLY").is_ok_and(|v| v.trim() == "1"),
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods"))),
+    )
+}
+
+/// Search the configured folder first. Exclusive mode needs a nonempty
+/// override, otherwise keep loading mods beside the executable.
+fn mod_dirs_from(env_dir: Option<PathBuf>, only: bool, exe_mods: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
-        dirs.push(PathBuf::from(dir));
+    if let Some(dir) = env_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        dirs.push(dir);
+        if only {
+            return dirs;
+        }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let beside = exe_dir.join("mods");
-            if !dirs.contains(&beside) {
-                dirs.push(beside);
-            }
-            if let Some(pkg_root) = exe_dir.parent() {
-                let root_mods = pkg_root.join("mods");
-                if !dirs.contains(&root_mods) {
-                    dirs.push(root_mods);
-                }
+    if let Some(dir) = exe_mods {
+        if !dirs.contains(&dir) {
+            dirs.push(dir.clone());
+        }
+        if let Some(pkg_root) = dir.parent().and_then(Path::parent) {
+            let root_mods = pkg_root.join("mods");
+            if !dirs.contains(&root_mods) {
+                dirs.push(root_mods);
             }
         }
     }
@@ -157,20 +165,36 @@ pub fn ultrawide_target() -> Option<UltrawideTarget> {
     ULTRAWIDE_TARGET.get().copied()
 }
 
-/// Starts the built-in VI-Ultrawide ([`larp_ultrawide`]) when
-/// `LARP_ULTRAWIDE=1`, its options in `ultrawide\uw-options.ini` beside the
-/// executable; or, for a Resolution the title does not list
-/// ([`unlisted_resolution`], 3440x1440 or 16:10), only its resolution, aspect and UI
-/// patches at that size, whatever the toggle says: the ini is not used
-/// then, and the back-buffer block, heaps and page pool stay this layer's
-/// (`hooks` capacities and `backbuffer_budget`, sized from that output).
-/// `game_dir` is the title's folder (its version check).
+#[derive(Debug, PartialEq, Eq)]
+enum ResolutionPath {
+    Title,
+    Hosted((u32, u32)),
+    Ini,
+}
+
+fn resolution_path(requested: Option<(u32, u32)>, toggled: bool) -> ResolutionPath {
+    match requested {
+        Some((w, h)) if larp_game::settings::title_lists(w, h) => {
+            if toggled {
+                tracing::info!("explicit {w}x{h}: Ultrawide toggle ignored");
+            }
+            ResolutionPath::Title
+        }
+        Some(size) => ResolutionPath::Hosted(size),
+        None if toggled => ResolutionPath::Ini,
+        None => ResolutionPath::Title,
+    }
+}
+
+/// Start only the patches needed by the selected output. Hosted sizes leave
+/// heap, page pool and back-buffer sizing to the runtime.
 pub fn start_ultrawide(game_dir: Option<&Path>) {
     let toggled = std::env::var("LARP_ULTRAWIDE").is_ok_and(|v| v.trim() == "1");
-    let custom = unlisted_resolution();
-    if !toggled && custom.is_none() {
-        return;
-    }
+    let custom = match resolution_path(requested_resolution(), toggled) {
+        ResolutionPath::Title => return,
+        ResolutionPath::Hosted(size) => Some(size),
+        ResolutionPath::Ini => None,
+    };
     let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("ultrawide"))) else {
         return;
     };
@@ -198,6 +222,15 @@ pub fn start_ultrawide(game_dir: Option<&Path>) {
     }
 }
 
+fn parse_resolution(text: &str) -> Option<(u32, u32)> {
+    larp_game::settings::output_choice(text).or_else(|| {
+        let (ws, hs) = text.trim().split_once(['x', 'X'])?;
+        let w = ws.trim().parse::<u32>().ok()?;
+        let h = hs.trim().parse::<u32>().ok()?;
+        ((640..=7680).contains(&w) && (360..=4320).contains(&h)).then_some((w, h))
+    })
+}
+
 /// The Resolution option's size (`LARP_RESOLUTION`) when the title's own
 /// mode list lacks it (3440x1440 or a 16:10 preset). These sizes need
 /// [`larp_ultrawide`]'s any-resolution patches, which this then starts
@@ -219,14 +252,17 @@ fn unlisted_resolution() -> Option<(u32, u32)> {
         }
         None
     })?;
-    let (w, h) = larp_game::settings::output_choice(&text).or_else(|| {
-        let s = text.trim();
-        let (ws, hs) = s.split_once(['x', 'X'])?;
-        let w = ws.trim().parse::<u32>().ok()?;
-        let h = hs.trim().parse::<u32>().ok()?;
-        ((640..=7680).contains(&w) && (360..=4320).contains(&h)).then_some((w, h))
-    })?;
+    let (w, h) = parse_resolution(&text)?;
     (!larp_game::settings::title_lists(w, h)).then_some((w, h))
+}
+
+fn requested_resolution() -> Option<(u32, u32)> {
+    if let Ok(text) = std::env::var("LARP_RESOLUTION") {
+        if !text.trim().is_empty() {
+            return parse_resolution(&text);
+        }
+    }
+    unlisted_resolution()
 }
 
 fn load_reshade() {
@@ -290,8 +326,41 @@ pub fn load_mods() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModEvent, load_folders};
+    use super::{ModEvent, load_folders, mod_dirs_from};
     use std::path::PathBuf;
+
+    #[test]
+    fn explicit_resolution_takes_precedence_over_ultrawide_options() {
+        use super::{ResolutionPath::*, resolution_path};
+        for toggled in [false, true] {
+            assert_eq!(resolution_path(Some((2560, 1440)), toggled), Title);
+            for size in [(3440, 1440), (2560, 1080)] {
+                assert_eq!(resolution_path(Some(size), toggled), Hosted(size));
+            }
+        }
+        assert_eq!(resolution_path(None, true), Ini);
+        assert_eq!(resolution_path(None, false), Title);
+    }
+
+    #[test]
+    fn configured_mods_precede_executable_mods_without_duplicates() {
+        let dirs = |dir: &str| mod_dirs_from(Some(dir.into()), false, Some("mods".into()));
+        assert_eq!(dirs("custom"), [PathBuf::from("custom"), PathBuf::from("mods")]);
+        assert_eq!(dirs("mods"), [PathBuf::from("mods")]);
+    }
+
+    #[test]
+    fn exclusive_mods_skip_executable_mods() {
+        assert_eq!(mod_dirs_from(Some("custom".into()), true, Some("mods".into())), [PathBuf::from("custom")]);
+    }
+
+    #[test]
+    fn exclusive_mods_need_a_nonempty_override() {
+        for dir in [None, Some(PathBuf::new())] {
+            assert_eq!(mod_dirs_from(dir, true, Some("mods".into())), [PathBuf::from("mods")]);
+        }
+        assert!(mod_dirs_from(None, true, None).is_empty());
+    }
 
     fn run(folders: Vec<Vec<&str>>, fail: &[&str]) -> Vec<ModEvent> {
         let folders = folders.into_iter().map(|f| f.into_iter().map(PathBuf::from).collect()).collect();

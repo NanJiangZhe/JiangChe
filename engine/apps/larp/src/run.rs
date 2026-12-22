@@ -1,54 +1,54 @@
+use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use larp_game::manifest::find_title_manifest;
+use larp_hle::runtime::Title;
 
 use crate::{Console, Unimplemented};
 
 #[path = "gi_ultra.rs"]
 mod gi_ultra;
+mod legacy;
 
-/// Validate the launcher's two independent SipHash-2-4 handshake channels.
-fn verify_launcher_handshake() -> Result<()> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let launch_tok = std::env::var("DXGI_ADAPTER_EPOCH").unwrap_or_default();
-    let sync_tok = std::env::var("D3D12_SYNC_EPOCH").unwrap_or_default();
-    if !verify_dual_tokens(&launch_tok, &sync_tok, now) {
-        anyhow::bail!("Please launch the game through the official \"JiangChe.exe\" launcher (launch handshake verification failed).");
+fn preserve_zero_title_data(data_root: &Path, title_id: u32) {
+    if let Err(error) = legacy::preserve(data_root, title_id) {
+        tracing::warn!("could not recover data from 00000000 to {title_id:08X}: {error:#}");
     }
-    Ok(())
 }
 
-fn sip_round(v0: &mut u64, v1: &mut u64, v2: &mut u64, v3: &mut u64) {
-    *v0 = v0.wrapping_add(*v1); *v1 = v1.rotate_left(13); *v1 ^= *v0; *v0 = v0.rotate_left(32);
-    *v2 = v2.wrapping_add(*v3); *v3 = v3.rotate_left(16); *v3 ^= *v2;
-    *v0 = v0.wrapping_add(*v3); *v3 = v3.rotate_left(21); *v3 ^= *v0;
-    *v2 = v2.wrapping_add(*v1); *v1 = v1.rotate_left(17); *v1 ^= *v2; *v2 = v2.rotate_left(32);
-}
-
-fn handshake_mac(ts: u64, nonce: u64, k0: u64, k1: u64) -> u64 {
-    let mut v0 = 0x736f_6d65_7073_6575u64 ^ k0;
-    let mut v1 = 0x646f_7261_6e64_6f6du64 ^ k1;
-    let mut v2 = 0x6c79_6765_6e65_7261u64 ^ k0;
-    let mut v3 = 0x7465_6462_7974_6573u64 ^ k1;
-    for m in [ts, nonce, 16u64 << 56] { v3 ^= m; sip_round(&mut v0, &mut v1, &mut v2, &mut v3); sip_round(&mut v0, &mut v1, &mut v2, &mut v3); v0 ^= m; }
-    v2 ^= 0xff; for _ in 0..4 { sip_round(&mut v0, &mut v1, &mut v2, &mut v3); } v0 ^ v1 ^ v2 ^ v3
-}
-
-fn verify_one_token(token: &str, now: u64, k0: u64, k1: u64) -> bool {
-    let mut parts = token.trim().split('.');
-    let (Some(ts_s), Some(nonce_s), Some(mac_s), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return false; };
-    let (Ok(ts), Ok(nonce), Ok(mac)) = (u64::from_str_radix(ts_s, 16), u64::from_str_radix(nonce_s, 16), u64::from_str_radix(mac_s, 16)) else { return false; };
-    now.abs_diff(ts) <= 7200 && handshake_mac(ts, nonce, k0, k1) == mac
-}
-
-fn verify_dual_tokens(launch_tok: &str, sync_tok: &str, now: u64) -> bool {
-    const LAUNCH_K0: u64 = 0x5A3C_91E7_4B28_D60F ^ 0x1964_52D7_0000_2026;
-    const LAUNCH_K1: u64 = 0xC8F1_742A_63E0_951B ^ 0xB9AE_9AC4_A55A_3C3C;
-    const SYNC_K0: u64 = 0x3E7B_12C9_84FA_51D3 ^ 0x4259_9837_5000_2026;
-    const SYNC_K1: u64 = 0x91D4_6A0E_27B8_C3F5 ^ 0x3115_2191_40A5_5A3C;
-    verify_one_token(launch_tok, now, LAUNCH_K0, LAUNCH_K1) && verify_one_token(sync_tok, now, SYNC_K0, SYNC_K1)
+/// Offline preparation has no loaded image. Only ask it to identify the
+/// executable when the manifest cannot tell us which settings to read.
+pub(crate) fn load_title(
+    dir: &Path,
+    identify: impl FnOnce() -> Option<&'static larp_game::KnownBuild>,
+) -> Title {
+    let manifest = find_title_manifest(dir)
+        .and_then(|path| match fs::read_to_string(&path) {
+            Ok(text) => {
+                if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    println!("manifest        {name} (fallback)");
+                }
+                Some(text)
+            }
+            Err(error) => {
+                tracing::warn!(?path, %error, "could not read title manifest");
+                None
+            }
+        })
+        .unwrap_or_default();
+    let mut title = Title::from_manifest(&manifest);
+    if title.id == 0
+        && let Some(build) = identify().filter(|build| build.title_id != 0)
+    {
+        title.id = build.title_id;
+        tracing::warn!(
+            "manifest missing or has no TitleId; using known build title {:08X}",
+            title.id
+        );
+    }
+    title
 }
 
 #[cfg(feature = "pgo-flush")]
@@ -84,12 +84,12 @@ pub fn run(
 
     // A title that relaunched itself: the old process must be gone first.
     larp_hle::modules::lifecycle::wait_for_previous();
-    verify_launcher_handshake()?;
-    let cfg = larp_core::Config::load()?;
+        let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = larp_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
-    match larp_game::identify(&hash) {
+    let known = larp_game::identify(&hash);
+    match known {
         Some(build) => println!("build          {} ({hash})", build.label),
         None => println!("build          unknown ({hash})"),
     }
@@ -141,10 +141,10 @@ pub fn run(
     });
     let wanted = |dll: &str| title_dll(&resolver.host, dll);
     let title_dir = exe.parent().unwrap_or(Path::new("."));
-    // A missing manifest leaves id 0 and no storage quota.
-    let manifest =
-        std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
-    let title = larp_hle::runtime::Title::from_manifest(&manifest);
+    let title = load_title(title_dir, || known);
+    if title.id != 0 {
+        preserve_zero_title_data(&cfg.data_dir, title.id);
+    }
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
     println!(
         "title          {:08X}, storage {} ({} MB)",
@@ -373,17 +373,26 @@ pub fn run(
     }
     crate::translate::activate_startup_journal(temp.with_file_name("crashes.log"))?;
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
+    apply_level_patches(&hash, image.base());
     crate::hooks::view_pool_free(&hash, image.base());
+    crate::hooks::reflection_tiles(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::turn_limit(&hash, image.base());
+    // SAFETY: this image is mapped for the original hash, before any title thread starts.
+    unsafe { crate::batch_contexts::install(&hash, image.base()) };
     crate::hooks::population(&hash, image.base());
     crate::hooks::aim_vignette(&hash, image.base());
+    // SAFETY: this image is mapped for the original hash, before any title thread starts.
+    unsafe { gi_ultra::full_reflections(&hash, image.base()) };
+    crate::hooks::letterbox(&hash, image.base(), image.info().size_of_image as usize);
     crate::hooks::rain_height_range(&hash, image.base());
     crate::glass_scene::install(&hash, image.base());
     crate::hooks::install_instance_list_guard(&hash, image.base(), image.info().size_of_image as usize);
     crate::record_room::install(&hash, image.base());
+    crate::poolfull::install(&hash, image.base());
+    crate::jobpool::install(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -404,7 +413,7 @@ pub fn run(
         late.load(file, show).map_err(|e| format!("{e:#}"))
     }));
     // SAFETY: imports are bound; from here on we run title code.
-    let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
+    let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_main_thread)? };
     let code = main
         .join()
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
@@ -569,6 +578,20 @@ fn apply_denoiser_patches(hash: &str, base: usize, _rr_active: bool) {
     }
 }
 
+/// A quality level costs the same after another level as from the start.
+fn apply_level_patches(hash: &str, base: usize) {
+    let Some(build) = larp_game::identify(hash) else {
+        return;
+    };
+    for p in build.level_leftovers {
+        // SAFETY: checked `expect` bytes inside the mapped title image before title threads start.
+        match unsafe { larp_loader::patch(base + p.rva, p.expect, p.write) } {
+            Ok(()) => tracing::info!(patch = p.name, "quality levels: title code patched"),
+            Err(e) => tracing::warn!(patch = p.name, rva = format_args!("{:#x}", p.rva), "quality levels: patch skipped: {e}"),
+        }
+    }
+}
+
 /// The debugging aids (README): scheduled stack dumps.
 #[cfg(feature = "diagnostics")]
 fn diagnostics() {
@@ -698,5 +721,218 @@ impl LoaderLock {
             self.free.notify_one();
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const ID: u32 = 0x7952_987A;
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("vodka-title-{}-{nonce}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn write(&self, name: &str, value: &str) {
+            let file = self.0.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, value).unwrap();
+        }
+
+        fn read(&self, name: &str) -> String {
+            fs::read_to_string(self.0.join(name)).unwrap()
+        }
+
+        fn legacy() -> Self {
+            let f = Self::new();
+            f.write("00000000/saves/user/slot", "progress");
+            f.write("00000000/storage/folder/file", "data");
+            f.write("00000000/settings.ini", "original");
+            f
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn config_precedes_text_fallback_regardless_of_case() {
+        let f = Fixture::new();
+        f.write("MicrosoftGame.Config.txt", "<Game><TitleId>1234</TitleId></Game>");
+        assert_eq!(load_title(&f.0, || None).id, 0x1234);
+        f.write("mICROSOFTgAME.Config", "<Game><TitleId>abcd</TitleId></Game>");
+        assert_eq!(load_title(&f.0, || panic!("valid ID needs no fallback")).id, 0xabcd);
+    }
+
+    #[test]
+    fn directory_is_not_a_manifest() {
+        let f = Fixture::new();
+        fs::create_dir(f.0.join("MicrosoftGame.config")).unwrap();
+        assert_eq!(find_title_manifest(&f.0), None);
+        f.write("MICROSOFTGAME.CONFIG.TXT", "<Game><TitleId>1234</TitleId></Game>");
+        assert_eq!(load_title(&f.0, || None).id, 0x1234);
+    }
+
+    #[test]
+    fn only_known_builds_supply_a_missing_id_and_keep_other_manifest_fields() {
+        let f = Fixture::new();
+        let known = || larp_game::identify(larp_game::KNOWN_BUILDS[0].blake3);
+        assert_eq!(load_title(&f.0, known).id, ID);
+        assert_eq!(load_title(&f.0, || larp_game::identify("unknown")).id, 0);
+        f.write("MicrosoftGame.config", "<Game><StoreId>abc</StoreId></Game>");
+        let title = load_title(&f.0, known);
+        assert_eq!(title.id, ID);
+        assert_eq!(title.store_id, "abc");
+    }
+
+    #[test]
+    fn empty_profile_recovers_saves_and_storage_but_keeps_launcher_settings() {
+        let f = Fixture::legacy();
+        fs::create_dir_all(f.0.join("7952987A/saves/user")).unwrap();
+        f.write("7952987A/settings.ini", "launcher");
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/user/slot"), "progress");
+        assert_eq!(f.read("7952987A/storage/folder/file"), "data");
+        assert_eq!(f.read("7952987A/settings.ini"), "launcher");
+        assert_eq!(f.read("00000000/saves/user/slot"), "progress");
+        assert_eq!(f.read("00000000/storage/folder/file"), "data");
+        assert_eq!(f.read("00000000/settings.ini"), "original");
+    }
+
+    #[test]
+    fn missing_profile_recovers_settings_once() {
+        let f = Fixture::legacy();
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/settings.ini"), "original");
+        assert_eq!(f.read("7952987A/saves/user/slot"), "progress");
+        f.write("7952987A/saves/user/slot", "new progress");
+        f.write("00000000/saves/extra", "old");
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/user/slot"), "new progress");
+        assert!(!f.0.join("7952987A/saves/extra").exists());
+    }
+
+    #[test]
+    fn any_nested_destination_save_blocks_the_entire_recovery() {
+        let f = Fixture::legacy();
+        f.write("7952987A/saves/other/nested/data", "new");
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/other/nested/data"), "new");
+        for name in ["saves/user/slot", "storage", "settings.ini"] {
+            assert!(!f.0.join("7952987A").join(name).exists());
+        }
+    }
+
+    #[test]
+    fn populated_storage_is_never_merged() {
+        let f = Fixture::legacy();
+        f.write("7952987A/storage/other/file", "new");
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/user/slot"), "progress");
+        assert_eq!(f.read("7952987A/storage/other/file"), "new");
+        assert!(!f.0.join("7952987A/storage/folder").exists());
+    }
+
+    #[test]
+    fn empty_legacy_saves_do_not_trigger_migration() {
+        let f = Fixture::new();
+        fs::create_dir_all(f.0.join("00000000/saves/empty")).unwrap();
+        f.write("00000000/settings.ini", "legacy");
+        preserve_zero_title_data(&f.0, ID);
+        assert!(!f.0.join("7952987A").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_skips_links_in_both_trees() {
+        use std::os::unix::fs::symlink;
+        let f = Fixture::legacy();
+        f.write("outside/source", "unrelated");
+        f.write("00000000/saves/blocked/slot", "old");
+        fs::create_dir_all(f.0.join("7952987A/saves")).unwrap();
+        symlink(f.0.join("outside"), f.0.join("00000000/saves/link")).unwrap();
+        symlink(f.0.join("outside"), f.0.join("7952987A/saves/blocked")).unwrap();
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/user/slot"), "progress");
+        assert!(!f.0.join("7952987A/saves/link").exists());
+        assert!(!f.0.join("outside/slot").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_save_leaves_no_placeholder_and_can_be_retried() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fixture::legacy();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(f.0.join("00000000/saves/user/slot"))
+            .unwrap();
+        preserve_zero_title_data(&f.0, ID);
+        assert!(!f.0.join("7952987A/saves/user/slot").exists());
+        assert!(!f.0.join("7952987A/settings.ini").exists());
+        drop(lock);
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(f.read("7952987A/saves/user/slot"), "progress");
+    }
+
+    #[test]
+    fn recovery_remaps_zero_scid_containers_from_legacy_and_already_copied_trees() {
+        let f = Fixture::new();
+        f.write(
+            "00000000/saves/0009000000000001/00000000-0000-0000-0000-000000000000/SARC0001/v1/0",
+            "story-slot",
+        );
+        preserve_zero_title_data(&f.0, ID);
+        assert_eq!(
+            f.read(
+                "7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0001/v1/0"
+            ),
+            "story-slot"
+        );
+        assert!(
+            !f.0.join("7952987A/saves/0009000000000001/00000000-0000-0000-0000-000000000000")
+                .exists()
+        );
+
+        let manual = Fixture::new();
+        manual.write(
+            "7952987A/saves/0009000000000001/00000000-0000-0000-0000-000000000000/SARC0002/v1/0",
+            "manual-copy",
+        );
+        preserve_zero_title_data(&manual.0, ID);
+        assert_eq!(
+            manual.read(
+                "7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0002/v1/0"
+            ),
+            "manual-copy"
+        );
+        // Never overwrite an already populated target SCID.
+        manual.write(
+            "7952987A/saves/0009000000000001/00000000-0000-0000-0000-000000000000/SARC0003/v1/0",
+            "extra",
+        );
+        preserve_zero_title_data(&manual.0, ID);
+        assert!(
+            !manual
+                .0
+                .join(
+                    "7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0003/v1/0"
+                )
+                .exists()
+        );
     }
 }

@@ -1,10 +1,10 @@
 # JiangChe
 
-**[Latest Release (v5.1.5)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.5)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
+**[Latest Release (v5.2.0)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.0)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
 
 **JiangChe** is a high-performance Windows x64 fork of `larp` / `VODKA`, an Xbox Series compatibility layer, paired with a standalone pure-Rust Liquid-Glass desktop launcher and single-file installer. It runs a user-supplied Xbox Series title on PC with focused improvements to frame pacing, VRAM stability, hybrid CPU scheduling, ultrawide support, and setup simplicity.
 
-> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.1.5.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
+> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.2.0.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
 
 ## Requirements
 
@@ -27,12 +27,12 @@
 
 ## Quick Start
 
-1. Download `JiangChe-Setup-v5.1.5.exe` and `SHA256SUMS.txt` from the [v5.1.5 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.1.5).
+1. Download `JiangChe-Setup-v5.2.0.exe` and `SHA256SUMS.txt` from the [v5.2.0 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.0).
 2. Verify the installer SHA-256 hash in PowerShell:
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.1.5.exe
+   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.2.0.exe
    ```
-3. Run `JiangChe-Setup-v5.1.5.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
+3. Run `JiangChe-Setup-v5.2.0.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
    - Existing installations are detected as **Lossless Upgrade**: saves (`data\`), user `.ini` configurations, logs, custom mods, and user tracks are preserved automatically.
    - Legacy portable `data\` folders are safely migrated into `Documents\JiangChe\data` without deleting the original files.
    - `Uninstall.exe` strips the appended payload to reclaim ~450 MB per installation.
@@ -40,7 +40,8 @@
 
 ## Key Features & Optimizations
 
-- **`x86-64-v3` & PGO-ready engine core:** Built on VODKA 0.8.1 with zero-allocation hot paths, adaptive hybrid P/E-core worker topology, and contested descriptor-lock yield.
+- **`x86-64-v3` & 4-round PGO engine core (VODKA v0.9.0 base):** Includes `D16_S8` depth-bias scaling (`LARP_D16_BIAS`, fixes headlight shadow ripples), DLSS FG Projection camera mode (`LARP_FG_CAMERA`, reduces fast-pan ghosting), XeSS FG resume hysteresis + default skip of `xellSleep` (`LARP_XELL_SLEEP`), AMD night window flicker barrier (`LARP_AMD_NIGHT_BARRIER`), `jobpool` / `poolfull` anti-`0x80000003` crash guards, and 12 GB VRAM anti-blur + 98%/99% anti-OOM protection (`LARP_VRAM_GUARD`).
+- **Maximum Purity Open-Source Build:** Zero built-in trainers, zero built-in mods, zero co-op tab, zero anti-tamper handshakes, and zero update checkers — only the **Custom Mods** manager is included. Updates are installed cleanly by overwriting with a newer setup executable.
 - **Instant DLSS Frame Generation toggling:** Unconditional Streamline initialization on NVIDIA gameplay devices (when XeSS FG is off) fixes F1 showing `Unavailable` and removes the need to restart after changing FG settings.
 - **Reliable Launcher-to-F1 sync:** Launching pulls any newer F1 (`settings.ini`) changes first, then merges all launcher-managed keys back while preserving 100+ unmanaged F1 keys; `frame_generation = default` syncs back cleanly as `Off`.
 - **Ultrawide & aspect-ratio fixes:** Added `5120x1440`, `3840x1600`, and `2560x1080` presets plus custom `WxH` fallback and disabled the conflicting DPI-unaware borderless watcher (`borderless_fullscreen = false` in `uw-options.ini`).
@@ -55,24 +56,14 @@
 | **F1** | Open / close in-game Settings menu (Graphics, Display, Controls, Key bindings, Advanced) |
 | **F2** | Toggle compact FPS & frame time overlay |
 | **F3** | Toggle dual-column full performance & VRAM pool overlay |
-| **F4** | Toggle optional GHST trainer (if installed and enabled) |
 | **F7** | Toggle first-person view (experimental) |
 | **F8** | Immediately trim idle VRAM |
 | **Alt+Enter** | Toggle borderless fullscreen |
 
-## Verification (`v5.1.5 / 2026-12-30b`)
+## Verification (`v5.2.0 / 2026-12-31a`)
 
-Local controlled FPS benchmarks for JiangChe v5.1.5 have not yet been published — only verified automated checks and packaging audits are listed below:
-
-| Check | Scope | Result |
-| --- | --- | --- |
-| `larp-game --lib` | Engine game hooks, resolution & ultrawide presets | **92 passed, 0 failed** |
-| `larp-hle --lib settings::` | In-game F1 menu, settings persistence, Darner painter | **85 passed, 0 failed** |
-| `larp-gpu --lib streamline_initializes_on_gameplay_without_xess_fg` | Unconditional NVIDIA Streamline init policy | **1 passed, 0 failed** |
-| `jiangche-launcher` (`about::tests`, `larp_direct::tests`) | Clean English metadata, `settings.ini` sync, Auto defaults | **7 passed, 0 failed** |
-| `jiangche-installer` | Overlay trailer, SHA-256, drive-root normalization, upgrade logic | **8 passed, 0 failed** |
-| Installer payload audit | `JiangChe-Setup-v5.1.5.exe` contents & privacy scan | **1,148 files, 0 forbidden, 0 privacy leaks** |
-| Installer self-check (`--verify`) | Streaming `zstd` decompression & SHA-256 integrity | **`VERIFY_OK` (`rc=0`)** |
+- Automated checks passed: `larp-gpu` (149 passed), `larp-game settings` (17 passed), `larp-hle settings` (105 passed), `jobpool`/`poolfull` (12 passed), and `jiangche-launcher` English tests.
+- Strict source & payload gates: zero CJK characters, zero privacy leaks, zero anti-tamper handshakes, zero bundled trainers/mods/update checkers.
 
 ## Troubleshooting & Environment Variables
 
@@ -83,7 +74,12 @@ Restart the game after changing an environment variable.
 | `LARP_DATA_DIR` | Override active data directory (saves and `settings.ini`) |
 | `LARP_CACHE_DIR` | Override active shader cache directory |
 | `LARP_RESOLUTION` | Override output resolution (e.g. `3440x1440`, `5120x1440`) |
-| `LARP_ULTRAWIDE=1` | Enable built-in VI-Ultrawide aspect-ratio & HUD fixes |
+| `LARP_ULTRAWIDE=1` | Enable built-in Ultrawide aspect-ratio & HUD fixes |
+| `LARP_D16_BIAS=0` | Disable `D16_S8` depth-bias scaling (headlight shadow ripple fix) |
+| `LARP_FG_CAMERA=real` | Switch DLSS FG camera mode from `projection` (default) back to CPU `real` |
+| `LARP_XELL_SLEEP=1` | Re-enable `xellSleep` inside XeSS Frame Generation |
+| `LARP_AMD_NIGHT_BARRIER=0` | Disable AMD nighttime window-visibility barrier |
+| `LARP_VRAM_GUARD=0` | Disable 10-14 GiB anti-OOM pressure thresholds (98%/99%) |
 | `LARP_PRELOAD_HIDDEN=1` | Keep shader precompilation window strictly hidden |
 | `LARP_HITCH_MS=100` | Log frames of 100 ms or longer (`0` disables hitch logs) |
 | `LARP_BG_ECORES=0` | Disable efficiency-core background scheduling on hybrid CPUs |
@@ -122,7 +118,7 @@ cargo build --release -p jiangche-installer
 Built upon the open-source work of:
 
 - **`larp` / `larpcity/larp`** — Core Xbox Series compatibility layer foundation
-- **`VODKA`** ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) — v0.8.1 engine base, performance benchmarks, and runtime tooling
+- **`VODKA`** ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) — v0.9.0 engine base, performance benchmarks, and runtime tooling
 - **`anyxboxx`** — Original pure-Rust / egui launcher skeleton
 - **`Darner`** (TrustNo1 and contributors) — Mouse & keyboard controls, menu hooks, and post-processing toggles
 - **`VI-Ultrawide`** (outcome) — Built-in ultrawide and arbitrary-resolution patches

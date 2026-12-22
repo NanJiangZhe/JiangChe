@@ -29,13 +29,13 @@ pub const LEGACY_VIPER_EXE: &str = "game_scarlett_master.viper";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(from = "TrainerModeWire", rename_all = "snake_case")]
 pub enum TrainerMode {
-    /// Load GHST Trainer only (toggle with F4; recommended default).
+    /// No built-in trainer (open-source clean build default).
     #[default]
-    Ghst,
-    /// Load Menyoo DX12 Trainer only (toggle with Insert, proxied via `bin\dxgi.dll`, mutually exclusive with GHST).
-    Menyoo,
-    /// Disable all trainers (clean launch, passes `LARP_NO_MODS=1` to the engine).
     Off,
+    /// Legacy variant kept for config compatibility.
+    Ghst,
+    /// Legacy variant kept for config compatibility.
+    Menyoo,
 }
 
 #[derive(serde::Deserialize)]

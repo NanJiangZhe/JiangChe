@@ -104,13 +104,13 @@ expect_proton() {
     fi
 }
 reject 'Install GE-Proton' env -u PROTONPATH bash "$run" --print-env --config
+install_fake_proton "$flatpak/steamapps/common/Proton - Experimental"
+expect_proton "$flatpak/steamapps/common/Proton - Experimental" warn
 install_fake_proton "$steam/compatibilitytools.d/GE-Proton-custom"
 expect_proton "$steam/compatibilitytools.d/GE-Proton-custom" warn
 install_fake_proton "$steam/compatibilitytools.d/GE-Proton11-9"
 install_fake_proton "$system/GE-Proton11-15"
 expect_proton "$system/GE-Proton11-15" warn
-install_fake_proton "$flatpak/steamapps/common/Proton - Experimental"
-expect_proton "$flatpak/steamapps/common/Proton - Experimental"
 install_fake_proton "$system/GE-Proton11-16"
 expect_proton "$system/GE-Proton11-16"
 install_fake_proton "$HOME/.steam/root/compatibilitytools.d/GE-Proton11-17"
@@ -254,7 +254,7 @@ for mode in prepare-shaders translate; do
     mapfile -d '' -t args < "$RECORD"
     [[ ${#args[@]} == 4 && ${args[1]} == "$mode" && ${args[2]} == "Z:${game_dir//\//\\}" && ${args[3]} == --pipelines ]]
 done
-pack="$scratch/external ' custom \$shader"
+pack="$scratch/external ' café \$shader"
 mkdir "$pack"
 printf shader > "$pack/test.dxil"
 LARP_SHADER_REPLACE="$pack" LARP_MFG_UNLOCKER=/run/media/test/mfg/file.dll \

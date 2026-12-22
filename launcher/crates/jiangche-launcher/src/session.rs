@@ -560,20 +560,12 @@ pub fn make_plan(
     };
     let mut env = env::build_env(&game_dir, &neutral_profile, &overrides, xg.as_ref())?;
     drop_play_pools(&mut env, &typed_keys);
-    // Sync mutually exclusive trainer DLLs (GHST / Menyoo / Off) before launch.
     let launcher_root = crate::picker::launcher_dir();
-    if let Some(root) = launcher_root.as_deref() {
-        let _ = crate::mods::sync_trainer_files(root, settings.trainer_mode);
-    }
-    let trainer_ready = settings.trainer_mode != crate::mods::TrainerMode::Off
-        && launcher_root
-            .as_deref()
-            .is_some_and(|root| crate::mods::active_trainer_ready(root, settings.trainer_mode));
     let custom_mods_ready = !settings.options.disable_all_custom_mods
         && launcher_root
             .as_deref()
             .is_some_and(crate::mods::has_enabled_custom_mods);
-    let mods_ready = trainer_ready || custom_mods_ready;
+    let mods_ready = custom_mods_ready;
     env.push((
         "DARNER_MODS_ENABLED".to_string(),
         std::ffi::OsString::from(if mods_ready { "1" } else { "0" }),

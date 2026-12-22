@@ -127,7 +127,7 @@ pub(crate) fn from_settings(view: &larp_overlay::SettingsView) -> MenuView {
     }
 }
 
-/// English display label & concise description for VODKA v0.8.1 `settings.ini` keys.
+/// English display label & concise description for VODKA v0.9.0 `settings.ini` keys.
 pub(crate) fn zh_setting(key: &str, fallback_label: &str) -> (String, &'static str) {
     let (zh, desc) = match key {
         "resolution" => (
@@ -150,6 +150,11 @@ pub(crate) fn zh_setting(key: &str, fallback_label: &str) -> (String, &'static s
             "HDR Black Level",
             "Adjust HDR shadow floor to fix washed-out or crushed dark scenes.",
         ),
+                "frame_pacing" => ("Smooth Frame Pacing", "Evenly paces frames below the FPS cap to reduce micro-stutter (live)."),
+        "texture_sharpness" => ("Texture Sharpness", "Balances texture mip filtering sharpness."),
+        "anisotropic_filtering" => ("Anisotropic Filtering", "Improves oblique ground and road texture sharpness."),
+        "full_reflections" => ("Full Reflections", "Enables higher-fidelity reflections."),
+        "rain_fix" => ("Rain Fix", "Fixes missing overhead rain streaks."),
         "hdr_brightness" => ("HDR Brightness", "Adjust overall HDR mid-tone picture brightness."),
         "hdr_paper_white" => (
             "HDR UI Brightness (HUD)",
@@ -176,7 +181,7 @@ pub(crate) fn zh_setting(key: &str, fallback_label: &str) -> (String, &'static s
         ),
         "neural_rendering" => (
             "DLSS 5 Neural Rendering",
-            "VODKA v0.8.1 native neural rendering (RTX only; install runtime in the launcher's System page first).",
+            "VODKA v0.9.0 native neural rendering (RTX only; install runtime in the launcher's System page first).",
         ),
         "neural_rendering_scale" => (
             "Neural Rendering Scale",
@@ -401,7 +406,7 @@ pub(crate) fn zh_setting(key: &str, fallback_label: &str) -> (String, &'static s
         _ => {
             return (
                 fallback_label.to_string(),
-                "VODKA v0.8.1 low-level engine parameter (synced with launcher settings.ini).",
+                "VODKA v0.9.0 low-level engine parameter (synced with launcher settings.ini).",
             );
         }
     };

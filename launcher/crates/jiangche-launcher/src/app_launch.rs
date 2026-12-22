@@ -48,8 +48,7 @@ pub fn tab_named(name: &str) -> Option<Tab> {
         "saves" | "save" => Some(Tab::Saves),
         "shaders" => Some(Tab::Shaders),
         "play" => Some(Tab::Play),
-        "mods" | "cheats" | "trainer" => Some(Tab::Mods),
-        "coop" | "online" | "multiplayer" => Some(Tab::Coop),
+        "mods" | "custom" | "custom-mods" => Some(Tab::CustomMods),
         _ => None,
     }
 }

@@ -42,12 +42,8 @@ pub enum Tab {
     Saves,
     Shaders,
     Play,
-    /// Mods & cheats: VIper loader and trainer settings.
-    Mods,
     /// Standalone custom mod manager (scan/import/toggle/delete third-party DLLs under `mods\`).
     CustomMods,
-    /// Built-in co-op multiplayer (6-digit room code, UDP P2P hole-punching/relay, host-managed vehicles/NPCs).
-    Coop,
     /// Toolbox: runtimes, FPS cap, power plan, and system self-check.
     Toolbox,
     /// Engine leaderboard (PortWatch community live board).
@@ -1645,35 +1641,9 @@ impl App {
                     "== Pre-launch sync: synced display, resolution, and upscaler/FG settings to data\\7952987A\\settings.ini ==".to_string(),
                 );
             }
-            let keep_host_pad =
-                matches!(self.settings.options.controls_mode, crate::options::ControlsMode::Auto);
-            let want_tkc = self.settings.options.tkc_controls
-                && !self.settings.options.disable_all_custom_mods
-                && !matches!(
-                    self.settings.options.controls_mode,
-                    crate::options::ControlsMode::Gamepad | crate::options::ControlsMode::DualSense
-                );
-            if crate::larp_direct::sync_tkc_controls(&root, want_tkc, keep_host_pad) {
-                let mode_tag = if keep_host_pad {
-                    "KB/M + gamepad"
-                } else {
-                    "KB/M only"
-                };
-                self.log_line(format!(
-                    "== Enabled TKC native action-level KB/M (TrueKeys v0.3.8 - {mode_tag} - press F9 in-game for keybind menu) =="
-                ));
-            }
-            // ReVIvedMP mod toggles on demand (kept .disabled by default and during precompile).
-            let revived_cfg = crate::larp_direct::load_revived_config(&root);
-            let want_revived = !precompile_only
-                && !self.settings.options.disable_all_custom_mods
-                && revived_cfg.enabled;
-            crate::larp_direct::sync_revived_mod(&root, want_revived);
-            // Sync active trainer DLL state before writing larp-switches.ini so LARP_SDL=0 is accurate.
-            if !precompile_only
-                && let Err(err) = crate::mods::sync_trainer_files(&root, self.settings.trainer_mode)
-            {
-                self.log_line(format!("== Failed to sync trainer state: {err} =="));
+            let want_tkc = false;
+            if crate::larp_direct::sync_tkc_controls(&root, want_tkc, false) {
+                let _ = want_tkc;
             }
             match crate::larp_direct::write_larp_switches(
                 &root,
@@ -1686,7 +1656,7 @@ impl App {
                 Ok(path) => {
                     if self.gpu == GpuVendor::Amd {
                         self.log_line(
-                            "== AMD GPU detected: using VODKA v0.8.1 native RDNA path (bin\\JiangCheVI.exe + Wave32) =="
+                            "== AMD GPU detected: using VODKA v0.9.0 native RDNA path (bin\\JiangCheEngine.exe + Wave32) =="
                                 .to_string(),
                         );
                     }
@@ -1818,26 +1788,6 @@ impl App {
             self.log_line(format!(
                 "== Frame generation: enabled Intel XeSS 3.0.2 native FG ({xess_mult}x) + XeLL (LARP_XESS_FG={xess_mult}, Reflex disabled) =="
             ));
-        }
-        if !precompile_only
-            && !self.settings.options.disable_all_custom_mods
-            && let Some(root) = picker::launcher_dir()
-        {
-            let revived_cfg = crate::larp_direct::load_revived_config(&root);
-            if revived_cfg.enabled
-                && crate::larp_direct::find_revived_dll(&root)
-                    .is_some_and(|(_, active)| active)
-            {
-                let pairs = crate::larp_direct::revived_env_pairs(&root, &revived_cfg);
-                for (k, v) in pairs {
-                    plan.env.push((k.into(), v.into()));
-                }
-                self.log_line(format!(
-                    "== ReVIvedMP direct connect: server {} - nickname {} ==",
-                    revived_cfg.server.trim(),
-                    crate::larp_direct::sanitize_revived_name(&revived_cfg.name)
-                ));
-            }
         }
         if !precompile_only {
             // Runtime marker is kept out of plaintext logs.

@@ -30,7 +30,7 @@ pub fn leaderboard_page(app: &mut App, ui: &mut Ui) {
     ui_pages::header(
         ui,
         "Engine Leaderboard (PortWatch Live Community Ladder)",
-        "Live data from portwatch-vi.xyz (1440p upscaled to 4K, no frame generation). This build uses the VODKA v0.8.1 core with native N/A/I GPU support.",
+        "Live data from portwatch-vi.xyz (1440p upscaled to 4K, no frame generation). This build uses the VODKA v0.9.0 core with native N/A/I GPU support.",
     );
 
     // Toolbar: filters + refresh + open website

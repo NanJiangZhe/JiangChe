@@ -17,8 +17,8 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{HSTRING, Interface, PCWSTR};
 
-pub const APP_VERSION: &str = "5.1.5";
-pub const APP_BUILD: &str = "2026-12-30b";
+pub const APP_VERSION: &str = "5.2.0";
+pub const APP_BUILD: &str = "2026-12-31a";
 pub const APP_DISPLAY_NAME: &str = "JiangChe";
 pub const APP_FOLDER_NAME: &str = "JiangChe";
 pub const APP_EXE_NAME: &str = "JiangChe.exe";

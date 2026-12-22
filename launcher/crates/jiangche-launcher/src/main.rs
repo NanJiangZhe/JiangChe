@@ -68,7 +68,6 @@ mod ui_portwatch;
 mod ui_music;
 mod toolbox;
 mod telemetry;
-mod ui_coop;
 mod ui_diag;
 mod ui_mods;
 mod ui_toolbox;

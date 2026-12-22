@@ -239,7 +239,7 @@ impl Default for RevivedConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            server: "d95ff38918e6.ofalias.net:35728".to_string(),
+            server: String::new(),
             name: "JiangChe".to_string(),
             password: String::new(),
             ambient: true,
@@ -750,7 +750,7 @@ pub fn write_larp_switches(
             lines.push("LARP_LANGUAGE=en-US".to_string());
         }
         crate::options::UiLanguage::Auto => {
-            lines.push("LARP_LANGUAGE=zh-CN".to_string());
+            lines.push("LARP_LANGUAGE=en-US".to_string());
         }
     }
 
@@ -771,9 +771,8 @@ pub fn write_larp_switches(
     lines.push("LARP_DEFER_LISTS=1".to_string());
     // Unlock owned Ultimate/DLC content natively via xstore.rs (no shader cache invalidation).
     lines.push("LARP_OWNED=9PN4LLBR8RCH,9PLVSSH8849X".to_string());
-    // Enable community dynamic weather and free-roam rain streak fixes (weather.rs + rain.rs).
+    // Enable community dynamic weather fix (rain_fix is controlled via settings.ini in v0.9.0).
     lines.push("LARP_WEATHER_FIX=1".to_string());
-    lines.push("LARP_RAIN_FIX=1".to_string());
 
     // Ultrawide displays (non-16:9): enable built-in larp-ultrawide and sync bin\ultrawide\uw-options.ini.
     let uw_size = options.size().filter(|&(w, h)| {

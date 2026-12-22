@@ -1382,9 +1382,9 @@ fn troubleshoot_section(app: &mut App, ui: &mut Ui, wide: bool) {
             theme::good(),
         ),
         (
-            "Chinese IME popup on WASD / trainer F4 does not open",
-            "Controls & trainer",
-            "• IME popup: verify Force English IME is enabled under Controls;\n• Trainer F4 missing: verify the GHST trainer toggle is on under Mods, mods\\ghst-trainer.dll is not quarantined by antivirus, and fully restart the game.",
+            "IME popup on WASD / custom mod not loading",
+            "Controls & mods",
+            "• IME popup: verify Force English IME is enabled under Controls;\n• Custom mod: verify the .dll/.asi is placed under mods\\ and enabled in Custom Mods, is not quarantined by antivirus, and fully restart the game.",
             theme::good(),
         ),
     ];

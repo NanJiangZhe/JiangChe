@@ -2,25 +2,29 @@
 //! `build.rs`).
 
 /// The release tag for this build.
-pub const VERSION: &str = "5.1.5";
+pub const VERSION: &str = "5.2.0";
 /// Build identifier used for update comparison.
-pub const BUILD: &str = "2026-12-30b";
+pub const BUILD: &str = "2026-12-31a";
 /// The short commit hash of the build, `unknown` outside a git checkout.
 pub const COMMIT: &str = env!("JIANGCHE_VI_GIT_COMMIT");
 
-/// Embedded English release notes for v5.1.5.
+/// Embedded English release notes for v5.2.0.
 pub const RELEASE_NOTES: &str = "\
-JiangChe v5.1.5 (2026-12-30b) Release Notes
+JiangChe v5.2.0 (2026-12-31a) Release Notes
 
-Fixed 2K/4K output resolution launch override and Series X upscaler default recommendations:
+Upgraded to VODKA v0.9.0 engine base with 6 source-verified fixes and crash guards (4-round PGO + Fat-LTO, shader-cache safe):
 
-Critical Fixes
-1. Fixed 2K/4K resolution selections falling back to 1080p: the engine treats resolution as an at_launch() setting and ignores settings.ini, so write_larp_switches() now emits LARP_RESOLUTION automatically (mapping 900p to 1664x936).
-2. Fixed Series X default upscaler over-scaling relative to stock VODKA 0.8.1 (50% default): 12 GB tier now defaults to Performance, 16 GB tier to Balanced, and 20 GB+ tier to Quality (no longer forcing native DLAA).
+Engine & Graphics Fixes
+1. Fixed concentric headlight shadow ripples (D16_S8 256x depth-bias scaling, LARP_D16_BIAS=0 to disable).
+2. DLSS Frame Generation defaults to Projection camera mode (LARP_FG_CAMERA=projection) to reduce fast-pan ghosting (set real for legacy behavior).
+3. Fixed XeSS Frame Generation stutter collapse on resume (skips xellSleep by default; 2-frame resume hysteresis).
+4. Fixed AMD nighttime flickering building windows (LARP_AMD_NIGHT_BARRIER, AMD default on).
+5. Relaxed mild VRAM thinning on 12 GB+ GPUs while adding a 98%/99% anti-OOM hard guard on 10-14 GiB cards.
 
-Carried Over from v5.1.4
-1. Unconditional Streamline initialization on NVIDIA gameplay devices when XeSS FG is off (instant live DLSS FG toggle in F1).
-2. Launcher-to-F1 settings.ini merge sync on launch, ultrawide 32:9 / 21:9 / 16:10 fixes, original splash animation, and lossless standalone Liquid-Glass installer.";
+Stability & Pure Open-Source Edition
+1. Added jobpool scaling and poolfull soft-empty guards to curb 0x80000003 crashes under heavy CPU load.
+2. Default performance overlay hotkey set to F2 (F1 settings, F2/F3 stats, F8 VRAM trim), cleaning stale F9/F10 hints.
+3. Maximum purity: removed all built-in trainers, built-in mods, and co-op tab — only the Custom Mods manager remains.";
 
 /// Shared brand title for window bar and home screen.
 pub const BRAND_TITLE: &str = "JiangChe";

@@ -29,7 +29,7 @@ impl TopHub {
     const ALL: [(TopHub, &str, Tab); 5] = [
         (TopHub::Home, "Home", Tab::Home),
         (TopHub::Settings, "Settings", Tab::Play),
-        (TopHub::Mods, "Mods", Tab::Mods),
+        (TopHub::Mods, "Mods", Tab::CustomMods),
         (TopHub::Storage, "Files & Saves", Tab::Saves),
         (TopHub::Tools, "Tools", Tab::Toolbox),
     ];
@@ -38,7 +38,7 @@ impl TopHub {
         match tab {
             Tab::Home => TopHub::Home,
             Tab::Play | Tab::Advice => TopHub::Settings,
-            Tab::Mods | Tab::CustomMods | Tab::Coop => TopHub::Mods,
+            Tab::CustomMods => TopHub::Mods,
             Tab::Files | Tab::Saves | Tab::Shaders => TopHub::Storage,
             Tab::Setup | Tab::Toolbox | Tab::Diagnostics | Tab::FpsTest | Tab::Leaderboard => {
                 TopHub::Tools
@@ -50,11 +50,7 @@ impl TopHub {
         match self {
             TopHub::Home => &[],
             TopHub::Settings => &[(Tab::Play, "Launch"), (Tab::Advice, "Recommended")],
-            TopHub::Mods => &[
-                (Tab::Mods, "Trainer"),
-                (Tab::CustomMods, "Custom Mods"),
-                (Tab::Coop, "Co-op"),
-            ],
+            TopHub::Mods => &[],
             TopHub::Storage => &[
                 (Tab::Files, "Game Folder"),
                 (Tab::Saves, "Saves"),
@@ -115,7 +111,7 @@ pub fn top_nav(app: &mut App, ui: &mut Ui) {
         let qq_resp = ui
             .add(
                 egui::Label::new(
-                    RichText::new("VODKA 0.8.1 Core")
+                    RichText::new("VODKA 0.9.0 Core")
                         .size(11.0)
                         .color(theme::text_faint()),
                 )
@@ -296,7 +292,7 @@ const NAV_GROUPS: [(&str, &[(Tab, &str, &str)]); 4] = [
             (Tab::Files, "Game Folder", "■"),
             (Tab::Saves, "Saves", "◆"),
             (Tab::Shaders, "Shader Cache", "○"),
-            (Tab::Mods, "Trainer", "▲"),
+            (Tab::CustomMods, "Custom Mods", "+"),
             (Tab::CustomMods, "Custom Mods", "◇"),
         ],
     ),

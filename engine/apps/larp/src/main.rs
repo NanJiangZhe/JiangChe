@@ -4,6 +4,7 @@
 //! the user's cache directory (outside the repository).
 
 mod agility;
+mod batch_contexts;
 mod census;
 mod copyback;
 mod evidence;
@@ -13,9 +14,11 @@ mod hair;
 mod heap_events;
 mod hooks;
 mod inspect;
+mod jobpool;
 mod mips;
 mod mods;
 mod pieces;
+mod poolfull;
 mod rain;
 mod record_room;
 mod run;
@@ -348,9 +351,9 @@ fn main() -> Result<()> {
         .or_else(|_| std::env::var("LARP_GAME_LANGUAGE"))
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "en".to_owned());
+        .unwrap_or_else(|| "zh-CN".to_owned());
     larp_core::i18n::initialize(Some(&ui_lang));
-    larp_gpu::overlay::set_version("JiangChe v5.1.5 (2026-12-30b)");
+    larp_gpu::overlay::set_version("v5.2.0 (2026-12-31a)");
     larp_gpu::overlay::start_subtitles();
     larp_core::logging::init();
     tracing::info!("{}", applied_switches.summary());
