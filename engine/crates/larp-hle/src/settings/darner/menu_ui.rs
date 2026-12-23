@@ -87,6 +87,20 @@ pub(crate) fn from_settings(view: &larp_overlay::SettingsView) -> MenuView {
                     }
                     Control::Button(value) => (value.clone(), None, None, false, false),
                     Control::Fixed(value) => (value.clone(), None, None, false, true),
+                    Control::Pad { buttons, listening, .. } => {
+                        let text = if *listening {
+                            "Press button...".to_owned()
+                        } else if buttons.is_empty() {
+                            "None".to_owned()
+                        } else {
+                            buttons
+                                .iter()
+                                .map(|&b| crate::modules::gameinput::remap::name(b as usize))
+                                .collect::<Vec<_>>()
+                                .join(" + ")
+                        };
+                        (text, None, None, *listening, false)
+                    }
                 };
                 MenuRow {
                     section: None,

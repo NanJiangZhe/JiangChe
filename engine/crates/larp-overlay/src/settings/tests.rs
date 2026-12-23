@@ -1,6 +1,6 @@
 use super::layout::*;
 use super::*;
-use crate::{text::measure, widgets, Rect};
+use crate::{text::{fit, measure}, widgets, Rect};
 
 fn setting(label: &str, control: Control) -> Row {
     Row::Setting(Setting { label: label.into(), control, changed: false, tag: None })
@@ -25,7 +25,7 @@ fn page() -> SettingsView {
     rows.extend(vec![setting("Sun shadows", Control::Switch(true)); 12]);
     SettingsView {
         version: "0.7.8".into(),
-        tabs: ["Graphics", "Display", "Controls", "Key bindings", "Advanced"].map(String::from).into(),
+        tabs: ["Graphics", "Display", "Controls", "Key bindings", "Controller", "Advanced"].map(String::from).into(),
         tab: 0,
         limiter: None,
         fps: None,
@@ -51,6 +51,42 @@ fn control(view: &SettingsView, index: usize) -> Rect {
     let (_, row, _) = list.visible_rows().find(|(i, _, _)| *i == index).unwrap();
     let Row::Setting(setting) = &view.rows[index] else { panic!("expected setting") };
     control_rect(&setting.control, row.center().y)
+}
+
+/// The menu has no tab bar that scrolls: every tab, so also the open one, is
+/// whole in it, at every size of the menu, as the whole panel is scaled.
+#[test]
+fn every_tab_is_whole_beside_the_others() {
+    let mut view = page();
+    for count in [5, view.tabs.len()] {
+        view.tabs.truncate(count.max(5));
+        for (i, rect) in tabs(&view) {
+            let name = measure(&view.tabs[i], TAB);
+            assert!(rect.width >= name + 20.0, "{}: {} of {name}", view.tabs[i], rect.width);
+            assert!(rect.right() <= CLOSE.x);
+            // The name is not shortened, and its slab goes around it.
+            assert_eq!(fit(&view.tabs[i], TAB, rect.inset(5.0).width), view.tabs[i]);
+            assert!(slab(rect).width >= name + 12.0);
+        }
+        view = page();
+    }
+}
+
+/// A row of controller buttons is as wide as its pictures, says so when it has
+/// none or listens, and is pressed like a key.
+#[test]
+fn a_pad_row_shows_its_buttons_and_is_pressed_like_a_key() {
+    let row = |buttons: Vec<u8>, listening: bool| Control::Pad { buttons, look: PadLook::PlayStation, listening };
+    let one = control_rect(&row(vec![0], false), 100.0);
+    let three = control_rect(&row(vec![0, 1, 2], false), 100.0);
+    assert!(three.width >= one.width);
+    assert_eq!(pad_text(&[], false), "None");
+    assert_eq!(pad_text(&[3], true), "Press a button");
+    assert_eq!(pad_text(&[3], false), "");
+    let mut view = page();
+    view.rows[1] = setting("Jump", row(vec![2], false));
+    let rect = control(&view, 1);
+    assert!(matches!(target(&view, rect.center()), Some(Target::Press(1))));
 }
 
 #[test]
@@ -249,10 +285,10 @@ fn menu_hud_and_notices_share_background_opacity() {
 #[test]
 fn zh_liquid_glass_presets_render_cleanly() {
     let mut view = page();
-    view.tabs = ["Graphics", "Display", "Controls", "Key bindings", "Advanced"].map(String::from).into();
-    view.info.title = "Upscaler".into();
-    view.info.about = "Choose NVIDIA DLSS, AMD FSR, or Intel XeSS.".into();
-    view.info.facts = vec![("Applies".into(), "Now".into()), ("Default".into(), "DLSS".into())];
+    view.tabs = ["画面", "显示", "操控", "键位绑定", "进阶"].map(String::from).into();
+    view.info.title = "超分辨率引擎".into();
+    view.info.about = "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS。".into();
+    view.info.facts = vec![("生效时机".into(), "立即生效".into()), ("默认值".into(), "DLSS".into())];
     for spec in ["jiangche-dark,accent=4d6bfe", "jiangche-light,accent=4d6bfe"] {
         let theme = Theme::parse(spec);
         let p = view.draw_with_opacity(&theme, 1.0, 80);

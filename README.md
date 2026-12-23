@@ -1,10 +1,10 @@
 # JiangChe
 
-**[Latest Release (v5.2.1)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.1)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
+**[Latest Release (v5.2.2)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.2)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
 
 **JiangChe** is a high-performance Windows x64 fork of `larp` / `VODKA`, an Xbox Series compatibility layer, paired with a standalone pure-Rust Liquid-Glass desktop launcher and single-file installer. It runs a user-supplied Xbox Series title on PC with focused improvements to frame pacing, VRAM stability, hybrid CPU scheduling, ultrawide support, and setup simplicity.
 
-> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.2.1.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
+> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.2.2.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
 
 ## Requirements
 
@@ -27,12 +27,12 @@
 
 ## Quick Start
 
-1. Download `JiangChe-Setup-v5.2.1.exe` and `SHA256SUMS.txt` from the [v5.2.1 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.1).
+1. Download `JiangChe-Setup-v5.2.2.exe` and `SHA256SUMS.txt` from the [v5.2.2 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.2).
 2. Verify the installer SHA-256 hash in PowerShell:
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.2.1.exe
+   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.2.2.exe
    ```
-3. Run `JiangChe-Setup-v5.2.1.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
+3. Run `JiangChe-Setup-v5.2.2.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
    - Existing installations are detected as **Lossless Upgrade**: saves (`data\`), user `.ini` configurations, logs, custom mods, and user tracks are preserved automatically.
    - Legacy portable `data\` folders are safely migrated into `Documents\JiangChe\data` without deleting the original files.
    - `Uninstall.exe` strips the appended payload to reclaim ~450 MB per installation.

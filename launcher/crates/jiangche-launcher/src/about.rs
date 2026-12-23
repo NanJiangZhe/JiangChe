@@ -2,28 +2,26 @@
 //! `build.rs`).
 
 /// The release tag for this build.
-pub const VERSION: &str = "5.2.1";
+pub const VERSION: &str = "5.2.2";
 /// Build identifier used for update comparison.
-pub const BUILD: &str = "2026-12-31b";
+pub const BUILD: &str = "2026-12-24";
 /// The short commit hash of the build, `unknown` outside a git checkout.
 pub const COMMIT: &str = env!("JIANGCHE_VI_GIT_COMMIT");
 
-/// Embedded English release notes for v5.2.1.
+/// Embedded English release notes for v5.2.2.
 pub const RELEASE_NOTES: &str = "\
-JiangChe v5.2.1 (2026-12-31b) Release Notes
+JiangChe v5.2.2 (2026-12-24) Release Notes
 
-Upgraded to VODKA v0.9.1 engine base with adaptive tuning, Raw Reflections UI lock, 250 Hz input polling fix, and keybind/process fixes (4-round PGO + Fat-LTO, shader-cache safe):
+Upgraded to VODKA v0.9.2 engine base with fresh 4-round multi-scene PGO (Fat-LTO + cgu=16, shader-cache safe):
 
-Engine & Graphics
-1. Merged VODKA v0.9.1 (227 upstream commits): script guard, DirectStorage shield, and 6 updated local-shadow/road shaders.
-2. Added Raw Reflections (raw_reflections) synced with F1, strictly gated on NVIDIA RTX + DLSS + Ray Reconstruction.
-3. Bundled optional v0.9.1-rebased performance shader pack (bin\\shader-replace-perf), off by default.
+Engine & Stability
+1. Merged VODKA v0.9.2 (243 files updated), including window placement persistence, DualSense Bluetooth/USB haptics upgrades, prompt auto-detection, and frame cadence improvements.
+2. Included DLSS 5 neural rendering VRAM pressure backoff fix (RELAPSE_FRAMES=600) to stop repeated pause/rebuild loops under sustained memory pressure.
+3. Preserved 250 Hz (4 ms) ABOVE_NORMAL input polling thread fix for saturated 6-core CPUs.
+4. Downgraded noisy LARP_RR_RAW_STAMP_VERDICT INFO logging to DEBUG (eliminates ~50 MB/hour log spam).
 
-Tuning, Input & Reliability
-1. Halved gameinput polling interval from 8ms to 4ms (250 Hz), removed title_thread pinning, and raised thread priority to THREAD_PRIORITY_ABOVE_NORMAL so saturated 6-core CPUs (95-98% load) no longer delay key-release or steering input.
-2. Upgraded ReBAR Direct Heap (LARP_HEAP_DIRECT) to Auto/On/Off (Auto: on for NVIDIA/Intel, off for AMD to prevent TDR).
-3. Capped DirectStorage cache at 4 GB / 1024 MB on <=16 GB RAM PCs to curb paging spikes.
-4. Defaulted back to native VODKA KBM, fixed case-insensitive bindings.ini overwrite bug, isolated F1 vs F9 remapping controls, and added stale engine process cleanup before launch.";
+Packaging & Versioning
+1. Synced PE binary version metadata across engine, launcher, and installer to 5.2.2.0.";
 
 /// Shared brand title for window bar and home screen.
 pub const BRAND_TITLE: &str = "JiangChe";

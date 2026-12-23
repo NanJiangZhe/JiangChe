@@ -1,5 +1,20 @@
 # Changelog
 
+## v5.2.2 (2026-12-24)
+
+Upgraded to VODKA v0.9.2 engine base with fresh 4-round multi-scene PGO (Fat-LTO + cgu=16, shader-cache safe).
+
+### Engine & Stability
+
+- **VODKA v0.9.2 merge (243 files updated)**: Persistent window placement (`windowplace`), DualSense Bluetooth/USB haptics & adaptive triggers upgrade, unified input-driven button prompts, controller remapping backend, and frame cadence improvements.
+- **DLSS 5 VRAM pressure backoff fix**: Extended `RELAPSE_FRAMES` to `600` (`skuza/vodka#132`) to stop repeated pause/rebuild loops under sustained memory pressure.
+- **250 Hz input polling preserved**: Kept `4 ms` `THREAD_PRIORITY_ABOVE_NORMAL` input polling thread without `title_thread` pinning.
+- **Reduced log spam**: Downgraded `LARP_RR_RAW_STAMP_VERDICT` from `INFO` to `DEBUG` (eliminates ~50 MB/hour of redundant log output).
+
+### Packaging
+
+- Updated PE binary version metadata (`VS_FIXEDFILEINFO` and strings) across engine, launcher, and installer to `5.2.2.0`.
+
 ## v5.2.1 (2026-12-31b)
 
 Upgraded to VODKA v0.9.1 engine base with adaptive hardware tuning, Raw Reflections UI gating, 250 Hz input polling fix, optional performance shader pack, and keybind/process reliability fixes (4-round Fat-LTO PGO, shader-cache safe).

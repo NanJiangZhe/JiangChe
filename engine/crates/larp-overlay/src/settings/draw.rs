@@ -66,7 +66,7 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let style = TextStyle::new(Face::SemiBold, 15.0);
     let y = CLOSE.center().y;
     let x = CLOSE.x + 10.0;
-    let close_text = "Close";
+    let close_text = if is_zh(view) { "关闭" } else { "Close" };
     let width = text(c, x, y, close_text, style, if hover { t.fg } else { t.muted });
     widgets::key_cap(c, t, Point::new(x + width + 8.0, y), "Esc");
 }
@@ -198,6 +198,16 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
             let look = if *listening { ButtonLook::Listening } else { ButtonLook::Key };
             widgets::button(c, t, control, text, look, pressed, selected);
         }
+        Control::Pad { buttons, look, listening } => {
+            let text = pad_text(buttons, *listening);
+            let look_of = if *listening { ButtonLook::Listening } else { ButtonLook::Key };
+            widgets::button(c, t, control, text, look_of, pressed, selected);
+            if text.is_empty() {
+                let wide = crate::pad::row_width(buttons, *look, PAD_ICON, PAD_GAP);
+                let x = control.center().x - wide / 2.0;
+                crate::pad::draw_row(c, x, control.center().y, PAD_ICON, PAD_GAP, buttons, *look);
+            }
+        }
         Control::Button(text) => widgets::button(c, t, control, text, ButtonLook::Plain, pressed, selected),
         Control::Fixed(value) => centred(c, control, value, VALUE, t.muted),
     }
@@ -211,6 +221,30 @@ fn card(c: &mut Canvas, t: &Theme, rect: Rect, zh: bool) {
     }
 }
 
+fn vram_suffix(target: Option<u64>, budget: u64) -> String {
+    let (limit, label) = match target {
+        Some(n) if n > 0 => (n, "target"),
+        _ if budget > 0 => (budget, "budget"),
+        _ => return " GiB".into(),
+    };
+    format!(" / {:.1} GiB {label}", limit as f64 / 1_073_741_824.0)
+}
+
+#[test]
+fn vram_label_distinguishes_target_from_budget_and_fits_the_card() {
+    let gib = 1u64 << 30;
+    assert_eq!(vram_suffix(Some(12 * gib), 16 * gib), " / 12.0 GiB target");
+    assert_eq!(vram_suffix(None, 16 * gib), " / 16.0 GiB budget");
+    assert_eq!(vram_suffix(Some(0), 16 * gib), " / 16.0 GiB budget");
+    assert_eq!(vram_suffix(Some(0), 0), " GiB");
+    let bold = TextStyle::new(Face::Bold, BODY.size);
+    for target in [None, Some(128 * gib)] {
+        let suffix = vram_suffix(target, 128 * gib);
+        let width = measure("VRAM used", bold) + measure("128.0", bold) + measure(&suffix, BODY);
+        assert!(width + 8.0 <= BAR.width, "VRAM row needs {width} pixels");
+    }
+}
+
 fn vram(c: &mut Canvas, t: &Theme, memory: &Vram, zh: bool) {
     card(c, t, VRAM, zh);
     let y = VRAM.y + 24.0;
@@ -219,18 +253,19 @@ fn vram(c: &mut Canvas, t: &Theme, memory: &Vram, zh: bool) {
         c,
         BAR.x,
         y,
-        "VRAM in use",
+        if zh { "当前显存占用" } else { "VRAM used" },
         bold,
         t.fg,
     );
     let gb = |bytes: u64| bytes as f64 / 1_073_741_824.0;
-    let limit = memory.target.unwrap_or(memory.budget);
-    let suffix = if limit == 0 {
-        " GB".into()
-    } else if zh {
-        format!(" / {:.1} GB", gb(limit))
+    let suffix = if zh {
+        match memory.target {
+            Some(n) if n > 0 => format!(" / {:.1} GB 目标", gb(n)),
+            _ if memory.budget > 0 => format!(" / {:.1} GB 预算", gb(memory.budget)),
+            _ => " GB".into(),
+        }
     } else {
-        format!(" of {:.1} GB", gb(limit))
+        vram_suffix(memory.target, memory.budget)
     };
     let x = BAR.right() - measure(&suffix, BODY);
     let used = format!("{:.1}", gb(memory.used));
@@ -286,7 +321,7 @@ fn footer(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let style = TextStyle::new(Face::SemiBold, 14.0);
     let y = FOOT.center().y;
     let ver_label = if is_zh(view) {
-        format!("JiangChe {}", view.version)
+        format!("江彻 GTA VI · {}", view.version)
     } else {
         format!("VODKA {}", view.version)
     };

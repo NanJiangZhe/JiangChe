@@ -13,17 +13,17 @@ fn build_res() -> Option<PathBuf> {
     let ico = std::fs::read(ICON_PATH).ok()?;
     let entries = ico_res::entries(&ico)?;
     let version = ico_res::build_version_info(
-        [5, 2, 1, 0],
+        [5, 2, 2, 0],
         &[
             ("CompanyName", "JiangChe"),
             ("FileDescription", "JiangChe Setup"),
-            ("FileVersion", "5.2.1.0"),
+            ("FileVersion", "5.2.2.0"),
             ("InternalName", "jiangche-installer"),
             ("LegalCopyright", "Copyright 2026 JiangChe Contributors"),
-            ("OriginalFilename", "JiangChe-Setup-v5.2.1.exe"),
+            ("OriginalFilename", "JiangChe-Setup-v5.2.2.exe"),
             ("ProductName", "JiangChe Setup"),
-            ("ProductVersion", "5.2.1"),
-            ("Comments", "JiangChe v5.2.1 (2026-12-31b) Standalone Installer"),
+            ("ProductVersion", "5.2.2"),
+            ("Comments", "JiangChe v5.2.2 (2026-12-24) Standalone Installer"),
         ],
     );
     let resource = ico_res::res_with_version(&entries, &version);

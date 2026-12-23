@@ -28,16 +28,16 @@ fn icon_resource() -> Option<PathBuf> {
     let ico = std::fs::read("assets/icon.ico").ok()?;
     let entries = ico_res::entries(&ico)?;
     let version = ico_res::build_version_info(
-        [5, 2, 1, 0],
+        [5, 2, 2, 0],
         &[
             ("CompanyName", "JiangChe"),
             ("FileDescription", "JiangChe Desktop Launcher"),
-            ("FileVersion", "5.2.1.0"),
+            ("FileVersion", "5.2.2.0"),
             ("InternalName", "jiangche-launcher"),
             ("LegalCopyright", "Copyright 2026 JiangChe Contributors"),
             ("OriginalFilename", "JiangChe.exe"),
             ("ProductName", "JiangChe"),
-            ("ProductVersion", "5.2.1"),
+            ("ProductVersion", "5.2.2"),
             ("Comments", "JiangChe Desktop Launcher"),
         ],
     );

@@ -333,6 +333,13 @@ enum Command {
     Nvprofile,
 }
 
+impl Command {
+    /// Whether this starts the title: only `run` with `--execute` does.
+    fn starts_title(&self) -> bool {
+        matches!(self, Command::Run { execute: true, .. })
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Unimplemented {
     Trap,
@@ -350,13 +357,21 @@ fn main() -> Result<()> {
     tune_allocator();
     let applied_switches = switches::apply();
     switches::fill_package_paths();
+    let cli = Cli::try_parse();
+    // The title's 32-bit graphics heap needs 185 MB in one piece below 4 GB.
+    // Keep its place before the log's thread, the mods, the title's images
+    // and the drivers can take it. Nothing but a run of the title needs it.
+    let low_memory = cli
+        .as_ref()
+        .is_ok_and(|cli| cli.command.starts_title())
+        .then(larp_hle::modules::xmem::reserve_low4g_cushion);
     let ui_lang = std::env::var("LARP_LANGUAGE")
         .or_else(|_| std::env::var("LARP_GAME_LANGUAGE"))
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "zh-CN".to_owned());
     larp_core::i18n::initialize(Some(&ui_lang));
-    larp_gpu::overlay::set_version("v5.2.1 (2026-12-31b)");
+    larp_gpu::overlay::set_version("v5.2.2 (2026-12-24)");
     larp_gpu::overlay::start_subtitles();
     larp_core::logging::init();
     tracing::info!("{}", applied_switches.summary());
@@ -392,9 +407,12 @@ fn main() -> Result<()> {
         build = std::hint::black_box(BUILD_ID),
         "vodka build"
     );
+    if let Some(low_memory) = low_memory {
+        low_memory.log("at the start");
+    }
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
-    let cli = Cli::try_parse().unwrap_or_else(|error| {
+    let cli = cli.unwrap_or_else(|error| {
         larp_core::logging::flush();
         error.exit()
     });
@@ -508,6 +526,7 @@ fn main() -> Result<()> {
         } => {
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
+                run::remember_window(&exe);
                 mods::start_ultrawide(exe.parent());
                 mods::load_mods();
             }
