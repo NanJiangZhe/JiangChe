@@ -1926,106 +1926,76 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         explain(ui, app.settings.options.controls_mode.hint());
         ui.add_space(tokens::M);
 
-        item_heading(ui, "Native 1:1 KBM & Custom Bindings", "TrueKeys support", theme::accent());
-        toggle_row(
-            ui,
-            "Enable TKC action-level mouse & keyboard (off by default; disables F1 rebinding, uses F9 menu)",
-            &mut app.settings.options.tkc_controls,
-        );
+        item_heading(ui, "Native Keyboard & Mouse Bindings", "F1 / bindings.ini", theme::accent());
+        let bindings_ini = app
+            .effective_data_dir()
+            .map(|d| d.join("7952987A").join("bindings.ini").display().to_string())
+            .unwrap_or_else(|| "data\\7952987A\\bindings.ini".into());
         explain(
             ui,
-            "Injects mods\\tkc-controls.dll directly into native action tables (separate on-foot/vehicle/aircraft bindings). Coexists with controllers on Auto; disabled in controller-only modes.",
+            &format!(
+                "Using native VODKA KBM (single unified keymap): rebind live in F1 -> Controls or edit the active file directly: {bindings_ini}"
+            ),
         );
-        ui.add_space(tokens::S);
-        if app.settings.options.tkc_controls {
-            explain_warn(
-                ui,
-                "TKC is active: engine built-in KBM is disabled (LARP_MNK=0). F1 rebinding and bindings.ini do not apply; press F9 in-game or edit bin\\truekeys.ini.",
-            );
-            ui.add_space(tokens::XS);
-            ui.horizontal_wrapped(|ui| {
-                if widgets::pill(ui, false, "Open truekeys.ini") {
-                    if let Some(root) = crate::picker::launcher_dir() {
-                        let file = root.join("bin").join("truekeys.ini");
-                        if file.is_file() {
-                            crate::app_update::open_url(&file.display().to_string());
-                        } else {
-                            app.notice = Some(format!("Not found: {}", file.display()));
-                        }
-                    }
-                }
-            });
-        } else {
-            let bindings_ini = app
-                .effective_data_dir()
-                .map(|d| d.join("7952987A").join("bindings.ini").display().to_string())
-                .unwrap_or_else(|| "data\\7952987A\\bindings.ini".into());
-            explain(
-                ui,
-                &format!(
-                    "Using native VODKA KBM (single unified keymap): rebind live in F1 -> Controls or edit the active file directly: {bindings_ini}"
-                ),
-            );
-            ui.add_space(tokens::XS);
-            ui.horizontal_wrapped(|ui| {
-                if widgets::pill(ui, false, "Open bindings.ini") {
-                    if let Some(root) = crate::picker::launcher_dir() {
-                        let data_dir = app
-                            .effective_data_dir()
-                            .unwrap_or_else(|| root.join("data"));
-                        let file = data_dir.join("7952987A").join("bindings.ini");
-                        if !file.is_file() {
-                            let root_b = root.join("bindings.ini");
-                            if root_b.is_file() {
-                                if let Some(p) = file.parent() {
-                                    let _ = std::fs::create_dir_all(p);
-                                }
-                                let _ = std::fs::copy(&root_b, &file);
-                            }
-                        }
-                        if file.is_file() {
-                            crate::app_update::open_url(&file.display().to_string());
-                        } else {
-                            app.notice = Some(format!("Not found: {}", file.display()));
-                        }
-                    }
-                }
-                if widgets::pill(ui, false, "Reset Default Keybinds") {
-                    if let Some(root) = crate::picker::launcher_dir() {
-                        let data_dir = app
-                            .effective_data_dir()
-                            .unwrap_or_else(|| root.join("data"));
-                        let file = data_dir.join("7952987A").join("bindings.ini");
-                        if let Some(p) = file.parent() {
-                            let _ = std::fs::create_dir_all(p);
-                        }
+        ui.add_space(tokens::XS);
+        ui.horizontal_wrapped(|ui| {
+            if widgets::pill(ui, false, "Open bindings.ini") {
+                if let Some(root) = crate::picker::launcher_dir() {
+                    let data_dir = app
+                        .effective_data_dir()
+                        .unwrap_or_else(|| root.join("data"));
+                    let file = data_dir.join("7952987A").join("bindings.ini");
+                    if !file.is_file() {
                         let root_b = root.join("bindings.ini");
-                        let res = if root_b.is_file() {
-                            std::fs::copy(&root_b, &file).map(|_| ())
-                        } else {
-                            let _ = std::fs::remove_file(&file);
-                            crate::larp_direct::push_to_larp_ini(
-                                &data_dir,
-                                &app.settings.options,
-                                app.gpu,
-                                app.settings.dlss_framegen,
-                            )
-                        };
-                        match res {
-                            Ok(()) => {
-                                app.notice = Some(
-                                    "Reset to default PC keybinds (Space jump / Shift sprint / Ctrl crouch / R reload / F vehicle / E interact)."
-                                        .to_string(),
-                                );
+                        if root_b.is_file() {
+                            if let Some(p) = file.parent() {
+                                let _ = std::fs::create_dir_all(p);
                             }
-                            Err(e) => {
-                                app.notice = Some(format!("Failed to reset keybinds: {e}"));
-                            }
+                            let _ = std::fs::copy(&root_b, &file);
+                        }
+                    }
+                    if file.is_file() {
+                        crate::app_update::open_url(&file.display().to_string());
+                    } else {
+                        app.notice = Some(format!("Not found: {}", file.display()));
+                    }
+                }
+            }
+            if widgets::pill(ui, false, "Reset Default Keybinds") {
+                if let Some(root) = crate::picker::launcher_dir() {
+                    let data_dir = app
+                        .effective_data_dir()
+                        .unwrap_or_else(|| root.join("data"));
+                    let file = data_dir.join("7952987A").join("bindings.ini");
+                    if let Some(p) = file.parent() {
+                        let _ = std::fs::create_dir_all(p);
+                    }
+                    let root_b = root.join("bindings.ini");
+                    let res = if root_b.is_file() {
+                        std::fs::copy(&root_b, &file).map(|_| ())
+                    } else {
+                        let _ = std::fs::remove_file(&file);
+                        crate::larp_direct::push_to_larp_ini(
+                            &data_dir,
+                            &app.settings.options,
+                            app.gpu,
+                            app.settings.dlss_framegen,
+                        )
+                    };
+                    match res {
+                        Ok(()) => {
+                            app.notice = Some(
+                                "Reset to default PC keybinds (Space jump / Shift sprint / Ctrl crouch / R reload / F vehicle / E interact)."
+                                    .to_string(),
+                            );
+                        }
+                        Err(e) => {
+                            app.notice = Some(format!("Failed to reset keybinds: {e}"));
                         }
                     }
                 }
-            });
-        }
+            }
+        });
         ui.add_space(tokens::M);
 
         item_heading(ui, "Comfort & Feel (synced with F1)", "Recommended defaults", theme::good());
