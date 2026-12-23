@@ -12,18 +12,18 @@ pub const COMMIT: &str = env!("JIANGCHE_VI_GIT_COMMIT");
 pub const RELEASE_NOTES: &str = "\
 JiangChe v5.2.1 (2026-12-31b) Release Notes
 
-Upgraded to VODKA v0.9.1 engine base with adaptive tuning, Raw Reflections UI lock, and keybind/process fixes (4-round PGO + Fat-LTO, shader-cache safe):
+Upgraded to VODKA v0.9.1 engine base with adaptive tuning, Raw Reflections UI lock, 250 Hz input polling fix, and keybind/process fixes (4-round PGO + Fat-LTO, shader-cache safe):
 
 Engine & Graphics
 1. Merged VODKA v0.9.1 (227 upstream commits): script guard, DirectStorage shield, and 6 updated local-shadow/road shaders.
 2. Added Raw Reflections (raw_reflections) synced with F1, strictly gated on NVIDIA RTX + DLSS + Ray Reconstruction.
 3. Bundled optional v0.9.1-rebased performance shader pack (bin\\shader-replace-perf), off by default.
 
-Tuning & Reliability
-1. Upgraded ReBAR Direct Heap (LARP_HEAP_DIRECT) to Auto/On/Off (Auto: on for NVIDIA/Intel, off for AMD to prevent TDR).
-2. Capped DirectStorage cache at 4 GB / 1024 MB on <=16 GB RAM PCs to curb paging spikes.
-3. Defaulted back to native VODKA KBM, fixed case-insensitive bindings.ini overwrite bug, and isolated F1 vs F9 remapping controls.
-4. Added stale engine process cleanup before launch to eliminate os error 32 cache and NR session lock conflicts.";
+Tuning, Input & Reliability
+1. Halved gameinput polling interval from 8ms to 4ms (250 Hz), removed title_thread pinning, and raised thread priority to THREAD_PRIORITY_ABOVE_NORMAL so saturated 6-core CPUs (95-98% load) no longer delay key-release or steering input.
+2. Upgraded ReBAR Direct Heap (LARP_HEAP_DIRECT) to Auto/On/Off (Auto: on for NVIDIA/Intel, off for AMD to prevent TDR).
+3. Capped DirectStorage cache at 4 GB / 1024 MB on <=16 GB RAM PCs to curb paging spikes.
+4. Defaulted back to native VODKA KBM, fixed case-insensitive bindings.ini overwrite bug, isolated F1 vs F9 remapping controls, and added stale engine process cleanup before launch.";
 
 /// Shared brand title for window bar and home screen.
 pub const BRAND_TITLE: &str = "JiangChe";

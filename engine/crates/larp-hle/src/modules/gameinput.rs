@@ -93,7 +93,7 @@ const DEVICES: usize = 2;
 
 /// Readings kept per device for next/previous lookups.
 const HISTORY: usize = 32;
-const POLL: Duration = Duration::from_millis(8);
+const POLL: Duration = Duration::from_millis(4);
 
 /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
 /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
@@ -2345,7 +2345,14 @@ impl Hub {
         hub.poll(&mut auto, &mut reports);
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
-            super::placement::title_thread();
+            // Keep input sampling responsive even when the 6-core CPU is saturated at 95-98%.
+            #[cfg(windows)]
+            unsafe {
+                use windows_sys::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+                };
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+            }
             loop {
                 std::thread::sleep(POLL);
                 hub.poll(&mut auto, &mut reports);

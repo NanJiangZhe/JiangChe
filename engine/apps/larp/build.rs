@@ -51,7 +51,7 @@ fn embed_icon() {
     println!("cargo:rerun-if-changed={}", ico_path.display());
     let Ok(ico) = std::fs::read(&ico_path) else { return; };
     let Some(entries) = ico_res::entries(&ico) else { return; };
-    let ver_blob = ico_res::build_version_info([5, 2, 0, 0], &[
+    let ver_blob = ico_res::build_version_info([5, 2, 1, 0], &[
         ("CompanyName", "JiangChe"), ("FileDescription", "JiangCheEngine"),
         ("FileVersion", "5.2.1.0"), ("InternalName", "JiangCheEngine.exe"),
         ("LegalCopyright", "JiangChe"), ("OriginalFilename", "JiangCheEngine.exe"),

@@ -13,7 +13,7 @@ fn build_res() -> Option<PathBuf> {
     let ico = std::fs::read(ICON_PATH).ok()?;
     let entries = ico_res::entries(&ico)?;
     let version = ico_res::build_version_info(
-        [5, 2, 0, 0],
+        [5, 2, 1, 0],
         &[
             ("CompanyName", "JiangChe"),
             ("FileDescription", "JiangChe Setup"),
