@@ -1651,6 +1651,60 @@ fn basic_texture_sharpen_card(app: &mut App, ui: &mut Ui) {
             ui,
             "Applies only to NVIDIA RTX GPUs with RT + DLSS enabled. Recommended on 12 GB+; leave off on 8 GB with frame gen.",
         );
+        ui.add_space(tokens::S);
+        let is_nvidia = app.gpu == crate::host::GpuVendor::Nvidia;
+        let dlss_active = is_nvidia
+            && options.dlss_mode != DlssMode::Off
+            && matches!(options.upscaler, UpscalerKind::Dlss | UpscalerKind::Auto);
+        let raw_reflections_ready = dlss_active && options.dlss_rr;
+        if !raw_reflections_ready && options.raw_reflections {
+            options.raw_reflections = false;
+        }
+        item_heading(
+            ui,
+            "Raw Ray-Traced Reflections (synced with F1)",
+            if !raw_reflections_ready {
+                "Requires DLSS + RR"
+            } else if options.raw_reflections {
+                "On - DLSS RR denoise"
+            } else {
+                "Off by default"
+            },
+            if !raw_reflections_ready {
+                theme::warn()
+            } else if options.raw_reflections {
+                theme::good()
+            } else {
+                theme::text_muted()
+            },
+        );
+        ui.add_enabled_ui(raw_reflections_ready, |ui| {
+            toggle_row(
+                ui,
+                "Enable Raw Reflections (skip stock reflection blur, denoise via DLSS RR)",
+                &mut options.raw_reflections,
+            );
+        });
+        if !is_nvidia {
+            explain_warn(
+                ui,
+                "Unavailable: Raw Reflections require an NVIDIA RTX GPU with DLSS Super Resolution + Ray Reconstruction.",
+            );
+        } else if !dlss_active {
+            explain_warn(
+                ui,
+                "Unavailable: enable NVIDIA DLSS Super Resolution and Ray Reconstruction above first.",
+            );
+        } else if !options.dlss_rr {
+            explain_warn(
+                ui,
+                "Unavailable: enable DLSS Ray Reconstruction above first.",
+            );
+        }
+        explain(
+            ui,
+            "Bypasses stock reflection blur so DLSS RR denoises raw RT reflections for sharper water and glass (~1.6 FPS, +201 MB VRAM on RTX 3070 1440p; falls back safely if a pass fails).",
+        );
         if options.dlss_rr && rt_tier == 2 {
             explain_warn(
                 ui,
@@ -1875,7 +1929,7 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
         item_heading(ui, "Native 1:1 KBM & Custom Bindings", "TrueKeys support", theme::accent());
         toggle_row(
             ui,
-            "Enable TKC action-level mouse & keyboard (press F9 in-game for remapping menu)",
+            "Enable TKC action-level mouse & keyboard (off by default; disables F1 rebinding, uses F9 menu)",
             &mut app.settings.options.tkc_controls,
         );
         explain(
@@ -1883,75 +1937,95 @@ fn keyboard_card(app: &mut App, ui: &mut Ui) {
             "Injects mods\\tkc-controls.dll directly into native action tables (separate on-foot/vehicle/aircraft bindings). Coexists with controllers on Auto; disabled in controller-only modes.",
         );
         ui.add_space(tokens::S);
-        let bindings_ini = app
-            .effective_data_dir()
-            .map(|d| d.join("7952987A").join("bindings.ini").display().to_string())
-            .unwrap_or_else(|| "data\\7952987A\\bindings.ini".into());
-        explain(
-            ui,
-            &format!(
-                "Native 1:1 mouse look and GTA V PC bindings are enabled by default (rebind live in F1 -> Controls). Active file: {bindings_ini}"
-            ),
-        );
-        ui.add_space(tokens::XS);
-        ui.horizontal_wrapped(|ui| {
-            if widgets::pill(ui, false, "Open bindings.ini") {
-                if let Some(root) = crate::picker::launcher_dir() {
-                    let data_dir = app
-                        .effective_data_dir()
-                        .unwrap_or_else(|| root.join("data"));
-                    let file = data_dir.join("7952987A").join("bindings.ini");
-                    if !file.is_file() {
-                        let root_b = root.join("bindings.ini");
-                        if root_b.is_file() {
-                            if let Some(p) = file.parent() {
-                                let _ = std::fs::create_dir_all(p);
+        if app.settings.options.tkc_controls {
+            explain_warn(
+                ui,
+                "TKC is active: engine built-in KBM is disabled (LARP_MNK=0). F1 rebinding and bindings.ini do not apply; press F9 in-game or edit bin\\truekeys.ini.",
+            );
+            ui.add_space(tokens::XS);
+            ui.horizontal_wrapped(|ui| {
+                if widgets::pill(ui, false, "Open truekeys.ini") {
+                    if let Some(root) = crate::picker::launcher_dir() {
+                        let file = root.join("bin").join("truekeys.ini");
+                        if file.is_file() {
+                            crate::app_update::open_url(&file.display().to_string());
+                        } else {
+                            app.notice = Some(format!("Not found: {}", file.display()));
+                        }
+                    }
+                }
+            });
+        } else {
+            let bindings_ini = app
+                .effective_data_dir()
+                .map(|d| d.join("7952987A").join("bindings.ini").display().to_string())
+                .unwrap_or_else(|| "data\\7952987A\\bindings.ini".into());
+            explain(
+                ui,
+                &format!(
+                    "Using native VODKA KBM (single unified keymap): rebind live in F1 -> Controls or edit the active file directly: {bindings_ini}"
+                ),
+            );
+            ui.add_space(tokens::XS);
+            ui.horizontal_wrapped(|ui| {
+                if widgets::pill(ui, false, "Open bindings.ini") {
+                    if let Some(root) = crate::picker::launcher_dir() {
+                        let data_dir = app
+                            .effective_data_dir()
+                            .unwrap_or_else(|| root.join("data"));
+                        let file = data_dir.join("7952987A").join("bindings.ini");
+                        if !file.is_file() {
+                            let root_b = root.join("bindings.ini");
+                            if root_b.is_file() {
+                                if let Some(p) = file.parent() {
+                                    let _ = std::fs::create_dir_all(p);
+                                }
+                                let _ = std::fs::copy(&root_b, &file);
                             }
-                            let _ = std::fs::copy(&root_b, &file);
                         }
-                    }
-                    if file.is_file() {
-                        crate::app_update::open_url(&file.display().to_string());
-                    } else {
-                        app.notice = Some(format!("Not found: {}", file.display()));
-                    }
-                }
-            }
-            if widgets::pill(ui, false, "Reset Default Keybinds") {
-                if let Some(root) = crate::picker::launcher_dir() {
-                    let data_dir = app
-                        .effective_data_dir()
-                        .unwrap_or_else(|| root.join("data"));
-                    let file = data_dir.join("7952987A").join("bindings.ini");
-                    if let Some(p) = file.parent() {
-                        let _ = std::fs::create_dir_all(p);
-                    }
-                    let root_b = root.join("bindings.ini");
-                    let res = if root_b.is_file() {
-                        std::fs::copy(&root_b, &file).map(|_| ())
-                    } else {
-                        let _ = std::fs::remove_file(&file);
-                        crate::larp_direct::push_to_larp_ini(
-                            &data_dir,
-                            &app.settings.options,
-                            app.gpu,
-                            app.settings.dlss_framegen,
-                        )
-                    };
-                    match res {
-                        Ok(()) => {
-                            app.notice = Some(
-                                "Reset to default GTA V PC keybinds (Space jump / Shift sprint / Ctrl crouch / R reload / F vehicle / E interact)."
-                                    .to_string(),
-                            );
-                        }
-                        Err(e) => {
-                            app.notice = Some(format!("Failed to reset keybinds: {e}"));
+                        if file.is_file() {
+                            crate::app_update::open_url(&file.display().to_string());
+                        } else {
+                            app.notice = Some(format!("Not found: {}", file.display()));
                         }
                     }
                 }
-            }
-        });
+                if widgets::pill(ui, false, "Reset Default Keybinds") {
+                    if let Some(root) = crate::picker::launcher_dir() {
+                        let data_dir = app
+                            .effective_data_dir()
+                            .unwrap_or_else(|| root.join("data"));
+                        let file = data_dir.join("7952987A").join("bindings.ini");
+                        if let Some(p) = file.parent() {
+                            let _ = std::fs::create_dir_all(p);
+                        }
+                        let root_b = root.join("bindings.ini");
+                        let res = if root_b.is_file() {
+                            std::fs::copy(&root_b, &file).map(|_| ())
+                        } else {
+                            let _ = std::fs::remove_file(&file);
+                            crate::larp_direct::push_to_larp_ini(
+                                &data_dir,
+                                &app.settings.options,
+                                app.gpu,
+                                app.settings.dlss_framegen,
+                            )
+                        };
+                        match res {
+                            Ok(()) => {
+                                app.notice = Some(
+                                    "Reset to default PC keybinds (Space jump / Shift sprint / Ctrl crouch / R reload / F vehicle / E interact)."
+                                        .to_string(),
+                                );
+                            }
+                            Err(e) => {
+                                app.notice = Some(format!("Failed to reset keybinds: {e}"));
+                            }
+                        }
+                    }
+                }
+            });
+        }
         ui.add_space(tokens::M);
 
         item_heading(ui, "Comfort & Feel (synced with F1)", "Recommended defaults", theme::good());
@@ -2391,7 +2465,18 @@ fn paths_card(app: &mut App, ui: &mut Ui) {
             if widgets::pill(ui, false, "Open Launcher Logs") {
                 app.open_launcher_log_dir();
             }
-            if widgets::pill(ui, false, "Open bindings.ini") {
+            if app.settings.options.tkc_controls {
+                if widgets::pill(ui, false, "Open truekeys.ini") {
+                    if let Some(root) = crate::picker::launcher_dir() {
+                        let file = root.join("bin").join("truekeys.ini");
+                        if file.is_file() {
+                            crate::app_update::open_url(&file.display().to_string());
+                        } else {
+                            app.notice = Some(format!("Not found: {}", file.display()));
+                        }
+                    }
+                }
+            } else if widgets::pill(ui, false, "Open bindings.ini") {
                 if let Some(root) = crate::picker::launcher_dir() {
                     let data_dir = app
                         .effective_data_dir()
@@ -2981,14 +3066,41 @@ fn safety_and_startup_card(app: &mut App, ui: &mut Ui) {
             "Ultra RT Preset sets Series X + Full textures + Quality upscaler + zero culling + Grass LOD 1.5 + RT shadows/BVH Ultra+ (RR on NVIDIA) with sharpening/Mip Bias off to prevent clothing shimmer.",
         );
         ui.add_space(tokens::S);
-        toggle_row(
+        item_heading(
             ui,
-            "Direct ReBAR VRAM Writes (LARP_HEAP_DIRECT, Win11 24H2+ & ReBAR req.)",
-            &mut app.settings.options.heap_direct,
+            "Direct ReBAR VRAM Writes (LARP_HEAP_DIRECT)",
+            match app.settings.options.heap_direct_mode {
+                crate::options::HeapDirectMode::Auto => "Auto - recommended",
+                crate::options::HeapDirectMode::On => "Force On",
+                crate::options::HeapDirectMode::Off => "Force Off",
+            },
+            theme::good(),
+        );
+        pills(
+            ui,
+            &mut app.settings.options.heap_direct_mode,
+            &crate::options::HeapDirectMode::ALL,
+            crate::options::HeapDirectMode::label,
         );
         explain(
             ui,
-            "Off by default. Writes directly through PCIe BAR to reduce copy-queue stalls; safely falls back if unsupported.",
+            "Auto enables direct writes on NVIDIA/Intel GPUs to cut CPU prep latency while keeping AMD off to prevent TDR. Falls back safely if unsupported.",
+        );
+        ui.add_space(tokens::S);
+        item_heading(
+            ui,
+            "Performance Shader Pack (shader-replace-perf)",
+            if app.settings.options.perf_shader_pack { "On - perf pack" } else { "Off - stock shaders" },
+            if app.settings.options.perf_shader_pack { theme::good() } else { theme::text_muted() },
+        );
+        toggle_row(
+            ui,
+            "Enable VODKA v0.9.1 rebased performance shader pack (bin\\shader-replace-perf)",
+            &mut app.settings.options.perf_shader_pack,
+        );
+        explain(
+            ui,
+            "Lightly trims shadow, volumetric, and water shader cost while keeping all v0.9.1 local-shadow fixes. Disable anytime if visuals look unexpected.",
         );
     });
 }

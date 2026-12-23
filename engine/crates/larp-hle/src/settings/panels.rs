@@ -71,6 +71,8 @@ pub(super) fn apply(def: &Setting, value: Option<f64>) {
     });
     let percent = (value * 100.0).round() as u32;
     match def.key {
+        "menu_key" => crate::modules::gameinput::set_menu_key(value as u8),
+        "first_person_key" => crate::modules::gameinput::set_first_person_key(value as u8),
         "panel_key" => {
             // Never occupy F9 (0x78): reserved for TKC and WorldSmith.
             let vk = if value as u8 == 0x78 { 0 } else { value as u8 };

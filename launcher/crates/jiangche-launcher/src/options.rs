@@ -10,6 +10,28 @@ use serde::{Deserialize, Serialize};
 
 use crate::env::Pair;
 
+/// Three-state ReBAR Direct Heap policy (`LARP_HEAP_DIRECT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeapDirectMode {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl HeapDirectMode {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::On, Self::Off];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto (NV/Intel On, AMD Off)",
+            Self::On => "Force On",
+            Self::Off => "Force Off",
+        }
+    }
+}
+
 pub const DISPLAY_MODE: &str = "VICTORY_DISPLAY_MODE";
 /// Output size for upstream `play --res 1440`. If unset, derives from monitor aspect ratio (32:9 -> 5120x1440).
 pub const NATIVE_SIZE: &str = "VICTORY_NATIVE_SIZE";
@@ -2606,9 +2628,18 @@ pub struct LaunchOptions {
     /// Small-object cull threshold (`settings.ini: small_cull_threshold`, ""=default, "0"/"0.5"/"1"/"2"/"4").
     #[serde(default)]
     pub small_cull_threshold: String,
-    /// Direct ReBAR VRAM writes (`LARP_HEAP_DIRECT=1`, off by default; requires Win11 24H2+ and ReBAR).
+    /// Direct ReBAR VRAM writes (legacy boolean kept for serde compatibility; runtime uses `heap_direct_mode`).
     #[serde(default)]
     pub heap_direct: bool,
+    /// Three-state ReBAR Direct Heap policy (Auto: on for NVIDIA/Intel, off for AMD to prevent TDR).
+    #[serde(default)]
+    pub heap_direct_mode: HeapDirectMode,
+    /// VODKA v0.9.1 raw ray-traced reflections (`settings.ini: raw_reflections`, NVIDIA RTX + DLSS RR required).
+    #[serde(default)]
+    pub raw_reflections: bool,
+    /// Optional performance shader pack (`bin\shader-replace-perf`, off by default).
+    #[serde(default)]
+    pub perf_shader_pack: bool,
 }
 
 fn default_true_opt() -> bool {
@@ -2790,6 +2821,9 @@ impl Default for LaunchOptions {
             stretch: false,
             small_cull_threshold: String::new(),
             heap_direct: false,
+            heap_direct_mode: HeapDirectMode::Auto,
+            raw_reflections: false,
+            perf_shader_pack: false,
         }
     }
 }

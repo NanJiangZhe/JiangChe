@@ -2431,6 +2431,50 @@ fn startup_hold(adaptive: bool, warm: impl FnOnce(), clamp: impl FnOnce()) {
     clamp();
 }
 
+/// How long the driver's cache is being checked at startup, for the line at
+/// the top. The queue is empty then, so nothing else says what the title
+/// waits for, which can be a minute. A check of a moment is not shown.
+#[derive(Default)]
+struct CacheCheck {
+    since: Option<Instant>,
+    shown: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CacheLine {
+    None,
+    /// Shown already, with the same second.
+    Stays,
+    Show(u64),
+    Ended,
+}
+
+impl CacheCheck {
+    const FROM: Duration = Duration::from_secs(1);
+
+    fn tick(&mut self, checking: bool, now: Instant) -> CacheLine {
+        if !checking {
+            self.since = None;
+            return if self.shown.take().is_some() { CacheLine::Ended } else { CacheLine::None };
+        }
+        let elapsed = now.saturating_duration_since(*self.since.get_or_insert(now));
+        if elapsed < Self::FROM {
+            return CacheLine::None;
+        }
+        let s = elapsed.as_secs();
+        if self.shown.replace(s) == Some(s) { CacheLine::Stays } else { CacheLine::Show(s) }
+    }
+}
+
+fn cache_check_panel(s: u64) -> larp_overlay::Notice {
+    larp_overlay::Notice::Progress {
+        headline: "Checking the driver's shader cache".into(),
+        detail: Some(format!("{}:{:02}, this can take over a minute", s / 60, s % 60)),
+        done: None,
+        warning: None,
+    }
+}
+
 /// Include both the title's creation calls and the subsequent host wait in
 /// the first cache check, even if the initial menu queue drained earlier.
 pub fn with_render_phase_preloads<R>(create_and_wait: impl FnOnce() -> R) -> R {
@@ -2438,6 +2482,9 @@ pub fn with_render_phase_preloads<R>(create_and_wait: impl FnOnce() -> R) -> R {
         let result = create_and_wait();
         static WARM: std::sync::Once = std::sync::Once::new();
         WARM.call_once(|| {
+            if let Some(dir) = super::blobs::dir() {
+                drivercache::list_files_in(dir);
+            }
             startup_hold(
                 drivercache::adaptive(),
                 || drivercache::warm_at_startup(|| crate::indirect::own_pipeline().is_some()),
@@ -4753,6 +4800,28 @@ mod tests {
     }
 
     #[test]
+    fn the_cache_check_has_a_timed_line_of_its_own() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut check = CacheCheck::default();
+        assert_eq!(check.tick(false, at(0)), CacheLine::None);
+        // Over in a moment: no line, so none to take away.
+        assert_eq!(check.tick(true, at(0)), CacheLine::None);
+        assert_eq!(check.tick(true, at(750)), CacheLine::None);
+        assert_eq!(check.tick(false, at(1_000)), CacheLine::None);
+        // Counted from its own start, once a second.
+        assert_eq!(check.tick(true, at(5_000)), CacheLine::None);
+        assert_eq!(check.tick(true, at(6_000)), CacheLine::Show(1));
+        assert_eq!(check.tick(true, at(6_250)), CacheLine::Stays);
+        assert_eq!(check.tick(true, at(72_000)), CacheLine::Show(67));
+        assert_eq!(check.tick(false, at(72_250)), CacheLine::Ended);
+        assert_eq!(check.tick(false, at(72_500)), CacheLine::None);
+        assert!(matches!(cache_check_panel(67), larp_overlay::Notice::Progress {
+            detail: Some(detail), done: None, warning: None, ..
+        } if detail.starts_with("1:07")));
+    }
+
+    #[test]
     fn watchdog_covers_both_the_scan_and_a_live_driver_probe() {
         assert!(!cache_needs_watchdog(false, false));
         assert!(cache_needs_watchdog(true, false));
@@ -5617,6 +5686,80 @@ mod tests {
             unreplaced: OnceLock::new(),
             quad: OnceLock::new(),
         })
+    }
+
+    /// The bundled road program with its real container, one cache for all
+    /// three starts: Sharp uses the replacement, Off the translation, Sharp
+    /// again the replacement. In each, threads that make the first programs of
+    /// the run at once all get the same choice, a draw with a quad sample mask
+    /// gets the translation's variant and the next one the base program again.
+    #[test]
+    #[ignore = "set VODKA_ROAD_CDXIL to the title's d4f7cbbbf181e452 container and LARP_SHADER_REPLACE to the built folder"]
+    fn packaged_road_switches_by_sharpness_and_quad_mask_with_one_cache() {
+        const CHILD: &str = "LARP_TEST_ROAD_SWITCH";
+        let dir = std::env::temp_dir().join(format!("larp-road-{}", std::process::id()));
+        let Ok(sharpness) = std::env::var(CHILD) else {
+            let digests: Vec<String> = ["0", "2", "0"].iter().map(|sharpness| {
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", std::thread::current().name().unwrap(), "--nocapture", "--ignored"])
+                    .env(CHILD, sharpness)
+                    .env("LARP_TEST_ROAD_CACHE", &dir)
+                    .env_remove("LARP_MIP_BIAS")
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+                assert!(
+                    output.status.success() && stdout.contains("1 passed;"),
+                    "{sharpness}: {stdout}{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                stdout.lines().find_map(|l| l.split_once("ROAD ")).unwrap().1.to_owned()
+            }).collect();
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(digests[0], digests[2]);
+            let (sharp, off) = (digests[0].split_once(' ').unwrap(), digests[1].split_once(' ').unwrap());
+            assert_ne!(sharp.0, off.0);
+            assert_eq!(sharp.1, off.1, "the quad mask variant is the translation's in both");
+            return;
+        };
+        let sharp = sharpness == "0";
+        crate::shader_cache::use_shader_cache(std::env::var_os("LARP_TEST_ROAD_CACHE").unwrap().into());
+        crate::shader_replace::open().unwrap();
+        crate::sampler::ask_texture_sharpness(sharpness.parse().unwrap());
+        let bytes = std::fs::read(std::env::var_os("VODKA_ROAD_CDXIL").unwrap()).unwrap();
+        // The first lookups of the process, while one of them probes the card.
+        assert_eq!(larp_shader::emit::view_heap_limit(), 0);
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let shader = super::super::Shader {
+                        stage: "pixel",
+                        hash: "d4f7cbbbf181e452".to_owned(),
+                        cull: false,
+                        container: bytes.clone(),
+                        builder_spilled: Default::default(),
+                        translated: Default::default(),
+                        compile_started: Default::default(),
+                        unreplaced: Default::default(),
+                        quad: Default::default(),
+                    };
+                    start.wait();
+                    assert_eq!(shader.translated().unwrap().replaced, sharp);
+                });
+            }
+        });
+        let shader = super::super::shader("pixel", &bytes);
+        assert_eq!(shader.hash, "d4f7cbbbf181e452");
+        let digest = |quad| blake3::hash(&shader.dxil_bytes(quad, false).unwrap()).to_hex().to_string();
+        let base = digest(false);
+        assert_eq!(shader.translated().unwrap().replaced, sharp);
+        let quad = digest(true);
+        assert!(!shader.quad_translated().unwrap().replaced);
+        assert_ne!(base, quad);
+        assert_eq!(digest(false), base);
+        assert_eq!(shader.translated().unwrap().replaced, sharp);
+        println!("ROAD {base} {quad}");
     }
 
     #[test]

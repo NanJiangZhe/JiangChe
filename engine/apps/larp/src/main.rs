@@ -224,6 +224,9 @@ enum Command {
         /// Measure original translations without loading replacements or a device.
         #[arg(long, requires = "profile", conflicts_with_all = ["pipelines", "list"])]
         digests: Option<PathBuf>,
+        /// Compare every retained value placement symbolically and report undecided forms.
+        #[arg(long, requires = "digests")]
+        check_placement: bool,
         #[arg(long, requires = "digests", conflicts_with_all = ["pipelines", "list"])]
         profile: Option<String>,
         #[arg(long, hide = true, requires = "digests")]
@@ -353,7 +356,7 @@ fn main() -> Result<()> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "zh-CN".to_owned());
     larp_core::i18n::initialize(Some(&ui_lang));
-    larp_gpu::overlay::set_version("v5.2.0 (2026-12-31a)");
+    larp_gpu::overlay::set_version("v5.2.1 (2026-12-31b)");
     larp_gpu::overlay::start_subtitles();
     larp_core::logging::init();
     tracing::info!("{}", applied_switches.summary());
@@ -432,6 +435,7 @@ fn main() -> Result<()> {
             pipelines,
             list,
             jobs,
+            check_placement,
         } => {
             if let (Some(out), Some(profile)) = (digests, profile) {
                 let options = translate::digests::CollectOptions {
@@ -442,6 +446,7 @@ fn main() -> Result<()> {
                     }),
                     promoted_only,
                     reverse,
+                    check_placement,
                 };
                 return translate::digests::run(paths, &out, &profile, options);
             }

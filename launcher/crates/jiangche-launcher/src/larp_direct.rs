@@ -586,11 +586,11 @@ pub fn write_larp_switches(
     }
     // Fixed base switches (aligned with VODKA v0.7.7 defaults; avoid forcing LARP_PRIORITY_BOOST=keep).
     lines.push("LARP_DENORMALS=flush".to_string());
-    // 16 GB RAM or less: cap BCPack at 8 GB and ZLIB at 4096 MB to stay within safe memory headroom.
-    let dstorage_gb = if hw.ram_gb > 0 && hw.ram_gb <= 16 { 8 } else { 16 };
+    // 16 GB RAM or less: cap BCPack at 4 GB and ZLIB at 1024 MB to prevent paging spikes.
+    let dstorage_gb = if hw.ram_gb > 0 && hw.ram_gb <= 16 { 4 } else { 16 };
     lines.push(format!("LARP_DSTORAGE_CACHE_GB={dstorage_gb}"));
     if hw.ram_gb > 0 && hw.ram_gb <= 16 {
-        lines.push("LARP_DSTORAGE_ZLIB_CAP_MB=4096".to_string());
+        lines.push("LARP_DSTORAGE_ZLIB_CAP_MB=1024".to_string());
     }
     // Keep VODKA v0.7.7 defaults: do not force LARP_COPY_SLAB_BUDGET=1 or LARP_PIPELINE_WAIT_MS=8.
     let _ = rec.pipeline_wait_ms;
@@ -632,8 +632,19 @@ pub fn write_larp_switches(
     if options.disable_alias_share {
         lines.push("LARP_ALIAS_SHARE=0".to_string());
     }
-    // Explicitly pass LARP_HEAP_DIRECT=0/1 to avoid AMD Win11 24H2 + ReBAR queue hang / TDR.
-    lines.push(format!("LARP_HEAP_DIRECT={}", if options.heap_direct { 1 } else { 0 }));
+    // Three-state ReBAR Direct Heap policy (Auto: on for NVIDIA/Intel, off for AMD to prevent TDR).
+    let heap_direct_on = match options.heap_direct_mode {
+        crate::options::HeapDirectMode::Auto => hw.gpu_vendor != GpuVendor::Amd,
+        crate::options::HeapDirectMode::On => true,
+        crate::options::HeapDirectMode::Off => false,
+    };
+    lines.push(format!("LARP_HEAP_DIRECT={}", if heap_direct_on { 1 } else { 0 }));
+
+    // Optional performance shader pack (rebased onto VODKA v0.9.1 in bin\shader-replace-perf).
+    let perf_shader_dir = bin.join("shader-replace-perf");
+    if options.perf_shader_pack && perf_shader_dir.is_dir() {
+        lines.push(format!("!LARP_SHADER_REPLACE={}", perf_shader_dir.display()));
+    }
 
     // 3-tier RT switch:
     // 0 = Route A: skip 31 heavy RT shadow passes (keep reflections, RTGI, and DEFRAG_SCAN)
@@ -1018,6 +1029,17 @@ pub fn pull_from_larp_ini(data_dir: &Path, options: &mut LaunchOptions) -> bool 
             let on = matches!(rr.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true");
             if options.dlss_rr != on {
                 options.dlss_rr = on;
+                changed = true;
+            }
+        }
+        if let Some(raw_r) = map.get("raw_reflections") {
+            let parsed = match raw_r.trim().to_ascii_lowercase().as_str() {
+                "on" | "1" | "true" => Some(true),
+                "off" | "0" | "false" | "default" => Some(false),
+                _ => None,
+            };
+            if let Some(on) = parsed && options.raw_reflections != on {
+                options.raw_reflections = on;
                 changed = true;
             }
         }
@@ -1843,6 +1865,15 @@ fn collect_larp_ini_maps(
         "0" | "0.5" | "1" | "2" | "4" => options.small_cull_threshold.trim(),
         _ => "default",
     };
+    updates.insert(
+        "raw_reflections",
+        if is_nvidia && eff_upscaler == "dlss" && options.dlss_rr && options.raw_reflections {
+            "on"
+        } else {
+            "off"
+        }
+        .to_string(),
+    );
     updates.insert("small_cull_threshold", sct_clean.to_string());
     // Do not bulk-reset the 59 advanced quality keys; respect in-game F1 tweaks.
 
@@ -2110,13 +2141,13 @@ fn sync_controls_ini_options(data_dir: &Path, options: &LaunchOptions) -> std::i
                 .is_some_and(|v| v.eq_ignore_ascii_case("Ctrl"));
         let is_poisoned_by_old_controls = bmap
             .get("a")
-            .is_some_and(|v| v.eq_ignore_ascii_case("SPACE, ENTER"))
+            .is_some_and(|v| v.trim() == "SPACE, ENTER")
             && bmap
                 .get("b")
-                .is_some_and(|v| v.eq_ignore_ascii_case("CTRL, BACKSPACE"))
+                .is_some_and(|v| v.trim() == "CTRL, BACKSPACE")
             && bmap
                 .get("ls")
-                .is_some_and(|v| v.eq_ignore_ascii_case("SHIFT"));
+                .is_some_and(|v| v.trim() == "SHIFT");
         if is_legacy_auto_layout || is_poisoned_by_old_controls {
             bind_updates.insert("AutoPadLayout", "0".to_string());
             bind_updates.insert("A", "Space, Enter".to_string());

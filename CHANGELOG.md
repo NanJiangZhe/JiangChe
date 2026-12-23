@@ -1,5 +1,23 @@
 # Changelog
 
+## v5.2.1 (2026-12-31b)
+
+Upgraded to VODKA v0.9.1 engine base with adaptive hardware tuning, Raw Reflections UI gating, optional performance shader pack, and keybind/process reliability fixes (4-round Fat-LTO PGO, shader-cache safe).
+
+### Engine & Graphics
+
+- **VODKA v0.9.1 merge (227 upstream commits)**: Script guard, DirectStorage shield, target-view reset, cull-first scheduling, and 6 updated local-shadow / road replacement shaders.
+- **Mip & streaming optimizations**: Lock-free upload readback (PR #4448), AVX2 non-temporal streaming loads (PR #4969, `LARP_MIPS_AVX2_STREAM`), and early background CPU mip recording (`LARP_MIP_EARLY`).
+- **Raw Reflections (`raw_reflections`)**: Synced bidirectionally via `settings.ini` and strictly gated on NVIDIA RTX + DLSS Super Resolution + Ray Reconstruction.
+- **Optional performance shader pack (`bin\shader-replace-perf`)**: Rebased cleanly onto v0.9.1 (all 197 compiled DXIL files match); disabled by default.
+
+### Launcher & Reliability
+
+- **Three-state ReBAR Direct Heap (`LARP_HEAP_DIRECT`)**: `Auto` enables direct writes on NVIDIA/Intel (cuts `prep_ms` significantly in testing) while keeping AMD off to prevent TDR.
+- **16 GB RAM DirectStorage cap**: Automatically tightens BCPack/ZLIB caps to `4 GB / 1024 MB` on <=16 GB RAM systems to reduce paging spikes.
+- **Unified native keybinds**: Bumped config schema to `8` (defaults back to native VODKA KBM so F1 and `bindings.ini` remapping work), fixed case-insensitive `bindings.ini` overwrite bug, and separated F1 (`bindings.ini`) vs F9 (`truekeys.ini`) UI controls.
+- **Stale process cleanup**: Automatically terminates leftover `JiangCheEngine.exe` / `JiangCheVI.exe` / `larp.exe` processes before launch to prevent `os error 32` cache and NR session lock conflicts.
+
 ## v5.2.0 (2026-12-31a)
 
 Upgraded to VODKA v0.9.0 engine base with 6 source-verified fixes, crash guards, 4-round Fat-LTO PGO, and a pure open-source launcher layout.

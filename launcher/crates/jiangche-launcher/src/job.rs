@@ -225,9 +225,41 @@ fn run_steps(steps: Vec<Step>, tx: &Sender<Event>, cancel: &AtomicBool) -> Event
     Event::Finished(0)
 }
 
+/// Clean up any stale engine process left behind by a hang or crash so the new instance
+/// does not hit `os error 32` on DirectStorage cache or session lock files.
+fn cleanup_stale_game_processes(tx: &Sender<Event>) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut killed_any = false;
+        for name in ["JiangCheEngine.exe", "JiangCheVI.exe", "larp.exe"] {
+            if let Ok(status) = Command::new("taskkill")
+                .args(["/F", "/T", "/IM", name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                && status.success()
+            {
+                killed_any = true;
+            }
+        }
+        if killed_any {
+            let _ = tx.send(Event::Line(
+                "Cleaned up stale engine process to release DirectStorage cache and session locks.".to_string(),
+            ));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = tx;
+}
+
 /// Starts the game detached and waits for it to be up. Its output goes to `log`, which the
 /// window shows; a game that ends at once reports its exit code.
 fn run_detached(command: Command, log: PathBuf, tx: &Sender<Event>) -> Result<Event, String> {
+    cleanup_stale_game_processes(tx);
     let _ = tx.send(Event::Line(format!("Game log: {}", log.display())));
     let mut child = detached::spawn_game(command, &log).map_err(|e| e.to_string())?;
     match detached::wait_until_up(&mut child, detached::UP_WAIT).map_err(|e| e.to_string())? {

@@ -21,7 +21,8 @@ use crate::session::Settings;
 /// 5 (v5.0.4 redesign): one-time migration to Apple Studio light frosted look (`light_mode = true`, `glass_opacity = 0.80`); dark mode still toggleable top-right.
 /// 6 (v5.0.5): TKC native action-level keyboard & mouse enabled by default (`tkc_controls = true`, F9 menu in-game; auto-yields to pure gamepad/DualSense).
 /// 7 (v5.0.7): 16x anisotropic filtering enabled (`aniso_16 = true`) and excessive sharpening disabled (`sharpen = Off`) by default.
-pub const SCHEMA: u32 = 7;
+/// 8 (v5.2.1): default back to native VODKA keyboard & mouse (`tkc_controls = false`) so F1 and bindings.ini remapping work out of the box.
+pub const SCHEMA: u32 = 8;
 
 /// Default background music volume. 15% keeps startup playback gentle.
 fn default_music_volume() -> f32 {
@@ -175,6 +176,10 @@ impl Stored {
             // v5.0.7 one-time migration: enable 16x anisotropic filtering and disable excessive sharpening by default.
             options.aniso_16 = true;
             options.sharpen = crate::options::Sharpen::Off;
+        }
+        if self.schema < 8 {
+            // One-time migration: default back to native VODKA KBM so F1 & bindings.ini rebinding work.
+            options.tkc_controls = false;
         }
         let trainer_mode = self.trainer_mode.unwrap_or(if self.mods_enabled {
             crate::mods::TrainerMode::Ghst

@@ -491,17 +491,32 @@ fn class_of(len: usize) -> Option<(usize, usize)> {
 /// Blocks given back, by class (their addresses), and their bytes.
 struct Pool {
     free: [Vec<usize>; POOL_CLASSES],
+    /// Prefix that has stayed free throughout the current sampling window.
+    /// A take pops from the end. Returns never extend this prefix.
+    untouched: [usize; POOL_CLASSES],
+    /// Prefix that also survived the previous window, before any takes
+    /// this window. Only the intersection of both prefixes can be freed.
+    idle: [usize; POOL_CLASSES],
+    ticks_left: u8,
     bytes: usize,
 }
 
 impl Pool {
     const fn new() -> Pool {
-        Pool { free: [const { Vec::new() }; POOL_CLASSES], bytes: 0 }
+        Pool {
+            free: [const { Vec::new() }; POOL_CLASSES],
+            untouched: [0; POOL_CLASSES],
+            idle: [0; POOL_CLASSES],
+            ticks_left: 0,
+            bytes: 0,
+        }
     }
 
     /// A block of `class` given back before.
     fn take(&mut self, class: usize, cap: usize) -> Option<usize> {
-        let at = self.free.get_mut(class)?.pop()?;
+        let free = self.free.get_mut(class)?;
+        let at = free.pop()?;
+        self.untouched[class] = self.untouched[class].min(free.len());
         self.bytes -= cap;
         Some(at)
     }
@@ -517,9 +532,78 @@ impl Pool {
         self.bytes += cap;
         true
     }
+
+    fn retire_idle(&mut self, retired: &mut [usize]) -> Option<(usize, usize)> {
+        // Allow three pressure ticks for a burst to recur. The first tick
+        // only records the free lists. A busy pool skips the tick entirely.
+        if self.ticks_left == 0 {
+            self.idle = self.untouched;
+            self.untouched = self.free.each_ref().map(Vec::len);
+            self.ticks_left = 3;
+        }
+        self.ticks_left -= 1;
+        for i in (0..POOL_CLASSES).rev() {
+            let available = self.idle[i].min(self.untouched[i]);
+            if available == 0 {
+                continue;
+            }
+            let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
+            let limit = ((16 << 20) / cap).max(1);
+            let count = available.min(retired.len()).min(limit);
+            retired[..count].copy_from_slice(&self.free[i][..count]);
+            self.free[i].drain(..count);
+            self.idle[i] -= count;
+            self.untouched[i] -= count;
+            self.bytes -= count * cap;
+            return Some((count, cap));
+        }
+        None
+    }
 }
 
 static POOL: Mutex<Pool> = Mutex::new(Pool::new());
+
+/// Under host RAM pressure, retire idle read blocks from the largest
+/// eligible class. Bound work on the present thread to 64 frees and
+/// 16 MiB per tick, or one block if that block alone exceeds 16 MiB.
+pub(crate) fn trim_read_pool() {
+    trim_read_pool_in(&POOL, |at, cap| {
+        crate::ram::gave(crate::ram::Source::ReadBuffers, cap as u64);
+        let layout =
+            std::alloc::Layout::from_size_align(cap, MEMORY_ALIGN).expect("a class's layout");
+        // SAFETY: for_read allocated this class with exactly this layout.
+        // Only the last Memory owner returns it, and it is out of POOL now.
+        unsafe { std::alloc::dealloc(at as *mut u8, layout) };
+    });
+}
+
+/// Bytes kept for later reads, None while the pool is busy (for the log).
+pub(crate) fn read_pool_bytes() -> Option<u64> {
+    match POOL.try_lock() {
+        Ok(pool) => Some(pool.bytes as u64),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner().bytes as u64),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+fn trim_read_pool_in(pool: &Mutex<Pool>, mut release: impl FnMut(usize, usize)) {
+    let mut retired = [0; 64];
+    let (count, cap) = {
+        let mut pool = match pool.try_lock() {
+            Ok(pool) => pool,
+            Err(std::sync::TryLockError::WouldBlock) => return,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        };
+        let Some(batch) = pool.retire_idle(&mut retired) else {
+            return;
+        };
+        batch
+    };
+    for &at in &retired[..count] {
+        release(at, cap);
+    }
+}
+
 /// Buffers given a block from the pool, and given one of their own
 /// (diagnostics).
 static POOL_HITS: AtomicU64 = AtomicU64::new(0);
@@ -691,8 +775,10 @@ pub(crate) enum Op {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Op {}
 
+use crate::host::mip_early::{Batch as UploadBatch, Ticket as UploadTicket};
+
 struct Operations {
-    ops: Vec<Op>,
+    ops: UploadBatch,
     // Parallel to just the loaded Shows, in the same critical section.
     // The host passes only handles back to sent(). Never reconstruct the
     // submitted destination from a possibly newer Record::shown.
@@ -714,7 +800,7 @@ impl Operations {
 }
 
 static OPS: Mutex<Operations> = Mutex::new(Operations {
-    ops: Vec::new(),
+    ops: UploadBatch::new(),
     loaded: VecDeque::new(),
     queued: 0,
 });
@@ -730,11 +816,21 @@ fn queue(ops: impl IntoIterator<Item = Op>) {
     OPS.lock().unwrap_or_else(|e| e.into_inner()).ops.extend(ops);
 }
 
-/// What waits for the submission about to start, in order.
+/// What waits for the submission about to start, in order, together with any
+/// early-recorded CPU upload prefix.
+pub(crate) fn take_with_early() -> (Vec<Op>, UploadTicket) {
+    let batch = {
+        let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
+        TAKEN.store(q.queued, Relaxed);
+        q.ops.take()
+    };
+    crate::host::mip_early::prepare();
+    batch
+}
+
+#[cfg(test)]
 pub(crate) fn take() -> Vec<Op> {
-    let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    TAKEN.store(q.queued, Relaxed);
-    std::mem::take(&mut q.ops)
+    take_with_early().0
 }
 
 /// The record of `handle`, or the premise its use breaks: not of a
@@ -3355,14 +3451,14 @@ impl Landing {
 /// A loaded handle's upload memory, kept until its upload is on the queue.
 struct Unsent {
     /// Keeps the memory mapped.
-    _buffer: ID3D12Resource,
+    buffer: ID3D12Resource,
     /// The mapping's start: the footprints' offsets are from there.
     base: *const u8,
     copies: Vec<(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>,
 }
-// SAFETY: the mapping of a live upload buffer the card only reads; bytes are
-// immutable after detile and only read while the handles' lock keeps `_buffer`
-// alive (drop requires the write lock in `drain_sent` or release).
+// SAFETY: detiling finishes before publication. The upload allocation is
+// dedicated or cut from an append-only arena, and the card only reads it;
+// cloning `buffer` keeps the mapping alive after releasing the handles' lock.
 unsafe impl Send for Unsent {}
 unsafe impl Sync for Unsent {}
 
@@ -3728,7 +3824,7 @@ fn loaded_detile(texture: usize, shape: &Arc<Shape>, hosted: &Arc<Hosted>, bytes
     }
     let readback = if let Some(Op::Upload { buffer, copies, .. }) = &d.upload {
         made_ahead(hosted);
-        let upload = Unsent { _buffer: buffer.clone(), base: d.base, copies: copies.clone() };
+        let upload = Unsent { buffer: buffer.clone(), base: d.base, copies: copies.clone() };
         Readback::from_upload(upload, copies, hosted.desc())
     } else {
         Readback::Unavailable
@@ -4048,7 +4144,7 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
 fn read_level(handle: u64, level: u32, detail: bool) -> Result<CpuImage, String> {
     let _zone = larp_tracy::zone!("mips: a loaded level's image");
     enum Got {
-        Image(CpuImage),
+        Upload(ID3D12Resource, *const u8, Plan),
         Card(Arc<Hosted>, Plan),
         Wait(Arc<Landing>),
     }
@@ -4069,7 +4165,7 @@ fn read_level(handle: u64, level: u32, detail: bool) -> Result<CpuImage, String>
         if let Some(landing) = &l.landing {
             return Ok(Got::Wait(landing.clone()));
         }
-        let Some(plan) = plan(&shape, &hosted, level) else {
+        let Some(mut plan) = plan(&shape, &hosted, level) else {
             return Err(unread(NOT_READ, detail, || format!("level {level} of loaded handle {handle:#x} asked for: it does not hold it")));
         };
         let missing = |sub| unread(NOT_READ, detail, || {
@@ -4077,19 +4173,8 @@ fn read_level(handle: u64, level: u32, detail: bool) -> Result<CpuImage, String>
         });
         match l.readback.for_parts(&plan.parts).map_err(missing)? {
             Readback::Upload(u, _) => {
-                // Each piece where the detiling put it.
-                let mut at = Vec::with_capacity(plan.parts.len());
-                for &(sub, _) in &plan.parts {
-                    let Some(&(_, f)) = u.copies.iter().find(|c| c.0 == sub) else {
-                        return Err(missing(sub));
-                    };
-                    at.push((sub, f));
-                }
-                // SAFETY: the upload memory's mapping holds each footprint
-                // (the buffer is kept under the lock held here).
-                let bytes = unsafe { tight(u.base, &at, plan.rows, plan.row_bytes) };
-                add(IMAGES_UPLOAD, 1);
-                Ok(Got::Image(plan.image(bytes)))
+                upload_footprints(&mut plan.parts, &u.copies).map_err(missing)?;
+                Ok(Got::Upload(u.buffer.clone(), u.base, plan))
             }
             // The replacement has identical footprints. The source is the
             // one whose copy is already on the graphics queue.
@@ -4101,7 +4186,15 @@ fn read_level(handle: u64, level: u32, detail: bool) -> Result<CpuImage, String>
     });
     let (hosted, plan) = loop {
         match look()? {
-            Got::Image(image) => return Ok(image),
+            Got::Upload(buffer, base, plan) => {
+                // SAFETY: the cloned resource keeps the mapping alive even if
+                // the handle is sent or released. The footprints name an
+                // immutable upload cut; the drain can read it concurrently.
+                let bytes = unsafe { tight_upload(base, &plan.parts, plan.rows, plan.row_bytes) };
+                drop(buffer);
+                add(IMAGES_UPLOAD, 1);
+                return Ok(plan.image(bytes));
+            }
             Got::Card(hosted, plan) => break (hosted, plan),
             Got::Wait(landing) => {
                 let began = std::time::Instant::now();
@@ -4273,12 +4366,97 @@ fn plan(shape: &Shape, hosted: &Hosted, level: u32) -> Option<Plan> {
     })
 }
 
+fn upload_footprints(
+    parts: &mut [(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    copies: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+) -> Result<(), u32> {
+    for (sub, footprint) in parts {
+        let Some(&(_, f)) = copies.iter().find(|c| c.0 == *sub) else {
+            return Err(*sub);
+        };
+        *footprint = f;
+    }
+    Ok(())
+}
+
+fn avx2_stream_upload_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::perf_flags::env_default_on("LARP_MIPS_AVX2_STREAM", "AVX2 streaming loads for unsent mip readback"))
+}
+
 /// The pieces `parts` (footprints from `base`) as one plain image: per
 /// piece, per depth slice, `rows` rows of `row_bytes`.
 ///
 /// # Safety
 /// `base` holds every footprint.
 unsafe fn tight(base: *const u8, parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)], rows: u32, row_bytes: u32) -> Vec<u8> {
+    // SAFETY: the caller's footprints.
+    unsafe { tight_rows(base, parts, rows, row_bytes, Vec::extend_from_slice) }
+}
+
+/// Packs unsent rows directly from the write-combined UPLOAD mapping using
+/// AVX2 non-temporal streaming loads when aligned.
+///
+/// # Safety
+/// `base` holds every footprint as in [`tight`].
+unsafe fn tight_upload(
+    base: *const u8,
+    parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    rows: u32,
+    row_bytes: u32,
+) -> Vec<u8> {
+    #[cfg(target_arch = "x86_64")]
+    if row_bytes >= 32
+        && avx2_stream_upload_enabled()
+        && std::arch::is_x86_feature_detected!("avx2")
+        && parts.iter().all(|(_, f)| {
+            base.wrapping_add(f.Offset as usize).addr().is_multiple_of(32) && f.Footprint.RowPitch.is_multiple_of(32)
+        })
+    {
+        // SAFETY: AVX2 is available and each row starts at a 32-byte boundary.
+        return unsafe { tight_upload_avx2(base, parts, rows, row_bytes) };
+    }
+    // SAFETY: the caller's footprints.
+    unsafe { tight(base, parts, rows, row_bytes) }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn tight_upload_avx2(
+    base: *const u8,
+    parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    rows: u32,
+    row_bytes: u32,
+) -> Vec<u8> {
+    use std::arch::x86_64::{_mm_mfence, _mm256_storeu_si256, _mm256_stream_load_si256};
+    // SAFETY: the caller supplies live, aligned rows. Reserve the current row before
+    // writing it; each complete vector and the scalar tail stay within the row.
+    unsafe {
+        let out = tight_rows(base, parts, rows, row_bytes, |out, from| {
+            let n = from.len();
+            let end = n - n % 32;
+            let src = from.as_ptr();
+            out.reserve(n);
+            let dst = out.spare_capacity_mut().as_mut_ptr().cast::<u8>();
+            for at in (0..end).step_by(32) {
+                _mm256_storeu_si256(dst.add(at).cast(), _mm256_stream_load_si256(src.add(at).cast()));
+            }
+            std::ptr::copy_nonoverlapping(src.add(end), dst.add(end), n - end);
+            out.set_len(out.len() + n);
+        });
+        _mm_mfence();
+        out
+    }
+}
+
+/// As in [`tight`]; `append` writes one row of exactly `from.len()` bytes.
+unsafe fn tight_rows(
+    base: *const u8,
+    parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    rows: u32,
+    row_bytes: u32,
+    mut append: impl FnMut(&mut Vec<u8>, &[u8]),
+) -> Vec<u8> {
     let (rows, row_bytes) = (rows as usize, row_bytes as usize);
     let mut out = Vec::with_capacity(parts.iter().map(|(_, f)| f.Footprint.Depth as usize * rows * row_bytes).sum());
     for (_, f) in parts {
@@ -4286,10 +4464,42 @@ unsafe fn tight(base: *const u8, parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRI
         for row in 0..f.Footprint.Depth as usize * rows {
             // SAFETY: the caller's.
             let from = unsafe { std::slice::from_raw_parts(base.add(f.Offset as usize + row * pitch), row_bytes) };
-            out.extend_from_slice(from);
+            append(&mut out, from);
         }
     }
     out
+}
+
+#[cfg(test)]
+mod upload_row_tests {
+    use super::*;
+
+    #[test]
+    fn upload_rows_keep_slice_order_and_exclude_padding() {
+        #[repr(align(32))]
+        struct Mapped([u8; 512]);
+        let mapped = Mapped(std::array::from_fn(|i| (i ^ (i >> 4)) as u8));
+        for (offset, pitch) in [(32, 64), (33, 64), (32, 65)] {
+            let footprint = |at| D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                Offset: at as u64,
+                Footprint: D3D12_SUBRESOURCE_FOOTPRINT { RowPitch: pitch as u32, Depth: 2, ..Default::default() },
+                ..Default::default()
+            };
+            let mut parts = [(5, footprint(0)), (1, footprint(0))];
+            let copies = [(1, footprint(offset)), (5, footprint(256 + offset))];
+            assert_eq!(upload_footprints(&mut parts, &copies), Ok(()));
+            assert_eq!(upload_footprints(&mut [(2, footprint(0))], &copies), Err(2));
+            for width in [31, 32, 49] {
+                // SAFETY: both footprints hold two rows wholly inside the mapping.
+                let got = unsafe { tight_upload(mapped.0.as_ptr(), &parts, 1, width as u32) };
+                let expected: Vec<_> = [256 + offset, 256 + offset + pitch, offset, offset + pitch]
+                    .into_iter()
+                    .flat_map(|at| mapped.0[at..at + width].iter().copied())
+                    .collect();
+                assert_eq!(got, expected, "offset={offset}, pitch={pitch}, width={width}");
+            }
+        }
+    }
 }
 
 /// At the end of a place on this thread (`crate::streamed::placed`, with
@@ -4785,7 +4995,7 @@ mod loaded_tests {
 
     fn queued_upload() -> (u64, Arc<Hosted>) {
         let (mut r, _, hosted) = fixture();
-        let upload = Unsent { _buffer: buffer(), base: std::ptr::null(), copies: Vec::new() };
+        let upload = Unsent { buffer: buffer(), base: std::ptr::null(), copies: Vec::new() };
         r.loaded.as_mut().unwrap().readback = Readback::Upload(upload, None);
         let op = Op::Upload { into: hosted.clone(), buffer: buffer(), copies: Vec::new() };
         let (handle, _) = with_mips(|m| insert_loaded(m, r, None, Some(op)));
@@ -5483,6 +5693,88 @@ mod read_pool_tests {
         assert!(pool.give(15, big, 0x20_0000));
         assert!(!pool.give(0, 4096, 0x3000));
         assert_eq!(pool.bytes, POOL_BYTES);
+    }
+
+    #[test]
+    fn pressure_keeps_checked_out_and_recently_reused_blocks() {
+        let pool = std::sync::Mutex::new(Pool::new());
+        let (class, cap) = class_of(8192).unwrap();
+        for at in 1..=4 {
+            assert!(pool.lock().unwrap().give(class, cap, at));
+        }
+        super::trim_read_pool_in(&pool, |_, _| panic!("first sample"));
+        {
+            let mut p = pool.lock().unwrap();
+            assert_eq!(p.take(class, cap), Some(4));
+            assert_eq!(p.take(class, cap), Some(3));
+            assert!(p.give(class, cap, 3));
+            assert!(p.give(class, cap, 5));
+            super::trim_read_pool_in(&pool, |_, _| panic!("pool busy"));
+        }
+        for _ in 0..2 {
+            super::trim_read_pool_in(&pool, |_, _| panic!("too early"));
+        }
+        let mut released = Vec::new();
+        super::trim_read_pool_in(&pool, |at, size| {
+            assert_eq!(pool.try_lock().unwrap().bytes, 2 * cap);
+            released.push((at, size));
+        });
+        assert_eq!(released, [(1, cap), (2, cap)]);
+        let mut p = pool.lock().unwrap();
+        assert_eq!(p.take(class, cap), Some(5));
+        assert_eq!(p.take(class, cap), Some(3));
+        assert_eq!(p.bytes, 0);
+    }
+
+    #[test]
+    fn pressure_keeps_a_burst_that_recurs_every_third_tick() {
+        let pool = std::sync::Mutex::new(Pool::new());
+        assert!(pool.lock().unwrap().give(0, 4096, 1));
+        for tick in 1..=12 {
+            if tick % 3 == 0 {
+                let mut p = pool.lock().unwrap();
+                assert_eq!(p.take(0, 4096), Some(1));
+                assert!(p.give(0, 4096, 1));
+            }
+            super::trim_read_pool_in(&pool, |_, _| panic!("reused block"));
+        }
+    }
+
+    #[test]
+    fn pressure_bounds_frees_and_reopens_space_for_other_classes() {
+        let pool = std::sync::Mutex::new(Pool::new());
+        let mut p = pool.lock().unwrap();
+        for at in 1..=128 {
+            assert!(p.give(0, 4096, at));
+        }
+        for at in 513..=516 {
+            assert!(p.give(11, 8 << 20, at));
+        }
+        assert!(p.give(14, 64 << 20, 517));
+        assert!(!p.give(13, 32 << 20, 518));
+        drop(p);
+
+        for (blocks, cap) in [
+            (0, 0),
+            (0, 0),
+            (0, 0),
+            (1, 64 << 20),
+            (2, 8 << 20),
+            (2, 8 << 20),
+            (64, 4096),
+            (64, 4096),
+            (0, 0),
+        ] {
+            let mut count = 0;
+            super::trim_read_pool_in(&pool, |_, size| {
+                assert_eq!(size, cap);
+                count += 1;
+            });
+            assert_eq!(count, blocks);
+        }
+        let mut p = pool.lock().unwrap();
+        assert_eq!(p.bytes, 0);
+        assert!(p.give(13, 32 << 20, 518));
     }
 
     /// A buffer's bytes outlive the map's reference while a request holds

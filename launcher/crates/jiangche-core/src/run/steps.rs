@@ -187,8 +187,6 @@ impl Victory {
             "DARNER_FIDELITYFX_DIR",
             "DARNER_LOG",
             "DARNER_XMENU_DLL",
-            "DXGI_ADAPTER_EPOCH",
-            "D3D12_SYNC_EPOCH",
             "DARNER_UPDATE_CHECK",
         ];
         let mut command = Command::new(&self.exe);

@@ -53,9 +53,9 @@ fn embed_icon() {
     let Some(entries) = ico_res::entries(&ico) else { return; };
     let ver_blob = ico_res::build_version_info([5, 2, 0, 0], &[
         ("CompanyName", "JiangChe"), ("FileDescription", "JiangCheEngine"),
-        ("FileVersion", "5.2.0.0"), ("InternalName", "JiangCheEngine.exe"),
+        ("FileVersion", "5.2.1.0"), ("InternalName", "JiangCheEngine.exe"),
         ("LegalCopyright", "JiangChe"), ("OriginalFilename", "JiangCheEngine.exe"),
-        ("ProductName", "JiangChe"), ("ProductVersion", "5.2.0"),
+        ("ProductName", "JiangChe"), ("ProductVersion", "5.2.1"),
     ]);
     let res = ico_res::res_with_version(&entries, &ver_blob);
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("jiangche_icon.res");

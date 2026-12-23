@@ -1,10 +1,10 @@
 # JiangChe
 
-**[Latest Release (v5.2.0)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.0)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
+**[Latest Release (v5.2.1)](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.1)** · **[Changelog](CHANGELOG.md)** · **[License (GPL-3.0-or-later)](LICENSE)**
 
 **JiangChe** is a high-performance Windows x64 fork of `larp` / `VODKA`, an Xbox Series compatibility layer, paired with a standalone pure-Rust Liquid-Glass desktop launcher and single-file installer. It runs a user-supplied Xbox Series title on PC with focused improvements to frame pacing, VRAM stability, hybrid CPU scheduling, ultrawide support, and setup simplicity.
 
-> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.2.0.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
+> **Disclaimer:** This **source repository** contains no original game files, game code, game assets, saves, shader caches, copyrighted audio, or proprietary SDK binaries. The standalone Windows installer (`JiangChe-Setup-v5.2.1.exe`) attached to GitHub Releases bundles redistributable runtime libraries (`D3D12` Agility SDK, NVIDIA Streamline / DLSS, AMD FidelityFX FSR, Intel XeSS / XeLL, and SDL3) for zero-setup launch. Supply your own legal copy of the Xbox Series title. This project is independent of any game developer or publisher.
 
 ## Requirements
 
@@ -27,12 +27,12 @@
 
 ## Quick Start
 
-1. Download `JiangChe-Setup-v5.2.0.exe` and `SHA256SUMS.txt` from the [v5.2.0 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.0).
+1. Download `JiangChe-Setup-v5.2.1.exe` and `SHA256SUMS.txt` from the [v5.2.1 Release](https://github.com/NanJiangZhe/JiangChe/releases/tag/v5.2.1).
 2. Verify the installer SHA-256 hash in PowerShell:
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.2.0.exe
+   Get-FileHash -Algorithm SHA256 .\JiangChe-Setup-v5.2.1.exe
    ```
-3. Run `JiangChe-Setup-v5.2.0.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
+3. Run `JiangChe-Setup-v5.2.1.exe`, choose your destination folder (drive roots such as `E:\` automatically append `\JiangChe`), and click **Install Now**.
    - Existing installations are detected as **Lossless Upgrade**: saves (`data\`), user `.ini` configurations, logs, custom mods, and user tracks are preserved automatically.
    - Legacy portable `data\` folders are safely migrated into `Documents\JiangChe\data` without deleting the original files.
    - `Uninstall.exe` strips the appended payload to reclaim ~450 MB per installation.
@@ -40,7 +40,7 @@
 
 ## Key Features & Optimizations
 
-- **`x86-64-v3` & 4-round PGO engine core (VODKA v0.9.0 base):** Includes `D16_S8` depth-bias scaling (`LARP_D16_BIAS`, fixes headlight shadow ripples), DLSS FG Projection camera mode (`LARP_FG_CAMERA`, reduces fast-pan ghosting), XeSS FG resume hysteresis + default skip of `xellSleep` (`LARP_XELL_SLEEP`), AMD night window flicker barrier (`LARP_AMD_NIGHT_BARRIER`), `jobpool` / `poolfull` anti-`0x80000003` crash guards, and 12 GB VRAM anti-blur + 98%/99% anti-OOM protection (`LARP_VRAM_GUARD`).
+- **`x86-64-v3` & 4-round PGO engine core (VODKA v0.9.1 base):** Includes script guard, DirectStorage shield, Raw Reflections (`raw_reflections`, gated on NVIDIA RTX + DLSS + RR), three-state ReBAR Direct Heap (`LARP_HEAP_DIRECT`), optional `shader-replace-perf` pack, `D16_S8` depth-bias scaling (`LARP_D16_BIAS`), DLSS FG Projection camera mode (`LARP_FG_CAMERA`), XeSS FG resume hysteresis, AMD night window flicker barrier (`LARP_AMD_NIGHT_BARRIER`), `jobpool` / `poolfull` anti-`0x80000003` crash guards, and 12 GB VRAM anti-blur + anti-OOM protection (`LARP_VRAM_GUARD`).
 - **Maximum Purity Open-Source Build:** Zero built-in trainers, zero built-in mods, zero co-op tab, zero anti-tamper handshakes, and zero update checkers — only the **Custom Mods** manager is included. Updates are installed cleanly by overwriting with a newer setup executable.
 - **Instant DLSS Frame Generation toggling:** Unconditional Streamline initialization on NVIDIA gameplay devices (when XeSS FG is off) fixes F1 showing `Unavailable` and removes the need to restart after changing FG settings.
 - **Reliable Launcher-to-F1 sync:** Launching pulls any newer F1 (`settings.ini`) changes first, then merges all launcher-managed keys back while preserving 100+ unmanaged F1 keys; `frame_generation = default` syncs back cleanly as `Off`.
